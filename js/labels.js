@@ -22,12 +22,16 @@ async function details(ids, bg) {
 }
 async function viaSpotify(name, years, max, bg, onPart) {
   const k = key(name), out = [];
+  let trust = null; // passt der Label-Filter bei einer Stichprobe, wird den übrigen Treffern geglaubt
   for (let off = 0; off < max; off += 10) {
     const r = (await api('/search?' + new URLSearchParams({ q: `label:"${quote(name)}"${years ? ' year:' + years : ''}`, type: 'album', limit: 10, offset: off }), { bg })).albums, items = r.items.filter(Boolean);
     if (!items.length) break;
     // Jedes nachgeladene Album kostet Kontingent, bekannte Labels deshalb aus dem Speicher
-    const news = items.filter(a => !(a.id in store.of)).map(a => a.id); if (news.length) await details(news, bg);
-    const good = items.map(a => ({ ...slimAlbum(a), label: store.of[a.id] || '', tracks: null })).filter(a => key(a.label) === k);
+    const news = items.filter(a => !(a.id in store.of)).map(a => a.id);
+    if (trust === null && news.length) await details(news.slice(0, 5), bg);
+    if (trust === null) { const known = items.filter(a => a.id in store.of); trust = known.length > 0 && known.every(a => key(store.of[a.id]) === k); if (!trust && news.length > 5) await details(news.slice(5), bg); }
+    else if (!trust && news.length) await details(news, bg);
+    const good = items.map(a => ({ ...slimAlbum(a), label: store.of[a.id] ?? (trust ? name : ''), tracks: null })).filter(a => key(a.label) === k);
     out.push(...good); onPart?.(out);
     // Trefferseite ohne ein einziges passendes Label: ab hier kommt nur noch Beifang
     if (!good.length || !r.next) break;
@@ -108,15 +112,15 @@ export async function labelPage(name, onStep) {
   if (c) { if (c.t < Date.now() - 7 * DAY) build(name, k, () => {}, true).then(onStep).catch(() => {}); return c; } // sofort zeigen, still auffrischen
   return build(name, k, onStep);
 }
-/** Seiten gefolgter Labels vorab laden */
-export async function warmLabels() { for (const l of followed()) { const k = key(l.name); if (!(store.pages[k]?.t > Date.now() - 7 * DAY)) { if (paused()) return; await build(l.name, k, () => {}, true).catch(() => {}); } } }
+/** Seiten gefolgter Labels vorab laden, höchstens eine pro Tag */
+export async function warmLabels() { for (const l of followed()) { const k = key(l.name); if (!(store.pages[k]?.t > Date.now() - 7 * DAY)) { if (paused()) return; await build(l.name, k, () => {}, true).catch(() => {}); return; } } }
 const jobs = new Map();
 // Wer die Seite öffnet, wartet nicht auf einen gemächlichen Hintergrundlauf
 function build(name, k, onStep, bg) { const j = (bg ? 'bg ' : '') + k; if (!jobs.has(j)) jobs.set(j, load(name, k, onStep, bg).finally(() => jobs.delete(j))); return jobs.get(j); }
 async function load(name, k, onStep, bg) {
   const mine = lib.albums.filter(a => key(a.label) === k).map(a => ({ ...a, tracks: null }));
   onStep({ name, albums: mine, more: [], busy: true });
-  let sp = [], err; try { sp = await viaSpotify(name, '', 300, bg, l => onStep({ name, albums: [...new Map([...mine, ...l].map(a => [a.id, a])).values()], more: [], busy: true })); } catch (e) { err = e; }
+  let sp = [], err; try { sp = await viaSpotify(name, '', 60, bg, l => onStep({ name, albums: [...new Map([...mine, ...l].map(a => [a.id, a])).values()], more: [], busy: true })); } catch (e) { err = e; }
   const byId = new Map([...mine, ...sp].map(a => [a.id, a])), seen = new Map();
   byId.forEach(a => { const t = tkey(a.artists[0]?.name, a.name), o = seen.get(t); if (!o || (!lib.byId.has(o.id) && (lib.byId.has(a.id) || a.total > o.total))) seen.set(t, a); });
   const albums = [...seen.values()].sort((a, b) => b.date.localeCompare(a.date));

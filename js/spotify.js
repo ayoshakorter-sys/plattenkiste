@@ -64,6 +64,16 @@ const PAUSE = 'pk.pause', lim = { fg: 0, bg: 0, step: 0, ...JSON.parse(localStor
 let active = 0, lastFg = 0, bgLine = Promise.resolve();
 const running = new Map();
 export const paused = () => Date.now() < lim.bg;
+// Spotify führt getrennte Kontingente für Gruppen von Anfragen. Ist eins leer, wird nur diese Gruppe eine Weile nicht gefragt.
+const group = url => { const p = new URL(url).pathname.replace('/v1/', ''); return p.startsWith('me/player') ? 'player' : p.startsWith('artists/') && p.endsWith('/albums') ? 'artist-albums' : p.split('/').slice(0, p.startsWith('me/') ? 2 : 1).join('/') + (url.includes('ids=') ? '-many' : ''); };
+const shut = JSON.parse(localStorage.getItem('pk.shut') || '{}');
+/** Tagesbudget für Hintergrundarbeit; Anfragen mit vielen Nummern zählen pro Nummer */
+const BUDGET = 80;
+function spend(url) {
+  const day = new Date().toDateString(), b = JSON.parse(localStorage.getItem('pk.used') || '{}'), n = (b.day === day ? b.n : 0) + (new URL(url).searchParams.get('ids')?.split(',').length || 1);
+  if (n > BUDGET) return false;
+  localStorage.setItem('pk.used', JSON.stringify({ day, n })); return true;
+}
 const limited = until => { const m = Math.ceil((until - Date.now()) / 60000); return Object.assign(new Error(until > Date.now() ? `Spotify bremst gerade. Bitte in ${m} Min. erneut versuchen.` : 'Spotify bremst gerade. Bitte gleich noch einmal versuchen.'), { status: 429 }); };
 const offline = () => Object.assign(new Error('Keine stabile Verbindung zu Spotify. Bitte gleich noch einmal versuchen.'), { offline: true });
 async function calm() {
@@ -77,16 +87,17 @@ export function api(path, { method = 'GET', body, bg } = {}) {
   const url = path.startsWith('http') ? path : 'https://api.spotify.com/v1' + path;
   if (!url.startsWith('https://api.spotify.com/')) return Promise.reject(new Error('Unerwartete Adresse'));
   const go = () => request(url, method, body, bg);
-  const start = () => { if (!bg) return go(); const p = bgLine.then(async () => { await calm(); return go(); }); bgLine = p.catch(() => {}); return p; };
+  const start = () => { if (!bg) return go(); const p = bgLine.then(async () => { await calm(); if (bg !== 'sync' && !spend(url)) throw limited(0); return go(); }); bgLine = p.catch(() => {}); return p; };
   if (method !== 'GET') return start();
   const k = (bg ? 'bg ' : '') + url; // gleiche Anfrage nicht doppelt stellen
   if (!running.has(k)) running.set(k, start().finally(() => running.delete(k)));
   return running.get(k);
 }
 async function request(url, method, body, bg) {
-  const read = method === 'GET';
+  const read = method === 'GET', g = group(url);
   for (let tries = 0, fresh = false; ; tries++) {
     if (read && Date.now() < lim.fg) throw limited(lim.fg);
+    if (read && g !== 'player' && shut[g]?.until > Date.now()) throw limited(shut[g].until);
     const access = await token().catch(e => { throw e instanceof TypeError ? offline() : e; });
     let r, txt;
     if (!bg) { active++; lastFg = Date.now(); }
@@ -101,11 +112,13 @@ async function request(url, method, body, bg) {
       // Retry-After ist im Browser meist nicht lesbar, dann wird die Pause selbst geschätzt und jedes Mal verdoppelt
       const quota = (j?.error?.reason || j?.reason) === 'QUOTA_EXCEEDED', after = +r.headers.get('Retry-After') || 0;
       if (!paused()) lim.bg = Date.now() + Math.max(after * 1000, quota ? 36e5 : Math.min(18e5, 6e4 * 2 ** lim.step++));
-      if (after > 5) lim.fg = Date.now() + after * 1000;
+      if (quota || tries >= 2) { const n = Math.min(5, (shut[g]?.n || 0) + 1); shut[g] = { n, until: Date.now() + (after * 1000 || (quota ? 12e4 : 3e4) * 2 ** (n - 1)) }; localStorage.setItem('pk.shut', JSON.stringify(shut)); }
+      else if (after > 5) lim.fg = Date.now() + after * 1000;
       localStorage.setItem(PAUSE, JSON.stringify(lim));
       if (!bg && !quota && after <= 5 && tries < 2) { await sleep(1000 * Math.max(after, 1 + tries * 2)); continue; }
-      throw limited(lim.fg);
+      throw limited(shut[g]?.until || lim.fg);
     }
+    if (r.ok && shut[g]) { delete shut[g]; localStorage.setItem('pk.shut', JSON.stringify(shut)); }
     if (!r.ok) throw Object.assign(new Error(j?.error?.message || `Spotify-Fehler ${r.status}`), { status: r.status, reason: j?.error?.reason });
     if (bg && lim.step) { lim.step = 0; localStorage.setItem(PAUSE, JSON.stringify(lim)); }
     return j;

@@ -6,7 +6,7 @@ import { followed, labelRecent, key } from './labels.js';
 import { db, norm, sleep } from './util.js';
 
 export const rel = { by: {}, labels: {}, seen: {}, running: 0, total: 0, error: '', visited: '' };
-const DAY = 864e5, RUN = 60;
+const DAY = 864e5, RUN = 20;
 export const loadReleases = async () => Object.assign(rel, await db.get('releases') || {}, { running: 0, error: '' });
 const persist = () => db.set('releases', { by: rel.by, labels: rel.labels, seen: rel.seen, visited: rel.visited });
 
@@ -15,13 +15,13 @@ function wanted(onlyFav) {
   const fav = favArtistIds(), fol = new Set(lib.followed.map(a => a.id)), w = a => (fav.has(a.id) ? 1e6 : 0) + (fol.has(a.id) ? 1e5 : 0) + (a.count || 0);
   const all = artists().filter(a => norm(a.name) !== 'various artists'), known = new Set(all.map(a => a.id));
   fav.forEach(id => { if (!known.has(id)) all.push({ id, name: '', count: 0 }); });
-  return all.filter(a => (onlyFav ? fav.has(a.id) : w(a) >= 2) && !(rel.by[a.id]?.t > Date.now() - DAY))
+  return all.filter(a => (onlyFav ? fav.has(a.id) : w(a) >= 2) && !(rel.by[a.id]?.t > Date.now() - 3 * DAY))
     .sort((a, b) => w(b) - w(a) - ((rel.by[b.id]?.t || 0) - (rel.by[a.id]?.t || 0)) / DAY);
 }
 export async function checkReleases(onUpdate, onlyFav) {
   if (rel.running) return;
   const todo = wanted(onlyFav).slice(0, RUN);
-  const labels = followed().filter(l => !(rel.labels[key(l.name)]?.t > Date.now() - DAY));
+  const labels = followed().filter(l => !(rel.labels[key(l.name)]?.t > Date.now() - 4 * DAY)).slice(0, 4);
   if (!todo.length && !labels.length) return;
   rel.running = todo.length + labels.length; rel.total = rel.running; rel.error = ''; onUpdate();
   try {
@@ -33,7 +33,7 @@ export async function checkReleases(onUpdate, onlyFav) {
       rel.by[a.id] = { t: Date.now(), items: items.filter(x => x?.release_date >= since).map(x => slimAlbum(x)) };
       if (--rel.running % 8 === 0) { await persist(); onUpdate(); }
     }
-  } catch (e) { rel.error = e.message; }
+  } catch (e) { rel.error = e.status === 429 ? 'Für heute reicht das Spotify-Kontingent nicht für mehr. Der Rest wird in den nächsten Tagen geprüft.' : e.message; }
   finally { rel.running = 0; await persist(); onUpdate(); }
 }
 /** mode: '' alles, 'true' nur Lieblingskünstler, 'labels' nur gefolgte Labels */

@@ -42,7 +42,7 @@ let syncing, part = {};
 export const sync = (force, onUpdate) => syncing ||= doSync(force, onUpdate).finally(() => { syncing = null; lib.progress = null; onUpdate(); });
 
 async function doSync(force, onUpdate) {
-  const o = { bg: !force && !!lib.albums.length }, firstPage = api('/me/albums?limit=50', o); firstPage.catch(() => {});
+  const o = { bg: !force && lib.albums.length ? 'sync' : false }, firstPage = api('/me/albums?limit=50', o); firstPage.catch(() => {});
   if (!lib.me || force) { const u = await api('/me', o); lib.me = { id: u.id, name: u.display_name || u.id }; }
   // Falls Spotify eine Beschreibung nicht mitliefert, die bekannte behalten (Regeln der smarten Crates)
   const descs = new Map(lib.playlists.map(p => [p.id, p.desc]));
@@ -89,8 +89,8 @@ export async function artistImages(onUpdate) {
   if (!need.length) return;
   imaging = true;
   try {
-    for (let i = 0; i < need.length; i += 50) {
-      const ids = need.slice(i, i + 50), r = await api('/artists?ids=' + ids.join(), { bg: true });
+    for (let i = 0; i < Math.min(need.length, 40); i += 20) {
+      const ids = need.slice(i, i + 20), r = await api('/artists?ids=' + ids.join(), { bg: true });
       ids.forEach((id, k) => { lib.images[id] = pick(r.artists[k]?.images, 160); });
       await persist(); onUpdate();
     }
@@ -141,16 +141,29 @@ export async function artist(id) {
   lib.images[id] = pick(a.images, 160);
   return { id, name: a.name, big: pick(a.images, 600) };
 }
-export async function discography(id) {
-  const get = async opts => { const l = (await all(`/artists/${id}/albums?include_groups=album,single&limit=10`, opts)).map(a => slimAlbum(a)); discs.delete(id); discs.set(id, { t: Date.now(), l }); keep(); return l; };
-  const c = discs.get(id); if (!c) return get();
+export const hasMore = id => !!discs.get(id)?.more;
+/** Name eines Künstlers aus allem, was schon geladen ist */
+export const artistName = id => { for (const m of [lib.byId, seeds, extra]) for (const a of m.values()) { const x = a.artists.find(y => y.id === id); if (x) return x.name; } return lib.followed.find(a => a.id === id)?.name || ''; };
+/** Alles, was von einem Künstler schon bekannt ist, mit Spotify-Nummer */
+export const albumsBy = id => { const m = new Map(); for (const src of [seeds.values(), extra.values(), discs.get(id)?.l || [], lib.albums]) for (const a of src) if (a.uri && a.artists[0]?.id === id) m.set(a.id, a); return [...m.values()]; };
+export async function discography(id, full) {
+  const get = async opts => {
+    // Eine Seite reicht zum Stöbern, der Rest kommt auf Knopfdruck
+    const u = `/artists/${id}/albums?include_groups=album,single&limit=10`, first = full ? null : await api(u, opts);
+    const l = (full ? await all(u, opts) : first.items).map(a => slimAlbum(a)); l.more = !!first?.next;
+    const old = discs.get(id); if (!full && old) { l.push(...old.l.filter(x => !l.some(y => y.id === x.id))); l.more = !!old.more; }
+    discs.delete(id); discs.set(id, { t: Date.now(), l, more: l.more }); keep(); return l; };
+  const c = discs.get(id); if (!c || (full && c.more)) return get();
   if (c.t < Date.now() - 3 * 864e5) { c.t = Date.now(); get({ bg: true }).catch(() => {}); }
   return c.l;
 }
 export const cachedDiscography = id => discs.get(id)?.l;
+const found = new Map(); // gleiche Suche nicht zweimal schicken
 export async function searchSpotify(q) {
+  const k = norm(q); if (found.has(k)) return found.get(k);
   const r = await api('/search?' + new URLSearchParams({ q, type: 'album,artist', limit: 10 }));
-  return { albums: r.albums.items.filter(Boolean).map(a => slimAlbum(a)), artists: r.artists.items.filter(Boolean).map(a => ({ id: a.id, name: a.name, img: pick(a.images, 160) })) };
+  const res = { albums: r.albums.items.filter(Boolean).map(a => slimAlbum(a)), artists: r.artists.items.filter(Boolean).map(a => ({ id: a.id, name: a.name, img: pick(a.images, 160) })) };
+  found.set(k, res); return res;
 }
 
 export async function toggleSaved(id) {
