@@ -3,7 +3,7 @@ import { html, $, norm, cmp, sortName, time, toast, db } from './util.js';
 import { I } from './icons.js';
 import * as sp from './spotify.js';
 import * as L from './library.js';
-import { genres, allGenres, fillGenres, subMatch, canon, pretty, MAIN, NONE } from './genres.js';
+import { genres, allGenres, fillGenres, genreNow, subMatch, canon, pretty, MAIN, NONE } from './genres.js';
 import * as P from './player.js';
 import * as M from './import.js';
 import * as S from './smart.js';
@@ -13,6 +13,7 @@ import { notes } from './notes.js';
 import * as B from './labels.js';
 import * as W from './own.js';
 import * as X from './explore.js';
+import { radio } from './radio.js';
 
 const { lib } = L, { player } = P;
 const app = $('#app'), wide = matchMedia('(min-width: 801px)');
@@ -34,14 +35,14 @@ const artistNames = a => a.artists.map(x => x.name).join(', ');
 const artistLinks = as => as.map((x, i) => html`${i ? ', ' : ''}<a href="#/artist/${x.id}">${x.name}</a>`);
 const kindOf = a => a.type === 'compilation' ? 'Compilation' : a.type === 'single' ? (a.total > 3 ? 'EP' : 'Single') : 'Album';
 const card = (a, sub, crate) => html`<div class="card ${sel?.has(a.id) ? 'sel' : ''}" draggable="true" data-album="${a.id}" ${crate ? html`data-crate="${crate}"` : ''}>
-  <a class="art" href="#/album/${a.id}" draggable="false" aria-label="${a.name}">${cover(a.img)}${badges(a)}</a>
+  <a class="art" href="#/album/${a.id}" draggable="false" aria-label="${a.name}">${cover(a.img)}${badges(a)}<span class="nowb"><i class="eq"><b></b><b></b><b></b></i></span></a>
   <button class="fab play" data-act="play" data-ctx="${a.uri}" aria-label="${a.name} abspielen">${I.play}</button>
   <button class="fab more" data-act="album-menu" aria-label="Mehr zu ${a.name}">${I.more}</button>
   <span class="tick">${I.check}</span><a class="t" href="#/album/${a.id}" draggable="false">${favB.has(a.id) ? html`<i class="fv" title="Favorit">${I.starOn}</i>` : ''}${a.name}</a><div class="s">${sub ?? artistLinks(a.artists)}</div></div>`;
 const grid = (as, sub, crate) => html`<div class="grid">${L.seed(as).map(a => card(a, sub?.(a), crate))}</div>`;
 const empty = (t, s, btn) => html`<div class="empty-state"><h3>${t}</h3><p>${s}</p>${btn}</div>`;
 const spinner = html`<div class="spinner" role="status" aria-label="Lädt"></div>`;
-const head = (t, right, back) => html`<header class="head">${back ? html`<a class="back" href="#/${back}">${I.back}<span>${{ library: 'Mediathek', artists: 'Künstler', genres: 'Genres', years: 'Jahre', crates: 'Crates', playlists: 'Playlists', labels: 'Labels' }[back] || 'Zurück'}</span></a>` : ''}<div class="headrow"><h1>${t}</h1><div class="actions">${SELECTABLE.includes(route[0]) ? html`<button class="link" data-act="select">${sel ? 'Fertig' : 'Auswählen'}</button>` : ''}${right}</div></div></header>`;
+const head = (t, right, back) => html`<header class="head">${back === 'zurück' ? html`<button class="back" data-act="back">${I.back}<span>Zurück</span></button>` : back ? html`<a class="back" href="#/${back}">${I.back}<span>${{ library: 'Mediathek', artists: 'Künstler', genres: 'Genres', years: 'Jahre', crates: 'Crates', playlists: 'Playlists', labels: 'Labels' }[back] || 'Zurück'}</span></a>` : ''}<div class="headrow"><h1>${t}</h1><div class="actions">${SELECTABLE.includes(route[0]) ? html`<button class="link" data-act="select">${sel ? 'Fertig' : 'Auswählen'}</button>` : ''}${right}</div></div></header>`;
 const pills = ctx => html`<div class="pills"><button class="pill" data-act="play" data-ctx="${ctx}" data-shuffle="0">${I.play}Wiedergabe</button><button class="pill" data-act="play" data-ctx="${ctx}" data-shuffle="1">${I.shuffle}Zufällig</button></div>`;
 const gear = html`<button class="icon" data-act="settings" aria-label="Einstellungen">${I.gear}</button>`;
 
@@ -159,24 +160,29 @@ async function artistDetail(id, put) {
   const draw = (info, disc, busy) => {
     const rest = disc?.filter(d => !mine.some(m => L.sameAlbum(m, d))) || [];
     const sec = (t, f) => { const x = rest.filter(f); return x.length ? html`<h2>${t}</h2>${grid(x, a => String(a.year || ''))}` : ''; };
-    put(html`${wide.matches ? '' : head('', '', 'artists')}<div class="ahead">${info?.big || lib.images[id] ? cover(info?.big || lib.images[id], 'round') : ''}<div><h1>${known?.name || info?.name || ''}</h1><div class="pills"><button class="pill" data-act="play" data-ctx="spotify:artist:${id}">${I.play}Wiedergabe</button>${star('artist', id, favA.has(id))}</div></div></div>
+    put(html`${wide.matches ? '' : head('', '', 'artists')}<div class="ahead">${info?.big || lib.images[id] ? cover(info?.big || lib.images[id], 'round') : ''}<div><h1>${known?.name || info?.name || ''}</h1><div class="pills"><button class="pill" data-act="play" data-ctx="spotify:artist:${id}">${I.play}Wiedergabe</button><button class="pill" data-act="radio-artist" data-id="${id}" data-name="${known?.name || info?.name || mine[0]?.artists.find(x => x.id === id)?.name || ''}">${I.radio}Radio</button>${star('artist', id, favA.has(id))}</div></div></div>
       ${mine.length ? html`<h2>In deiner Mediathek</h2>${grid(mine, a => `${a.year} · ${genres.of(a)}`)}` : ''}
       ${busy ? spinner : disc ? html`${sec(mine.length ? 'Weitere Alben' : 'Alben', a => a.type === 'album')}${sec('Singles und EPs', a => a.type !== 'album')}` : html`<button class="pill wide" data-act="disco" data-id="${id}">Alle Veröffentlichungen anzeigen</button>`}`);
   };
   const disc = L.cachedDiscography(id);
+  if (known) genreNow(known)?.then(ok => { if (ok && route[1] === id && idle()) render(true); });
   if (mine.length || disc) return draw(null, disc);
   draw(null, null, true);
   const [info, d] = await Promise.all([known ? null : L.artist(id), L.discography(id)]);
   draw(info, d);
 }
-const trackRow = (t, i, ctx, opts = {}) => { TR.set(t.uri, { ...t, album: t.album || opts.album }); return html`<div class="track ${player.track?.uri === t.uri ? 'on' : ''}" data-uri="${t.uri}" data-i="${opts.i ?? ''}" data-list="${opts.list}"><button class="tmain" data-act="${opts.act || 'play'}" data-ctx="${ctx}" data-uri="${t.uri}">${opts.art ? cover(t.album?.img) : html`<span class="n">${i}</span>`}<span class="tt"><span>${t.name}${t.explicit ? html`<i class="ex" title="Explicit">E</i>` : ''}</span>${opts.artist ? html`<small>${t.artists}</small>` : ''}</span>${opts.art ? html`<span class="ta">${t.album?.name}</span>` : ''}<time>${time(t.ms)}</time></button>${opts.right ?? html`<button class="icon tm" data-act="track-menu" aria-label="Mehr zu ${t.name}">${I.more}</button>`}${opts.grip ? html`<span class="grip" aria-hidden="true">${I.grip}</span>` : ''}</div>`; };
+// Spotify spielt manchmal eine andere Fassung mit eigener Nummer, deshalb zählen auch Name, Künstler und Album
+const isNow = t => { const p = player.track; return !!p && !!t && (p.uri === t.uri || p.from === t.uri || (norm(p.name) === norm(t.name) && norm(t.artists).includes(norm(p.artists[0]?.name)) && (t.album?.id === p.album.id || norm(t.album?.name) === norm(p.album.name)))); };
+const eq = html`<i class="eq" aria-label="Läuft gerade"><b></b><b></b><b></b></i>`;
+const trackRow = (t, i, ctx, opts = {}) => { TR.set(t.uri, { ...t, album: t.album || opts.album }); return html`<div class="track ${isNow(TR.get(t.uri)) ? 'on' : ''}" data-uri="${t.uri}" data-i="${opts.i ?? ''}" data-list="${opts.list}"><button class="tmain" data-act="${opts.act || 'play'}" data-ctx="${ctx}" data-uri="${t.uri}">${opts.art ? html`<span class="ca">${cover(t.album?.img)}${eq}</span>` : html`<span class="n"><span>${i}</span>${eq}</span>`}<span class="tt"><span>${t.name}${t.explicit ? html`<i class="ex" title="Explicit">E</i>` : ''}</span>${opts.artist ? html`<small>${t.artists}</small>` : ''}</span>${opts.art ? html`<span class="ta">${t.album?.name}</span>` : ''}<time>${time(t.ms)}</time></button>${opts.right ?? html`<button class="icon tm" data-act="track-menu" aria-label="Mehr zu ${t.name}">${I.more}</button>`}${opts.grip ? html`<span class="grip" aria-hidden="true">${I.grip}</span>` : ''}</div>`; };
 const longTime = ms => { const m = Math.round(ms / 60000); return m > 59 ? `${Math.floor(m / 60)} Std. ${m % 60} Min.` : `${m} Min.`; };
 
 async function albumView(id, put) {
   const have = lib.byId.get(id);
   if (!have && !L.peek(id)) put(spinner);
   const known = have || L.peek(id); if (known && !(have?.tracks?.length >= have?.total)) drawAlbum(id, { ...known, tracks: known.tracks || [] }, put, true); // Kopf und Abspielen sofort
-  drawAlbum(id, await L.album(id), put);
+  const a = await L.album(id); drawAlbum(id, a, put);
+  genreNow(a.artists[0])?.then(ok => { if (ok && route[1] === id && idle()) render(true); });
 }
 function drawAlbum(id, a, put, busy) {
   const discs = new Set(a.tracks.map(t => t.d)).size > 1, inC = L.crates().filter(c => L.crateAlbums(c).some(x => L.sameAlbum(x, a)));
@@ -216,6 +222,26 @@ async function exploreView(raw, put, fresh) {
       ${p.artists.length ? html`<h2>Künstler</h2><div class="arows">${p.artists.map(a => { lib.images[a.id] ||= a.img; return artistRow(a); })}</div>` : ''}
       ${mine.length ? html`<h2>In deiner Mediathek</h2>${grid(mine)}` : ''}`);
   }, fresh);
+}
+// ---------- Radio ----------
+const radios = new Map(), radioKey = () => route.slice(1, 5).join('/');
+let radioGo = false;
+function startRadio(artist, aid, title, uri) { P.prime(); radioGo = true; const h = '#/radio/' + [artist, aid, title, uri].map(x => encodeURIComponent(x || '')).join('/'); if (location.hash === h) render(); else location.hash = h; }
+async function radioView(put) {
+  const [, artist, aid, title, uri] = route, k = radioKey(), h = head(title || artist, '', 'zurück'), go = radioGo; radioGo = false;
+  const sub = html`<p class="lead sub">${title ? html`Radio zu diesem Titel von <a class="link" href="#/artist/${aid}">${artist}</a>` : 'Künstler-Radio'}</p>`;
+  let list = radios.get(k);
+  if (!list) { put(html`${h}${sub}${spinner}`); list = await radio({ artist, aid, title }); radios.set(k, list); if (radioKey() !== k || route[0] !== 'radio') return; }
+  const seed = uri && !list.some(t => t.uri === uri) ? [TR.get(uri) || { uri, name: title, artists: artist, ms: 0 }] : [];
+  put(html`${h}${sub}<div class="pills trio"><button class="pill" data-act="ex-play">${I.play}Alle abspielen</button><button class="pill" data-act="ex-list">${I.list}Als Playlist</button><button class="pill" data-act="radio-more">${I.shuffle}Neu mischen</button></div>
+    <div class="tracks" id="ex">${[...seed, ...list].map(t => trackRow(t, 0, '', { art: true, artist: true, act: 'play-one' }))}</div><p class="hint">Zusammengestellt aus dem, was andere zusammen hören (ListenBrainz).</p>`);
+  // Läuft der Titel schon, spielt er ungestört zu Ende; das Radio startet sonst sofort
+  if (go) guard(() => player.playing && isNow(seed[0]) ? Q.enqueue(list.slice(0, 40)).then(() => toast('Radio kommt nach diesem Titel')) : P.playList([...seed, ...list].map(t => t.uri)));
+}
+// ---------- Label-Logo ----------
+function logoMenu(name, x, y) {
+  openMenu(x, y, [{ t: 'Eigenes Logo wählen …', do: () => { const f = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*' }); f.onchange = () => guard(async () => { await B.setLogo(name, f.files[0]); render(true); }); f.click(); } },
+    B.hasOwnLogo(name) && { t: 'Eigenes Logo entfernen', red: true, do: async () => { await B.setLogo(name); render(true); } }, !W.connected() && { t: 'Logos über Discogs laden …', do: async () => { await discogsDialog(); render(true); } }]);
 }
 // ---------- Sammlung: Discogs und Dateien ----------
 function shelfView() {
@@ -298,12 +324,20 @@ async function labelView(name, put) {
   const draw = p => {
     const own = p.albums.filter(mine), rest = p.albums.filter(a => !mine(a)), sub = a => html`${artistLinks(a.artists)}<br>${kindOf(a)} · ${a.year || ''}`;
     put(html`${head(p.name, html`<button class="pill follow ${on() ? 'on' : ''}" data-act="follow-label" data-name="${p.name}" aria-pressed="${on() ? 'true' : 'false'}">${on() ? I.check : I.plus}${on() ? 'Gefolgt' : 'Folgen'}</button>`, 'labels')}
-      <p class="lead sub">Label · ${nAlb(p.albums.length)} auf Spotify gefunden${p.busy ? ', Katalog wird geladen …' : ''}</p>
+      ${labelHead(p)}
       ${own.length ? html`<h2>In deiner Mediathek</h2>${grid(own, sub)}` : ''}${rest.length ? html`<h2>${own.length ? 'Weitere Veröffentlichungen' : 'Veröffentlichungen'}</h2>${grid(rest, sub)}` : ''}
       ${p.more.length ? html`<h2>Mehr aus dem Labelkatalog</h2><p class="hint">Laut MusicBrainz ebenfalls hier erschienen. Beim Antippen suche ich es auf Spotify.</p><div class="grid">${p.more.slice(0, 200).map(r => html`<button class="card tile cat" data-act="find" data-artist="${r.artist}" data-title="${r.title}"><span class="art">${cover(r.img)}</span><span class="t">${r.title}</span><span class="s">${r.artist}<br>${[r.type, r.date.slice(0, 4)].filter(Boolean).join(' · ')}</span></button>`)}</div>` : ''}
       ${p.busy ? spinner : p.albums.length + p.more.length ? '' : empty('Nichts gefunden', 'Zu diesem Label gibt es weder auf Spotify noch bei MusicBrainz Einträge.')}`);
   };
-  draw(await B.labelPage(name, draw));
+  let last; const step = p => { last = p; draw(p); };
+  B.labelInfo(name).then(() => { if (last && route[0] === 'label' && route[1] === name) { const y = $('#view').scrollTop; draw(last); $('#view').scrollTop = y; } }).catch(() => {});
+  step(await B.labelPage(name, step));
+}
+function labelHead(p) {
+  const i = B.cachedInfo(p.name) || B.cachedInfo(route[1]), n = route[1], logo = B.logoOf(n) || B.logoOf(p.name), web = (u, t) => u ? html`<a class="link" href="${u}" target="_blank" rel="noopener">${t}</a>` : '';
+  const facts = [i?.since && (i.until ? `${i.since} bis ${i.until}` : `Seit ${i.since}`), i?.place, `${nAlb(p.albums.length)} auf Spotify${p.busy ? ', Katalog wird geladen …' : ''}`].filter(Boolean).join(' · ');
+  return html`<div class="lhead"><button class="logo ${logo ? '' : 'none'}" data-act="logo-menu" data-name="${n}" title="Logo ändern" aria-label="Logo ändern">${logo ? html`<img src="${logo}" alt="Logo von ${p.name}">` : mosaic(p.albums)}</button>
+    <div><p class="sub">${facts}</p>${i?.text ? html`<p class="lead">${i.text}</p>` : ''}<p class="links">${web(i?.site, 'Website')}${web(i?.bandcamp, 'Bandcamp')}${web(i?.link, i?.link?.includes('discogs') ? 'Discogs' : 'Wikipedia')}</p></div></div>`;
 }
 async function crateView(id, put) {
   const p = L.crates().find(x => x.id === id);
@@ -402,6 +436,7 @@ async function render(keep) {
     if (r === 'search') searchView();
     else if (r === 'album') await albumView(arg, put);
     else if (r === 'explore') await exploreView(arg, put);
+    else if (r === 'radio') await radioView(put);
     else if (r === 'label') await labelView(arg, put);
     else if (r === 'smart') put(smartView(arg));
     else if (r === 'crate') await crateView(arg, put);
@@ -418,7 +453,7 @@ async function render(keep) {
     else if (r === 'artist') await artistDetail(arg, put);
     else put((VIEWS[r] || VIEWS.albums)(arg, route[2]));
   } catch (e) { if (me === seq && !e.auth) { const t = r.startsWith('artist') && $('.right', v) || v; t.innerHTML = empty('Das hat nicht geklappt', e.message, html`<button class="primary" data-act="retry">Erneut versuchen</button>`); } }
-  if (me === seq) v.scrollTop = keep === true ? top : keep || 0;
+  if (me === seq) { v.scrollTop = keep === true ? top : keep || 0; paint(); }
   if (r === 'artists' || (r === 'artist' && wide.matches)) L.artistImages(() => { if (route[0].startsWith('artist') && idle()) render(true); });
 }
 let popped = false;
@@ -448,14 +483,26 @@ function drawPlayer() {
   const seek = html`<input class="seek" type="range" min="0" max="${t?.ms || 1}" value="${P.position()}" aria-label="Position" ${t ? '' : html`disabled`}>`;
   if (!document.activeElement?.matches?.('.dragging')) {
     bar.innerHTML = html`<div class="ctl">${ctl}</div><div class="lcd">${t ? html`<a href="#/album/${t.album.id}">${cover(t.img)}</a><div class="lt"><b>${t.name}</b><span>${artistLinks(t.artists)} – <a href="#/album/${t.album.id}">${t.album.name}</a></span><div class="bar"><time class="el"></time>${seek}<button class="rem" data-act="time-mode" title="Zwischen Restzeit und Gesamtlänge wechseln"></button></div></div>` : html`<span class="idle">Plattenkiste</span>`}</div>
-      <div class="right-ctl">${I.vol}<input class="vol" type="range" min="0" max="100" value="${player.vol}" aria-label="Lautstärke"><a class="icon" href="#/queue" aria-label="Warteschlange">${I.queue}</a>${b('devices', I.device, 'Gerät wählen', player.device && !P.here())}</div>`;
+      <div class="right-ctl">${I.vol}<input class="vol" type="range" min="0" max="100" value="${player.vol}" aria-label="Lautstärke"><a class="icon" href="#/queue" aria-label="Warteschlange">${I.queue}</a>${b('radio', I.radio, 'Radio zu diesem Titel')}${b('devices', I.device, 'Gerät wählen', player.device && !P.here())}</div>`;
     $('#now').innerHTML = !t ? '' : html`<div class="bg" style="background-image:url('${t.img.startsWith('https://') ? encodeURI(t.img) : ''}')"></div><button class="grab" data-act="now-close" aria-label="Schließen">${I.down}</button>
-      <div class="np"><div class="big ${player.playing ? '' : 'paused'}">${cover(t.img)}</div><div class="ti"><a href="#/album/${t.album.id}">${t.name}</a><div>${artistLinks(t.artists)}</div></div>${seek}<div class="times"><time class="el"></time><button class="rem" data-act="time-mode"></button></div><div class="ctl">${ctl}</div><div class="npf"><button class="dev" data-act="devices">${I.device}<span>${player.device?.name || 'Gerät wählen'}</span></button><a class="dev" href="#/queue">${I.queue}<span>Warteschlange</span></a><button class="dev" data-act="now-menu" aria-label="Mehr">${I.more}</button></div></div>`;
+      <div class="np"><div class="big ${player.playing ? '' : 'paused'}">${cover(t.img)}</div><div class="ti"><a href="#/album/${t.album.id}">${t.name}</a><div>${artistLinks(t.artists)}</div></div>${seek}<div class="times"><time class="el"></time><button class="rem" data-act="time-mode"></button></div><div class="ctl">${ctl}</div><div class="npf"><button class="dev" data-act="devices">${I.device}<span>${player.device?.name || 'Gerät wählen'}</span></button><button class="dev" data-act="radio">${I.radio}<span>Radio</span></button><a class="dev" href="#/queue" aria-label="Warteschlange">${I.queue}</a><button class="dev" data-act="now-menu" aria-label="Mehr">${I.more}</button></div></div>`;
   }
   const m = $('#mini'); m.hidden = !t; document.body.classList.toggle('has-track', !!t);
   if (t) m.innerHTML = html`${cover(t.img)}<span>${t.name}</span><i data-act="toggle" role="button" aria-label="Wiedergabe oder Pause">${pp}</i><i data-act="next" role="button" aria-label="Weiter">${I.next}</i>`;
-  if (lastUri !== t?.uri) { lastUri = t?.uri; if (route[0] === 'queue') openQueue(); document.querySelectorAll('.track').forEach(x => x.classList.toggle('on', x.dataset.uri === t?.uri)); }
+  if (lastUri !== t?.uri) { lastUri = t?.uri; if (route[0] === 'queue') openQueue(); }
+  paint();
   tick();
+}
+/** Zeigt in Listen, auf Covern und Knöpfen, was gerade läuft */
+const ctxNow = c => !!player.track && (c === player.context || c === 'spotify:album:' + player.track.album.id);
+function paint() {
+  document.body.classList.toggle('paused', !player.playing);
+  document.querySelectorAll('.track').forEach(x => x.classList.toggle('on', isNow(TR.get(x.dataset.uri))));
+  document.querySelectorAll('.card[data-album]').forEach(x => x.classList.toggle('now', x.dataset.album === player.track?.album.id));
+  document.querySelectorAll('.pills [data-act=play][data-shuffle="0"]').forEach(b => {
+    const s = ctxNow(b.dataset.ctx) && player.playing ? 'an' : ''; if ((b.dataset.state || '') === s) return;
+    b.dataset.state = s; b.innerHTML = s ? html`${I.pause}Pause` : html`${I.play}Wiedergabe`;
+  });
 }
 function tick() {
   const p = P.position(), ms = player.track?.ms || 0;
@@ -545,7 +592,8 @@ async function share(title, uri, text) {
 const crateText = (name, as) => `${name}\n\n${as.map(a => `${artistNames(a)} – ${a.name}\n${webUrl(a.uri)}`).join('\n\n')}`;
 function trackMenu(t, x, y, list) {
   const get = async () => [t], p = list && lib.playlists.find(k => k.id === list);
-  openMenu(x, y, [...queueItems(get), { t: 'Zu Playlist hinzufügen …', do: (mx, my) => playlistMenu(get, mx, my) }, p && { t: 'Aus dieser Playlist entfernen', do: async () => { await L.removeTrack(p, t.uri); render(true); } }, '-',
+  const main = typeof t.artists === 'string' ? t.artists.split(', ')[0] : '';
+  openMenu(x, y, [{ t: 'Radio zu diesem Titel', do: () => startRadio(main, t.aid, t.name, t.uri) }, ...queueItems(get), { t: 'Zu Playlist hinzufügen …', do: (mx, my) => playlistMenu(get, mx, my) }, p && { t: 'Aus dieser Playlist entfernen', do: async () => { await L.removeTrack(p, t.uri); render(true); } }, '-',
     t.album?.id && { t: 'Zum Album', do: () => { location.hash = '#/album/' + t.album.id; } }, t.album?.id && { t: 'Album zu Crate hinzufügen …', do: (mx, my) => crateMenu(t.album.id, mx, my) }, '-',
     { t: 'Teilen …', do: () => share(t.name, t.uri) }, { t: 'Link kopieren', do: () => copy(webUrl(t.uri)) }]);
 }
@@ -595,7 +643,7 @@ async function toggleSave(id) {
 }
 async function albumMenu(id, x, y, crate) {
   const a = lib.byId.get(id) || await L.album(id), c = L.crates().find(k => k.id === crate);
-  openMenu(x, y, [{ t: 'Wiedergabe', do: () => P.play(a.uri) }, { t: 'Zufällig', do: () => P.play(a.uri, { shuffle: true }) }, ...queueItems(() => L.albumTracks(id)), '-',
+  openMenu(x, y, [{ t: 'Wiedergabe', do: () => P.play(a.uri) }, { t: 'Zufällig', do: () => P.play(a.uri, { shuffle: true }) }, a.artists[0]?.id && { t: `Radio zu ${a.artists[0].name}`, do: () => startRadio(a.artists[0].name, a.artists[0].id) }, ...queueItems(() => L.albumTracks(id)), '-',
     { t: 'Zu Playlist hinzufügen …', do: (mx, my) => playlistMenu(() => L.albumTracks(id), mx, my) },
     { t: favB.has(id) ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen', do: () => fav('album', id) }, { t: 'Zu Crate hinzufügen …', do: (mx, my) => crateMenu(id, mx, my) }, c && { t: `Aus „${L.crateName(c)}“ entfernen`, do: async () => { await L.removeFromCrate(c, id); render(true); } },
     { t: 'Genre ändern …', do: (mx, my) => genreMenu(a, mx, my) }, { t: 'Subgenres …', do: () => editSubs([a]) }, { t: 'Besitz: Vinyl, CD, Datei …', do: (mx, my) => ownMenu(a, mx, my) }, { t: 'Auf Bandcamp suchen', do: () => bandcamp(a) }, '-',
@@ -624,7 +672,13 @@ function importGenres() {
 async function guard(f) { try { await f(); } catch (e) { console.error(e); if (!e.auth) toast(e.message || 'Das hat nicht geklappt.'); } }
 const ACT = {
   login: () => sp.login(), retry: () => render(), back: () => history.length > 1 ? history.back() : (location.hash = '#/albums'),
-  play: b => { const s = b.dataset.shuffle; return P.play(b.dataset.ctx, { uri: b.dataset.uri, shuffle: s === undefined ? undefined : s === '1' }); },
+  play: b => {
+    const { uri, ctx, shuffle: s } = b.dataset, row = b.closest('.track'), el = row || b;
+    // Noch ein Klick auf das, was schon läuft: Pause und weiter
+    if (uri ? row?.classList.contains('on') : s !== '1' && ctxNow(ctx)) return P.toggle();
+    document.querySelectorAll('.wait').forEach(x => x.classList.remove('wait')); el.classList.add('wait');
+    return P.play(b.dataset.ctx, { uri, shuffle: s === undefined ? undefined : s === '1' }).finally(() => el.classList.remove('wait'));
+  },
   toggle: () => P.toggle(), next: () => P.next(), prev: () => P.prev(), shuffle: () => P.setShuffle(), repeat: () => P.setRepeat(),
   now: () => showNow(true), 'now-close': () => showNow(false),
   devices: async (b, x, y) => { const d = await P.devices(); openMenu(x, y, [{ title: 'Wiedergabe auf' }, ...d.map(v => ({ t: v.name, on: player.device?.id === v.id, do: () => P.transfer(v.id) })), (!d.length || (IS_IOS && !d.some(v => v.type === 'Smartphone' && !v.here))) && { t: 'Spotify-App öffnen', do: () => { location.href = 'spotify:'; } }]); },
@@ -654,7 +708,17 @@ const ACT = {
   fav: async b => { b.disabled = true; b.innerHTML = b.getAttribute('aria-pressed') === 'true' ? I.star : I.starOn; try { await fav(b.dataset.kind, b.dataset.id); } catch (e) { render(true); throw e; } },
   'track-menu': (b, x, y) => { const r = b.closest('.track'); trackMenu(TR.get(r.dataset.uri), x, y, r.dataset.list); },
   'now-menu': (b, x, y) => { const t = player.track; trackMenu({ ...t, artists: t.artists.map(a => a.name).join(', '), aid: t.artists[0]?.id, album: { ...t.album, img: t.img } }, x, y); },
-  'play-one': b => { const t = TR.get(b.dataset.uri); return t.album?.id ? P.play('spotify:album:' + t.album.id, { uri: t.uri }) : P.playList([t.uri]); },
+  'play-one': b => {
+    const t = TR.get(b.dataset.uri), row = b.closest('.track'), list = b.closest('#ex');
+    if (row.classList.contains('on')) return P.toggle();
+    row.classList.add('wait');
+    const all = list && [...list.querySelectorAll('.track')].map(x => x.dataset.uri); // in Entdecken-Listen läuft es danach weiter
+    return (all ? P.playList(all.slice(all.indexOf(t.uri))) : t.album?.id ? P.play('spotify:album:' + t.album.id, { uri: t.uri }) : P.playList([t.uri])).finally(() => row.classList.remove('wait'));
+  },
+  radio: b => { const t = player.track; if (t) startRadio(t.artists[0]?.name, t.artists[0]?.id, t.name, t.uri); },
+  'radio-artist': b => startRadio(b.dataset.name, b.dataset.id),
+  'radio-more': () => { radios.delete(radioKey()); return render(); },
+  'logo-menu': (b, x, y) => logoMenu(b.dataset.name, x, y),
   'share-album': async b => { const a = await L.album(b.closest('[data-album]').dataset.album); return share(a.name, a.uri); },
   'share-pl': b => { const p = lib.playlists.find(k => k.id === b.dataset.id); return share(p.name, p.uri); },
   'pl-edit': b => { editing = editing === b.dataset.id ? '' : b.dataset.id; render(true); },
@@ -679,7 +743,7 @@ const ACT = {
   'dg-connect': async () => { await discogsDialog(); render(true); }, 'dg-sync': () => W.syncDiscogs(ownTick, true),
   'dg-off': async () => { if (await ask('Discogs trennen?', { text: 'Auf Discogs ändert sich nichts.', ok: 'Trennen' })) { await W.disconnectDiscogs(); render(); } },
   'ex-play': () => P.playList([...document.querySelectorAll('#ex .track')].map(t => t.dataset.uri)),
-  'ex-list': async () => { const ts = [...document.querySelectorAll('#ex .track')].map(t => TR.get(t.dataset.uri)), n = await ask('Als Playlist sichern', { value: `${pretty(route[1])} entdecken`, ok: 'Sichern' }); if (n) await toPlaylist(await L.createList(n, 'Aus Plattenkiste'), async () => ts); },
+  'ex-list': async () => { const ts = [...document.querySelectorAll('#ex .track')].map(t => TR.get(t.dataset.uri)), n = await ask('Als Playlist sichern', { value: route[0] === 'radio' ? `Radio: ${route[3] || route[1]}` : `${pretty(route[1])} entdecken`, ok: 'Sichern' }); if (n) await toPlaylist(await L.createList(n, 'Aus Plattenkiste'), async () => ts); },
   'ex-more': () => { const g = route[1], v = $('#view'), me = ++seq; return exploreView(g, h => { if (me === seq) { const y = v.scrollTop; v.innerHTML = h; v.scrollTop = y; } }, true); },
   subs: () => subsDialog(), 'sub-off': b => { delete prefs.subs[b.dataset.s]; savePrefs(); render(); },
   'edit-subs': async b => editSubs([await L.album(b.closest('[data-album]').dataset.album)]),

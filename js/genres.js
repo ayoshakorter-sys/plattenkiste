@@ -43,8 +43,8 @@ const uniq = l => [...new Set(l)];
 /** Führt MusicBrainz-Tags (mit Gewicht) und Wikidata-Genres zusammen. */
 function merge(e) {
   const mb = e.mbw || (e.tags || []).map((t, i) => [t, 5 - i]);
-  e.main = classify([...mb, ...(e.wd || []).map(g => [g, 5]), ...(e.sp || []).map(g => [g, 3])]);
-  e.sub = uniq([...(e.wd || []).map(canon), ...(e.sp || []), ...mb.map(t => canon(t[0])).filter(t => KNOWN.has(t) || t === 'kompa')]).slice(0, 14);
+  e.main = classify([...mb, ...(e.wd || []).map(g => [g, 5]), ...(e.sp || []).map(g => [g, 3]), ...(e.ap || []).map(g => [g, 4])]);
+  e.sub = uniq([...(e.wd || []).map(canon), ...(e.sp || []), ...mb.map(t => canon(t[0])).filter(t => KNOWN.has(t) || t === 'kompa'), ...(e.ap || []).filter(t => KNOWN.has(t))]).slice(0, 14);
   return e;
 }
 
@@ -84,10 +84,47 @@ export function subMatch(a, subs) {
 /** Genres und Herkunft aus Wikidata, exakt über die Spotify-ID, viele Künstler pro Anfrage */
 async function wikidata(ids) {
   const v = ids.filter(x => /^\w+$/.test(x)).map(x => `"${x}"`).join(' ');
-  const q = `SELECT ?sp (GROUP_CONCAT(DISTINCT ?gl;separator="|") AS ?g) (GROUP_CONCAT(DISTINCT ?iso;separator="|") AS ?c) WHERE { VALUES ?sp { ${v} } ?a wdt:P1902 ?sp. OPTIONAL { ?a wdt:P136 ?x. ?x rdfs:label ?gl FILTER(LANG(?gl) IN ("en","mul")) } OPTIONAL { ?a (wdt:P495|wdt:P27)/wdt:P297 ?iso } } GROUP BY ?sp`;
+  const q = `SELECT ?sp (GROUP_CONCAT(DISTINCT ?gl;separator="|") AS ?g) (GROUP_CONCAT(DISTINCT ?iso;separator="|") AS ?c) (SAMPLE(?m) AS ?mb) WHERE { VALUES ?sp { ${v} } ?a wdt:P1902 ?sp. OPTIONAL { ?a wdt:P434 ?m } OPTIONAL { ?a wdt:P136 ?x. ?x rdfs:label ?gl FILTER(LANG(?gl) IN ("en","mul")) } OPTIONAL { ?a (wdt:P495|wdt:P27)/wdt:P297 ?iso } } GROUP BY ?sp`;
   const r = await fetch('https://query.wikidata.org/sparql?' + new URLSearchParams({ query: q }), { headers: { Accept: 'application/sparql-results+json' } });
   if (!r.ok) throw new Error('Wikidata ' + r.status);
-  return new Map((await r.json()).results.bindings.map(b => [b.sp.value, { wd: uniq((b.g?.value || '').split('|').filter(Boolean).map(canon)), cc: (b.c?.value || '').split('|')[0] }]));
+  return new Map((await r.json()).results.bindings.map(b => [b.sp.value, { wd: uniq((b.g?.value || '').split('|').filter(Boolean).map(canon)), cc: (b.c?.value || '').split('|')[0], mbid: b.mb?.value || '' }]));
+}
+/** MusicBrainz-Tags für viele Künstler auf einmal, über ListenBrainz */
+async function tagsOf(mbids) {
+  const m = new Map(); if (!mbids.length) return m;
+  const r = await fetch('https://api.listenbrainz.org/1/metadata/artist/?' + new URLSearchParams({ artist_mbids: mbids.join(), inc: 'tag' }));
+  if (!r.ok) throw new Error('ListenBrainz ' + r.status);
+  (await r.json()).forEach(a => m.set(a.artist_mbid || a.mbid, (a.tag?.artist || []).filter(t => t.count > 0).sort((x, y) => y.count - x.count).slice(0, 14).map(t => [t.tag.toLowerCase(), t.count])));
+  return m;
+}
+/** Letzte Quelle: das Genre, unter dem Apple Musik die Alben führt */
+async function apple(name) {
+  const r = await fetch('https://itunes.apple.com/search?' + new URLSearchParams({ term: name, entity: 'album', attribute: 'artistTerm', limit: 12, country: 'us' }));
+  if (!r.ok) throw new Error('Apple ' + r.status);
+  const n = new Map(); (await r.json()).results.filter(x => norm(x.artistName) === norm(name) && x.primaryGenreName && x.primaryGenreName !== 'Music').forEach(x => { const g = canon(x.primaryGenreName); n.set(g, (n.get(g) || 0) + 1); });
+  return [...n].sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]);
+}
+async function batch(ids) {
+  const m = await wikidata(ids), t = await tagsOf([...new Set([...m.values()].map(x => x.mbid).filter(Boolean))]).catch(() => new Map());
+  ids.forEach(id => {
+    const e = genres.artists[id] || {}, x = m.get(id), tags = t.get(x?.mbid);
+    genres.artists[id] = merge({ ...e, wd: x?.wd || e.wd || [], cc: x?.cc || e.cc || e.mcc || '', wdDone: 2, ...(tags && { mbw: tags, mbid: x.mbid, mbDone: true }) });
+  });
+  await db.set('genres', genres.artists);
+}
+const bare = id => (genres.artists[id]?.main || NONE) === NONE;
+const looking = new Map();
+/** Genre eines gerade geöffneten Künstlers sofort holen, ohne auf den Hintergrundlauf zu warten */
+export function genreNow(a) {
+  if (!a?.id || !bare(a.id) || genres.artists[a.id]?.apDone) return null;
+  if (!looking.has(a.id)) looking.set(a.id, (async () => {
+    if (genres.artists[a.id]?.wdDone !== 2) await batch([a.id]).catch(() => {});
+    if (bare(a.id) && !genres.artists[a.id]?.mbDone) await lookup(a.name).then(r => { const e = genres.artists[a.id]; genres.artists[a.id] = merge({ ...e, ...r, cc: e?.cc || r.mcc || '' }); }).catch(() => {});
+    if (bare(a.id)) await apple(a.name).then(ap => { genres.artists[a.id] = merge({ ...genres.artists[a.id], ap, apDone: true }); }).catch(() => {});
+    await db.set('genres', genres.artists);
+    return !bare(a.id);
+  })().finally(() => looking.delete(a.id)));
+  return looking.get(a.id);
 }
 
 async function lookup(name) {
@@ -119,14 +156,12 @@ export async function fillGenres(albums, onUpdate) {
   running = true;
   try {
     const count = new Map();
-    albums.forEach(a => { const x = a.artists[0]; if (x?.id && !(genres.artists[x.id]?.mbDone && genres.artists[x.id]?.wdDone)) { const c = count.get(x.id) || { ...x, n: 0 }; c.n++; count.set(x.id, c); } });
-    const open = [...count.values()].sort((a, b) => b.n - a.n), wd = open.filter(a => !genres.artists[a.id]?.wdDone);
+    albums.forEach(a => { const x = a.artists[0]; const e = genres.artists[x?.id]; if (x?.id && (!(e?.mbDone && e.wdDone) || (bare(x.id) && !e.apDone))) { const c = count.get(x.id) || { ...x, n: 0 }; c.n++; count.set(x.id, c); } });
+    const open = [...count.values()].sort((a, b) => b.n - a.n), wd = open.filter(a => { const e = genres.artists[a.id]; return !e?.wdDone || (!e.mbDone && e.wdDone !== 2); });
     for (let i = 0; i < wd.length; i += 80) {
       const part = wd.slice(i, i + 80).map(a => a.id);
       try {
-        const m = await wikidata(part);
-        part.forEach(id => { const e = genres.artists[id] || {}, x = m.get(id); genres.artists[id] = merge({ ...e, wd: x?.wd || [], cc: x?.cc || e.cc || e.mcc || '', wdDone: true }); });
-        await db.set('genres', genres.artists); onUpdate();
+        await batch(part); onUpdate();
       } catch { break; } // beim nächsten Abgleich weiter
       await sleep(1000);
     }
@@ -139,6 +174,14 @@ export async function fillGenres(albums, onUpdate) {
       catch { if (++fails >= 20) break; await sleep(fails < 8 ? 2000 : 15000); i--; continue; }
       if (i % 5 === 4) { await db.set('genres', genres.artists); onUpdate(); }
       await sleep(1100);
+    }
+    // Was jetzt noch ohne Genre ist, bei Apple nachsehen (erlaubt etwa 20 Anfragen pro Minute)
+    const rest = open.filter(a => bare(a.id) && !genres.artists[a.id]?.apDone);
+    for (let i = 0, bad = 0; i < rest.length && bad < 3; i++) {
+      genres.pending = rest.length - i;
+      try { const ap = await apple(rest[i].name); genres.artists[rest[i].id] = merge({ ...genres.artists[rest[i].id], ap, apDone: true }); bad = 0; } catch { bad++; await sleep(20000); continue; }
+      if (i % 5 === 4) { await db.set('genres', genres.artists); onUpdate(); }
+      await sleep(3300);
     }
     await db.set('genres', genres.artists);
   } finally { genres.pending = 0; running = false; onUpdate(); }

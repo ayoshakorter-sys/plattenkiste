@@ -3,9 +3,10 @@
 import { LABELS } from './config.js';
 import { api, paused } from './spotify.js';
 import { lib, slimAlbum, favItems, toggleRef, albumTracks } from './library.js';
+import { connected, discogsLabel } from './own.js';
 import { db, norm, sleep } from './util.js';
 
-const DAY = 864e5, store = { of: {}, pages: {}, works: undefined };
+const DAY = 864e5, store = { of: {}, pages: {}, info: {}, logos: {}, works: undefined };
 export const loadLabels = async () => Object.assign(store, await db.get('labels') || {});
 const persist = () => db.set('labels', store);
 const strip = s => norm(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -42,8 +43,52 @@ async function mb(path) {
   }
   return null;
 }
+async function mbLabel(name) {
+  const f = await mb('label?' + new URLSearchParams({ query: `label:"${quote(name)}" OR alias:"${quote(name)}" OR label:"${key(name)}"`, limit: 25 })), l = (f?.labels || []).filter(x => key(x.name) === key(name) || (x.aliases || []).some(y => key(y.name) === key(name)));
+  // Oft gibt es leere Namensvettern: der am besten gepflegte Eintrag ist das bekannte Label
+  const full = x => (x['life-span']?.begin ? 2 : 0) + (x['label-code'] ? 2 : 0) + (x.area ? 1 : 0) + (x.aliases?.length ? 1 : 0) + (x.tags?.length ? 2 : 0) + (norm(x.name) === norm(name) ? 1 : 0) - (x.type === 'Holding' ? 4 : 0);
+  return l.sort((a, b) => full(b) - full(a))[0];
+}
+const get = async u => { const r = await fetch(u).catch(() => null); return r?.ok ? r.json().catch(() => null) : null; };
+const wiki = async s => { if (!s?.url) return null; const u = new URL(s.url), r = await get(`${u.origin}/api/rest_v1/page/summary/${u.pathname.replace('/wiki/', '')}`); return r?.extract ? { text: r.extract, url: s.url, img: r.thumbnail?.source || '' } : null; };
+/** Logo, Beschreibung, Gründung und Links eines Labels (MusicBrainz, Wikidata, Wikipedia, Discogs) */
+export async function labelInfo(name) {
+  const k = key(name), old = store.info[k], full = connected();
+  if (old && old.t > Date.now() - 60 * DAY && (old.full || !full)) return old;
+  const l = await mbLabel(name); if (!l) return old || null;
+  await sleep(1100);
+  const d = await mb(`label/${l.id}?inc=url-rels`); if (!d) return old || null;
+  const urls = d.relations.filter(r => !r.ended), url = t => urls.find(r => r.type === t)?.url.resource || '', dcs = urls.filter(r => r.type === 'discogs').map(r => r.url.resource.match(/label\/(\d+)/)?.[1]).filter(Boolean);
+  const i = { t: Date.now(), full, name: l.name, since: d['life-span']?.begin?.slice(0, 4) || '', until: d['life-span']?.end?.slice(0, 4) || '', place: d.area?.name || '', site: url('official site').replace(/^http:/, 'https:'), bandcamp: url('bandcamp'), text: '', link: '', logo: '' };
+  const q = url('wikidata').match(/Q\d+/)?.[0];
+  if (q) {
+    const e = (await get('https://www.wikidata.org/w/api.php?' + new URLSearchParams({ action: 'wbgetentities', ids: q, props: 'claims|sitelinks/urls', format: 'json', origin: '*' })))?.entities?.[q];
+    const file = e?.claims?.P154?.[0]?.mainsnak?.datavalue?.value; if (file) i.logo = 'https://commons.wikimedia.org/wiki/Special:FilePath/' + encodeURIComponent(file) + '?width=400';
+    // Deutsch, außer der deutsche Artikel ist nur ein Einzeiler
+    const de = await wiki(e?.sitelinks?.dewiki), en = de?.text.length > 140 ? null : await wiki(e?.sitelinks?.enwiki), w = (en?.text.length || 0) > (de?.text.length || 0) ? en : de;
+    if (w) Object.assign(i, { text: w.text, link: w.url });
+  }
+  if (full) for (const id of dcs.slice(0, 2)) {
+    try { const x = await discogsLabel(id); i.logo ||= x.img; if (!i.text && x.text) Object.assign(i, { text: x.text, link: 'https://www.discogs.com/label/' + id }); if (i.logo && i.text) break; } catch { i.full = false; }
+  }
+  store.info[k] = i; await persist();
+  return i;
+}
+export const cachedInfo = name => store.info[key(name)];
+export const logoOf = name => store.logos[key(name)] || store.info[key(name)]?.logo || '';
+/** Eigenes Logo, verkleinert auf diesem Gerät gespeichert; ohne Datei wird es entfernt */
+export async function setLogo(name, file) {
+  if (!file) delete store.logos[key(name)];
+  else {
+    const b = await createImageBitmap(file).catch(() => { throw new Error('Dieses Bild lässt sich nicht lesen.'); }), s = Math.min(1, 480 / Math.max(b.width, b.height)), c = document.createElement('canvas');
+    c.width = Math.round(b.width * s); c.height = Math.round(b.height * s); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height);
+    store.logos[key(name)] = c.toDataURL('image/png');
+  }
+  await persist();
+}
+export const hasOwnLogo = name => !!store.logos[key(name)];
 async function viaMusicBrainz(name) {
-  const f = await mb('label?' + new URLSearchParams({ query: `label:"${quote(name)}"`, limit: 5 })), l = (f?.labels || []).find(x => key(x.name) === key(name) || (x.aliases || []).some(y => key(y.name) === key(name)));
+  const l = await mbLabel(name);
   if (!l) return [];
   const m = new Map();
   for (let off = 0; off < 500; off += 100) {

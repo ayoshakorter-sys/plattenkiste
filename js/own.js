@@ -69,6 +69,11 @@ export async function searchDiscogs(artist, title, format) {
   const r = await dg('/database/search?' + new URLSearchParams({ type: 'release', artist, release_title: title, ...(format && { format }), per_page: 30 }));
   return r.results.map(x => ({ id: x.id, title: x.title, year: x.year || '', country: x.country || '', label: x.label?.[0] || '', cat: x.catno || '', img: x.thumb || '', formats: x.format || [], kinds: kindsOf(x.format) }));
 }
+/** Bild und Beschreibung eines Labels; die Auszeichnungen aus Discogs-Texten kommen weg */
+export async function discogsLabel(id) {
+  const r = await dg('/labels/' + id);
+  return { img: r.images?.[0]?.uri || r.images?.[0]?.uri150 || '', text: (r.profile || '').replace(/\[(?:a|l|r|m)=?([^\]]*?)\]/g, (_, x) => /^\d*$/.test(x) ? '' : x).replace(/\[url=[^\]]*\](.*?)\[\/url\]/g, '$1').replace(/\[\/?[a-z]+\]/g, '').replace(/\s+\n/g, '\n').trim().slice(0, 700) };
+}
 export async function addDiscogs(x, a, want) {
   await dg(want ? `/users/${encodeURIComponent(own.user)}/wants/${x.id}` : `/users/${encodeURIComponent(own.user)}/collection/folders/1/releases/${x.id}`, want ? 'PUT' : 'POST');
   if (want) return;

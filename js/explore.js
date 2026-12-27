@@ -2,7 +2,8 @@
 import { api } from './spotify.js';
 import { lib, slimAlbum, slimTrack } from './library.js';
 import { canon, variants, addSpotifyGenre } from './genres.js';
-import { db, norm, sleep } from './util.js';
+import { toTracks } from './radio.js';
+import { db, sleep } from './util.js';
 
 const cache = new Map(), WEEK = 7 * 864e5;
 let ready, catalog;
@@ -48,14 +49,7 @@ async function spotify(name, fresh) {
 async function listenbrainz(name, n) {
   const ids = new Set();
   for (const v of variants(name).slice(0, 3)) { (await json('https://api.listenbrainz.org/1/lb-radio/tags?' + new URLSearchParams({ tag: v, pop_begin: 0, pop_end: 100, count: 40 })))?.forEach(x => ids.add(x.recording_mbid)); await sleep(700); }
-  const pick = mix(ids).slice(0, n + 4); if (!pick.length) return [];
-  const meta = await json('https://api.listenbrainz.org/1/metadata/recording/?' + new URLSearchParams({ recording_mbids: pick.join(), inc: 'artist' })), out = [];
-  for (const m of Object.values(meta || {}).slice(0, n)) {
-    const who = m.artist?.artists?.[0]?.name || m.artist?.name, what = m.recording?.name; if (!who || !what) continue;
-    const r = await api('/search?' + new URLSearchParams({ q: `track:"${what.replace(/"/g, '')}" artist:"${who.replace(/"/g, '')}"`, type: 'track', limit: 3 }));
-    const t = r.tracks.items.find(x => x && x.artists.some(a => norm(a.name) === norm(who))); if (t) out.push(track(t));
-  }
-  return out;
+  return (await toTracks(mix(ids).slice(0, n * 3))).slice(0, n);
 }
 /** Baut die Seite stückweise auf; onStep bekommt jeden Zwischenstand. */
 export async function explore(raw, onStep, fresh) {
@@ -76,7 +70,7 @@ export async function explore(raw, onStep, fresh) {
     // Umgekehrt nutzen: Künstler aus der eigenen Mediathek bekommen dieses Subgenre
     const mine = new Set(lib.albums.map(a => a.artists[0]?.id)); await addSpotifyGenre(s.artists.filter(a => mine.has(a.id)).map(a => a.id), name);
     step({ artists: s.artists, tracks: mix(s.tracks).slice(0, 24) });
-    const lb = await listenbrainz(name, p.tracks.length > 14 ? 5 : 12), have = new Set(p.tracks.map(t => t.uri));
+    const lb = await listenbrainz(name, p.tracks.length > 14 ? 10 : 24), have = new Set(p.tracks.map(t => t.uri));
     step({ tracks: [...p.tracks, ...lb.filter(t => !have.has(t.uri) && have.add(t.uri))] });
   } catch (e) { error = e.message; }
   await infoJob;

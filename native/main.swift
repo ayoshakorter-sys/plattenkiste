@@ -135,6 +135,10 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     func applicationDidFinishLaunching(_ n: Notification) {
         menus()
         let cfg = WKWebViewConfiguration()
+        // Der Spotify-Webplayer spielt direkt in der App, auch bei geschlossenem Fenster
+        cfg.mediaTypesRequiringUserActionForPlayback = []
+        cfg.preferences.inactiveSchedulingPolicy = .none
+        cfg.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
         cfg.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "pk")
         // Leere Flächen oben verschieben das Fenster
         cfg.userContentController.addUserScript(WKUserScript(source: """
@@ -227,6 +231,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         guard let u = a.request.url else { return d(.cancel) }
         if a.shouldPerformDownload { return d(.download) }
         if u.absoluteString.hasPrefix(base) || u.scheme == "blob" || u.scheme == "about" { return d(.allow) }
+        if u.scheme == "https", u.host == "sdk.scdn.co", a.targetFrame?.isMainFrame == false { return d(.allow) }
         if ["spotify", "https"].contains(u.scheme), a.targetFrame?.isMainFrame != false { NSWorkspace.shared.open(u) }
         d(.cancel)
     }

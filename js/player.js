@@ -2,8 +2,9 @@ import { IS_IOS, IS_APP } from './config.js';
 import { api, token, loggedIn, paused } from './spotify.js';
 import { sleep, toast } from './util.js';
 
-export const player = { track: null, playing: false, pos: 0, at: 0, shuffle: false, repeat: 'off', device: null, vol: 60, context: null };
-const HERE = !IS_IOS ? 'Dieser Mac' : /iPhone/.test(navigator.userAgent) ? 'Dieses iPhone' : 'Dieses iPad';
+export const player = { track: null, playing: false, pos: 0, at: 0, shuffle: false, repeat: 'off', device: null, vol: +(localStorage.getItem('pk.vol') ?? 80), context: null };
+const HERE = IS_APP ? 'Plattenkiste (dieser Mac)' : !IS_IOS ? 'Dieser Mac' : /iPhone/.test(navigator.userAgent) ? 'Dieses iPhone' : 'Dieses iPad';
+let broken = false, why = ''; // eingebauter Player klappt nicht: Spotify-App nehmen
 let chosen, wish, pending, needApp = () => {}; // chosen: vom Nutzer im Gerätemenü gewählt
 export const onNeedApp = f => { needApp = f; };
 /** Erst wenn Spotify wirklich geöffnet wird, startet bei der Rückkehr der gewünschte Titel */
@@ -13,15 +14,14 @@ const REPEAT = ['off', 'context', 'track'];
 export const position = () => Math.min(player.track?.ms || 0, player.pos + (player.playing ? Date.now() - player.at : 0));
 export const here = () => !!sdkId && player.device?.id === sdkId;
 const update = o => { Object.assign(player, o, { at: Date.now() }); notify(); };
-const slim = t => t && ({ uri: t.uri, name: t.name, ms: t.duration_ms, artists: (t.artists || []).map(a => ({ id: a.id || a.uri?.split(':')[2], name: a.name })), album: { id: t.album?.id || t.album?.uri?.split(':')[2], name: t.album?.name || '' }, img: t.album?.images?.[0]?.url || t.images?.[0]?.url || '' });
+const slim = t => t && ({ uri: t.uri, from: t.linked_from?.uri || '', name: t.name, ms: t.duration_ms, artists: (t.artists || []).map(a => ({ id: a.id || a.uri?.split(':')[2], name: a.name })), album: { id: t.album?.id || t.album?.uri?.split(':')[2], name: t.album?.name || '' }, img: t.album?.images?.[0]?.url || t.images?.[0]?.url || '' });
 
 export function initPlayer(cb) {
   notify = cb;
   poll();
   document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (sdk && !sdkId) sdk.connect(); if (pending) resume(); else poll(); });
-  if (IS_APP) return; // dort spielt die Spotify-App im Hintergrund, wir steuern sie fern
   window.onSpotifyWebPlaybackSDKReady = () => {
-    sdk = new Spotify.Player({ name: IS_IOS ? 'Plattenkiste auf dem ' + HERE.slice(7) : 'Plattenkiste', enableMediaSession: true, getOAuthToken: ok => token().then(ok).catch(() => {}), volume: player.vol / 100 });
+    sdk = new Spotify.Player({ name: IS_IOS ? 'Plattenkiste auf dem ' + HERE.slice(7) : IS_APP ? 'Plattenkiste (Mac)' : 'Plattenkiste', enableMediaSession: true, getOAuthToken: ok => token().then(ok).catch(() => {}), volume: player.vol / 100 });
     sdk.addListener('ready', ({ device_id }) => { sdkId = device_id; notify(); });
     sdk.addListener('not_ready', () => { sdkId = null; notify(); });
     sdk.addListener('player_state_changed', s => {
@@ -29,9 +29,10 @@ export function initPlayer(cb) {
       update({ track: slim(s.track_window.current_track), playing: !s.paused, pos: s.position, shuffle: s.shuffle, repeat: REPEAT[s.repeat_mode], context: s.context?.uri, device: { id: sdkId, name: HERE } });
     });
     sdk.addListener('account_error', () => toast('Abspielen geht nur mit Spotify Premium.'));
-    sdk.addListener('initialization_error', () => { sdkId = null; if (!IS_IOS) toast('Dieser Browser unterstützt den Player nicht. Die Spotify-App lässt sich trotzdem steuern.'); });
+    sdk.addListener('playback_error', ({ message }) => { why = message; console.warn(message); });
+    sdk.addListener('initialization_error', ({ message }) => { sdkId = null; why = message; broken = true; if (!IS_IOS && !IS_APP) toast('Dieser Browser unterstützt den Player nicht. Die Spotify-App lässt sich trotzdem steuern.'); });
     sdk.addListener('autoplay_failed', () => toast('Tippe noch einmal auf Wiedergabe.'));
-    sdk.addListener('authentication_error', ({ message }) => console.warn(message));
+    sdk.addListener('authentication_error', ({ message }) => { why = message; console.warn(message); });
     sdk.connect();
   };
   const s = document.createElement('script'); s.src = 'https://sdk.scdn.co/spotify-player.js'; document.head.append(s);
@@ -65,11 +66,19 @@ async function targetIOS(skipApp) {
   const d = await devices(), by = f => d.find(f)?.id;
   return (chosen && by(x => x.id === chosen)) || (player.playing && by(x => x.is_active)) || (!skipApp && by(x => x.type === 'Smartphone' && !x.here)) || sdkId || null;
 }
+export const prime = () => sdk?.activateElement?.();
 async function target(skipApp) {
   if (IS_IOS) return targetIOS(skipApp);
+  if (IS_APP) {
+    if (chosen) return chosen;
+    if (player.playing && player.device?.id && !here()) return player.device.id; // spielt schon woanders: dort bleiben
+    for (let i = 0; i < 12 && !sdkId && !broken; i++) await sleep(400); // direkt nach dem Start noch nicht bereit
+    if (sdkId && !broken) return sdkId;
+    player.device = null;
+  }
   if (player.device?.id) return player.device.id;
-  if (sdkId) return sdkId;
-  const pick = d => (d.find(x => x.is_active) || d.find(x => x.type === (IS_APP ? 'Computer' : IS_IOS ? 'Smartphone' : '')) || (!IS_APP && d[0]))?.id;
+  if (sdkId && !IS_APP) return sdkId;
+  const pick = all => { const d = all.filter(x => !IS_APP || !x.here); return (d.find(x => x.is_active) || d.find(x => x.type === (IS_APP ? 'Computer' : IS_IOS ? 'Smartphone' : '')) || (!IS_APP && d[0]))?.id; };
   let id = pick(await devices());
   if (!id && IS_APP && await window.webkit.messageHandlers.pk.postMessage({ cmd: 'spotify' })) {
     toast('Spotify startet im Hintergrund …');
@@ -95,20 +104,25 @@ export async function play(ctx, { uri, uris, shuffle, again, pos, skipApp } = {}
     await api('/me/player/play' + q, { method: 'PUT', body: uris ? { uris } : { context_uri: ctx, ...(uri && { offset: { uri } }), ...(pos && { position_ms: Math.round(pos) }) } });
     pending = null;
     if (shuffle !== undefined) player.shuffle = shuffle;
+    if (IS_APP && id === sdkId) return await confirm(id, null, () => {
+      broken = true; chosen = null; player.device = null;
+      toast('Direkt abspielen klappt gerade nicht, ich nehme die Spotify-App.' + (why ? ` (${why})` : ''));
+      return play(ctx, { uri, uris, shuffle, pos, again: true });
+    });
     if (IS_IOS) return await confirm(id, () => play(ctx, { uri, uris, shuffle, pos, again, skipApp: true }), open);
     await sleep(600); if (!here()) { await refresh(); poll(); }
   } catch (e) {
-    if (e.status === 404) { player.device = null; chosen = null; return again ? open() : play(ctx, { uri, uris, shuffle, pos, again: true, skipApp: IS_IOS }); }
+    if (e.status === 404) { player.device = null; chosen = null; if (!again && sdkId) await sleep(1200); return again ? open() : play(ctx, { uri, uris, shuffle, pos, again: true, skipApp: IS_IOS }); }
     throw e;
   }
 }
 /** iOS lässt Spotify einschlafen: der Befehl wird dann angenommen, aber nichts spielt. Deshalb nachsehen. */
 async function confirm(id, viaSdk, open) {
   if (id === sdkId) {
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 12; i++) {
       await sleep(500); const s = await sdk.getCurrentState();
       if (s && !s.paused) return;
-      if (s && i === 2) await sdk.resume();
+      if (s && i % 4 === 2) await sdk.resume();
     }
     return open();
   }
@@ -136,7 +150,7 @@ async function cmd(path, method, viaSdk, optimistic) {
 }
 export const toggle = () => { sdk?.activateElement?.();
   // Pausiert auf einem anderen Gerät oder gar keins aktiv: hier auf dem iPhone weiterspielen
-  if (IS_IOS && !player.playing && player.track && !here() && player.device?.id !== chosen) {
+  if ((IS_IOS || (IS_APP && !broken)) && !player.playing && player.track && !here() && (!chosen || player.device?.id !== chosen)) {
     const c = /:(album|playlist):/.test(player.context || '') ? player.context : null, uri = player.track.uri;
     return c ? play(c, { uri, pos: position() }) : play(null, { uris: [uri], pos: position() });
   }
@@ -146,4 +160,4 @@ export const prev = () => cmd('/me/player/previous', 'POST', () => sdk.previousT
 export const seek = ms => cmd('/me/player/seek?position_ms=' + Math.round(ms), 'PUT', () => sdk.seek(Math.round(ms)), { pos: ms });
 export const setShuffle = () => cmd('/me/player/shuffle?state=' + !player.shuffle, 'PUT', null, { shuffle: !player.shuffle, pos: position() });
 export const setRepeat = () => { const r = REPEAT[(REPEAT.indexOf(player.repeat) + 1) % 3]; return cmd('/me/player/repeat?state=' + r, 'PUT', null, { repeat: r, pos: position() }); };
-export const volume = v => { player.vol = v; return here() ? sdk.setVolume(v / 100) : api('/me/player/volume?volume_percent=' + v, { method: 'PUT' }); };
+export const volume = v => { player.vol = v; localStorage.setItem('pk.vol', v); return here() ? sdk.setVolume(v / 100) : api('/me/player/volume?volume_percent=' + v, { method: 'PUT' }); };
