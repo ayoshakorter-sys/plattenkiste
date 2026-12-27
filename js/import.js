@@ -2,9 +2,10 @@
 import { IS_APP } from './config.js';
 import { api } from './spotify.js';
 import { lib, slimAlbum } from './library.js';
-import { genres, classify, NONE } from './genres.js';
+import { genres, classify, canon, NONE } from './genres.js';
 import { db, norm, sleep } from './util.js';
 
+const GENERIC = new Set(['alternative', 'pop', 'rock', 'electronic', 'dance', 'world', 'hip hop', 'jazz', 'soundtrack', 'classical', 'holiday', 'r&b/soul', 'other', 'unknown', 'music']);
 export const imp = { rows: [], min: 4, running: false, error: '', limit: 60 };
 const clean = s => norm(s).replace(/\s*[([][^)\]]*(deluxe|remaster|edition|expanded|bonus|version|explicit|anniversary|mono|stereo|reissue)[^)\]]*[)\]]/g, '').replace(/\s+-\s+(ep|single)$/, '').replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const key = (artist, album) => clean(artist) + '|' + clean(album);
@@ -30,14 +31,14 @@ async function takeTracks(list) {
   imp.rows = [...m].map(([k, r]) => { const o = old.get(k); return o?.st ? { ...r, st: o.st, hit: o.hit, on: o.on } : r; }).sort((a, b) => b.n - a.n);
   await markOwned();
 }
-async function markOwned() {
+export async function markOwned() {
   const have = owned();
   let changed = false;
   imp.rows.forEach(r => { const a = have.get(key(r.artist, r.name)) || (r.hit && lib.byId.get(r.hit.id)); if (a) { r.st = 'have'; r.on = false; changed = setGenre(a.id, r.genre) || changed; } else if (r.st === 'have') delete r.st; });
   if (changed) await db.set('albumGenres', genres.albums);
   await persist();
 }
-function setGenre(id, g) { const c = g ? classify([[g.toLowerCase(), 1]]) : NONE; if (c === NONE || genres.albums[id] === c) return false; genres.albums[id] = c; return true; }
+function setGenre(id, g) { const s = canon(g || ''); if (s && !GENERIC.has(s) && genres.raw[id] !== s) { genres.raw[id] = s; db.set('albumRaw', genres.raw); } const c = g ? classify([[g.toLowerCase(), 1]]) : NONE; if (c === NONE || genres.albums[id] === c) return false; genres.albums[id] = c; return true; }
 
 export async function readApple() {
   if (!IS_APP) throw new Error('Das geht nur in der Mac-App.');

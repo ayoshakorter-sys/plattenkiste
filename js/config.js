@@ -8,5 +8,5 @@ export const SCOPES = [
   'streaming', 'user-read-email', 'user-read-private', // vom Web Playback SDK verlangt
 ].join(' ');
 export const IS_APP = !!window.webkit?.messageHandlers?.pk; // Mac-App (native/main.swift)
-export const FAV_ARTISTS = '⭐ Lieblingskünstler', FAV_ALBUMS = '⭐ Lieblingsalben', RATINGS = '⭐ Bewertungen';
+export const FAV_ARTISTS = '⭐ Lieblingskünstler', FAV_ALBUMS = '⭐ Lieblingsalben', RATINGS = '⭐ Bewertungen', LABELS = '⭐ Labels';
 export const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);

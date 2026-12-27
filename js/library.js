@@ -1,4 +1,4 @@
-import { CRATE_PREFIX, SMART_PREFIX, FAV_ARTISTS, FAV_ALBUMS, RATINGS } from './config.js';
+import { CRATE_PREFIX, SMART_PREFIX, FAV_ARTISTS, FAV_ALBUMS, RATINGS, LABELS } from './config.js';
 import { api, all } from './spotify.js';
 import { db, norm } from './util.js';
 
@@ -19,7 +19,7 @@ const slimPlaylist = p => ({ id: p.id, uri: p.uri, name: p.name, img: pick(p.ima
 export const isCrate = p => p.name.startsWith(CRATE_PREFIX) && p.owner === lib.me?.id;
 export const crates = () => lib.playlists.filter(isCrate);
 export const plainPlaylists = () => lib.playlists.filter(p => !isCrate(p) && !isFav(p) && !(p.owner === lib.me?.id && p.name.startsWith(SMART_PREFIX) && !p.total));
-const isFav = p => p.owner === lib.me?.id && (p.name === FAV_ARTISTS || p.name === FAV_ALBUMS || p.name === RATINGS);
+const isFav = p => p.owner === lib.me?.id && (p.name === FAV_ARTISTS || p.name === FAV_ALBUMS || p.name === RATINGS || p.name === LABELS);
 const favList = name => lib.playlists.find(p => p.owner === lib.me?.id && p.name === name);
 export const crateName = p => p.name.slice(CRATE_PREFIX.length);
 export const sameAlbum = (a, b) => a.id === b.id || (norm(a.name) === norm(b.name) && norm(a.artists[0]?.name) === norm(b.artists[0]?.name));
@@ -192,7 +192,7 @@ export async function removeFromCrate(p, id) {
 }
 
 // ---- Favoriten = zwei private Playlists, damit sie auf allen Geräten gleich sind ----
-const favItems = name => lib.items[favList(name)?.id]?.items || [];
+export const favItems = name => lib.items[favList(name)?.id]?.items || [];
 export const favArtistIds = () => new Set(favItems(FAV_ARTISTS).map(t => t.aid));
 export const favArtistList = () => { const m = new Map(); favItems(FAV_ARTISTS).forEach(t => { if (t.aid) m.set(t.aid, { id: t.aid, name: t.album?.artists.find(a => a.id === t.aid)?.name || t.artists.split(', ')[0], count: 0 }); }); return [...m.values()]; };
 export const favAlbums = () => { const p = favList(FAV_ALBUMS); return p ? crateAlbums(p) : []; };
@@ -273,4 +273,17 @@ export const moveTrack = (p, from, to) => serial(async () => {
   c.items = before.map(t => ({ ...t, pos: t.pos === a ? (b > a ? b - 1 : b) : t.pos > a && t.pos < b ? t.pos - 1 : t.pos >= b && t.pos < a ? t.pos + 1 : t.pos })).sort((x, y) => x.pos - y.pos);
   try { const r = await api(`/playlists/${p.id}/items`, { method: 'PUT', body: { range_start: a, insert_before: b, range_length: 1, snapshot_id: p.snap } }); await afterChange(p, r?.snapshot_id, c.items, c.raw); }
   catch (e) { delete lib.items[p.id]; throw e; } // Stand neu von Spotify holen
+});
+
+/** Schaltet einen Eintrag um, der durch einen einzelnen Titel vertreten wird (z. B. ein Label). */
+export const toggleRef = (list, desc, match, getTrack) => serial(async () => {
+  const p = favList(list) || await createList(list, desc), items = await playlistItems(p), gone = items.filter(match);
+  if (gone.length) {
+    const r = await api(`/playlists/${p.id}/items`, { method: 'DELETE', body: { items: [...new Set(gone.map(t => t.uri))].map(uri => ({ uri })) } });
+    await afterChange(p, r?.snapshot_id, items.filter(t => !gone.some(g => g.uri === t.uri)));
+    return false;
+  }
+  const t = await getTrack(), r = await api(`/playlists/${p.id}/items`, { method: 'POST', body: { uris: [t.uri] } });
+  await afterChange(p, r?.snapshot_id, [...items, t]);
+  return true;
 });

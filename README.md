@@ -9,11 +9,12 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/config.js`: Client-ID, Redirect URI, Crate-Präfix. Das Client Secret gehört nirgends hinein.
 - `js/spotify.js`: Login (PKCE) und Web API
 - `js/library.js`: Mediathek, Cache, Crates (private Playlists mit 📦 im Namen)
-- `js/genres.js`: Genres über MusicBrainz, eigene Änderungen
+- `js/genres.js`: Genres, Subgenres und Herkunft (Wikidata, MusicBrainz, Apple Musik, eigene)
 - `js/player.js`: Wiedergabe (Web Playback SDK am Mac, Fernsteuerung der Spotify-App am iPhone)
 - `js/import.js`: Import aus Apple Musik (Mac-App oder XML-Datei)
 - `js/smart.js`: Smarte Crates (private Playlists mit ✨, Regeln stehen in der Beschreibung)
 - `js/queue.js`: eigene, sortierbare Warteschlange (am iPhone direkt die von Spotify)
+- `js/labels.js`: Label-Seiten und gefolgte Labels (private Playlist `⭐ Labels`)
 - `js/discover.js`: Neuerscheinungen und Playlist-Vorschläge (ListenBrainz)
 - `js/notes.js`: Notizen, nur lokal
 - `js/app.js`: Oberfläche

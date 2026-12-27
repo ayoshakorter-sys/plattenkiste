@@ -2,12 +2,13 @@
 import { api } from './spotify.js';
 import { lib, slimAlbum, slimTrack, artists, favArtistIds, playlistItems } from './library.js';
 import { artistMbid } from './genres.js';
+import { followed, labelRecent, key } from './labels.js';
 import { db, norm, sleep } from './util.js';
 
-export const rel = { by: {}, seen: {}, running: 0, total: 0, error: '', visited: '' };
+export const rel = { by: {}, labels: {}, seen: {}, running: 0, total: 0, error: '', visited: '' };
 const DAY = 864e5, RUN = 120;
 export const loadReleases = async () => Object.assign(rel, await db.get('releases') || {}, { running: 0, error: '' });
-const persist = () => db.set('releases', { by: rel.by, seen: rel.seen, visited: rel.visited });
+const persist = () => db.set('releases', { by: rel.by, labels: rel.labels, seen: rel.seen, visited: rel.visited });
 
 /** Lieblingskünstler zuerst, dann gefolgte, dann die mit den meisten Alben. */
 function wanted(onlyFav) {
@@ -20,10 +21,12 @@ function wanted(onlyFav) {
 export async function checkReleases(onUpdate, onlyFav) {
   if (rel.running) return;
   const todo = wanted(onlyFav).slice(0, RUN);
-  if (!todo.length) return;
-  rel.running = todo.length; rel.total = todo.length; rel.error = ''; onUpdate();
+  const labels = followed().filter(l => !(rel.labels[key(l.name)]?.t > Date.now() - DAY));
+  if (!todo.length && !labels.length) return;
+  rel.running = todo.length + labels.length; rel.total = rel.running; rel.error = ''; onUpdate();
   try {
     const since = new Date(Date.now() - 120 * DAY).toISOString().slice(0, 10);
+    for (const l of labels) { rel.labels[key(l.name)] = { t: Date.now(), items: await labelRecent(l.name, since) }; rel.running--; await persist(); onUpdate(); }
     for (const a of todo) {
       const items = [];
       for (const g of ['album', 'single']) items.push(...(await api(`/artists/${a.id}/albums?include_groups=${g}&limit=10`)).items);
@@ -34,9 +37,11 @@ export async function checkReleases(onUpdate, onlyFav) {
   } catch (e) { rel.error = e.message; }
   finally { rel.running = 0; await persist(); onUpdate(); }
 }
-export function releases(onlyFav) {
-  const fav = favArtistIds(), m = new Map();
-  Object.entries(rel.by).forEach(([id, r]) => { if (!onlyFav || fav.has(id)) r.items.forEach(a => {
+/** mode: '' alles, 'true' nur Lieblingskünstler, 'labels' nur gefolgte Labels */
+export function releases(mode) {
+  const fav = favArtistIds(), m = new Map(), lab = new Set(followed().map(l => key(l.name)));
+  const src = [...Object.entries(rel.labels).filter(([k]) => mode !== 'true' && lab.has(k)), ...Object.entries(rel.by).filter(([id]) => mode !== 'labels' && (!mode || fav.has(id)))];
+  src.forEach(([, r]) => { r.items.forEach(a => {
     const k = norm(a.name) + '|' + a.artists.map(x => x.id).join(), o = m.get(k);
     if (!o || a.total > o.total) m.set(k, a); // clean/explicit und Doppelungen zusammenfassen
   }); });

@@ -1,5 +1,5 @@
 // Network-first: online immer die neueste Version, offline die letzte gespeicherte.
-const CACHE = 'pk-1';
+const CACHE = 'pk-2';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

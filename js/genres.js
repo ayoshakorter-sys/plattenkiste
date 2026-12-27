@@ -1,5 +1,6 @@
 // Spotify liefert privaten Apps keine Genres mehr. Quelle ist deshalb MusicBrainz (max. 1 Anfrage/Sekunde).
 import { db, norm, sleep } from './util.js';
+import { KNOWN } from './genrelist.js';
 
 const MAP = [
   ['Hip-Hop', /hip.?hop|\brap\b|trap|boom bap|grime|drill|g-funk/],
@@ -10,10 +11,11 @@ const MAP = [
   ['Klassik', /classical|baroque|opera|orchestra|romantic|composer|chamber/],
   ['Soundtrack', /soundtrack|score|musical/],
   ['Ambient', /ambient|drone|new age/],
-  ['Electronic', /electro|techno|house|trance|edm|\bidm\b|drum and bass|dubstep|downtempo|trip.?hop|(uk|future|speed) garage|2-step|synthwave|breakbeat|jungle/],
+  ['Electronic', /electro|techno|house|trance|edm|\bidm\b|drum and bass|dubstep|downtempo|trip.?hop|(uk|future|speed) garage|2-step|synthwave|breakbeat|jungle|\bdance\b|\bbass\b/],
+  ['Karibik', /kompa|konpa|compas|zouk|soca\b|calypso|cadence|haiti|caribbean|biguine|gwo ka|mento|méringue|\brara\b/],
   ['Reggae', /reggae|\bdub\b|\bska\b|dancehall/],
   ['Latin', /latin|salsa|reggaeton|bossa|samba|cumbia|\bmpb\b|tango/],
-  ['Afro & Global', /afro|highlife|world|\braï\b|k-pop|j-pop/],
+  ['Afro & Global', /afro|african|highlife|kizomba|kuduro|amapiano|singeli|gqom|soukous|mbalax|semba|world|\braï\b|k-pop|j-pop/],
   ['Country & Folk', /country|folk|americana|bluegrass|singer.?songwriter/],
   ['Blues', /blues/],
   ['Indie & Alternative', /indie|alternative|shoegaze|dream pop|post-rock|new wave|post-punk|grunge/],
@@ -29,13 +31,56 @@ export function classify(tags) {
   return Object.entries(score).sort((a, b) => b[1] - a[1])[0]?.[0] || NONE;
 }
 
+/** Einheitliche Schreibweise: „Konpa“, „Compas“ und „kompa music“ sind dasselbe. */
+const SAME = { konpa: 'kompa', compas: 'kompa', 'compas direct': 'kompa', 'konpa dirèk': 'kompa', 'intelligent dance music': 'idm', 'hip-hop': 'hip hop', rap: 'hip hop', 'hip-hop/rap': 'hip hop', 'r&b': 'r&b', 'rhythm and blues': 'r&b', 'rnb': 'r&b', 'música popular brasileira': 'mpb', "jungle/drum'n'bass": 'drum and bass', "drum'n'bass": 'drum and bass', 'afro-beat': 'afrobeat', 'zouk-love': 'zouk love', soca: 'soca', 'electronic music': 'electronic', 'worldwide': 'world', 'world music': 'world' };
+export const canon = g => { const x = g.toLowerCase().trim().replace(/\s+/g, ' '); return SAME[x] || SAME[x.replace(/ music$/, '')] || x.replace(/ music$/, ''); };
+export const pretty = g => /^(idm|mpb|edm|ebm|uk|r&b)\b/.test(g) ? g.replace(/^\S+/, x => x.toUpperCase()) : g[0].toUpperCase() + g.slice(1);
+const uniq = l => [...new Set(l)];
+
+/** Führt MusicBrainz-Tags (mit Gewicht) und Wikidata-Genres zusammen. */
+function merge(e) {
+  const mb = e.mbw || (e.tags || []).map((t, i) => [t, 5 - i]);
+  e.main = classify([...mb, ...(e.wd || []).map(g => [g, 5])]);
+  e.sub = uniq([...(e.wd || []).map(canon), ...mb.map(t => canon(t[0])).filter(t => KNOWN.has(t) || t === 'kompa')]).slice(0, 14);
+  return e;
+}
+
 export const genres = {
-  artists: {}, overrides: {}, albums: {}, pending: 0,
-  async load() { this.artists = await db.get('genres') || {}; this.overrides = await db.get('overrides') || {}; this.albums = await db.get('albumGenres') || {}; },
+  artists: {}, overrides: {}, albums: {}, raw: {}, mine: {}, pending: 0,
+  async load() {
+    for (const [k, f] of [['genres', 'artists'], ['overrides', 'overrides'], ['albumGenres', 'albums'], ['albumRaw', 'raw'], ['mySubs', 'mine']]) this[f] = await db.get(k) || {};
+    Object.values(this.artists).forEach(e => { if (!e.sub) { if (!e.wdDone) e.mbDone = true; merge(e); } });
+  },
   of(a) { return this.overrides[a.id] || this.albums[a.id] || this.artists[a.artists[0]?.id]?.main || NONE; },
-  tags(a) { return this.artists[a.artists[0]?.id]?.tags || []; },
+  /** Subgenres eines Albums: automatisch gefundene, aus Apple Musik und eigene */
+  subs(a) {
+    const id = a.artists[0]?.id, m = this.mine[id], r = this.raw[a.id], l = [...(m?.add || []), ...(this.artists[id]?.sub || []), ...(r ? [r] : [])];
+    return uniq(m?.off?.length ? l.filter(x => !m.off.includes(x)) : l);
+  },
+  country(a) { return this.artists[a.artists[0]?.id]?.cc || ''; },
   async set(id, g) { if (g) this.overrides[id] = g; else delete this.overrides[id]; await db.set('overrides', this.overrides); },
+  async setSub(artistId, sub, on) {
+    const m = this.mine[artistId] ||= { add: [], off: [] }, s = canon(sub), auto = this.artists[artistId]?.sub?.includes(s);
+    m.add = m.add.filter(x => x !== s); m.off = m.off.filter(x => x !== s);
+    if (on && !auto) m.add.push(s); if (!on) m.off.push(s);
+    await db.set('mySubs', this.mine);
+  },
 };
+/** subs: { name: 1 (nur) | -1 (ohne) } */
+export function subMatch(a, subs) {
+  const e = Object.entries(subs || {}); if (!e.length) return true;
+  const have = genres.subs(a), want = e.filter(x => x[1] > 0);
+  return !e.some(([s, v]) => v < 0 && have.includes(s)) && (!want.length || want.some(([s]) => have.includes(s)));
+}
+
+/** Genres und Herkunft aus Wikidata, exakt über die Spotify-ID, viele Künstler pro Anfrage */
+async function wikidata(ids) {
+  const v = ids.filter(x => /^\w+$/.test(x)).map(x => `"${x}"`).join(' ');
+  const q = `SELECT ?sp (GROUP_CONCAT(DISTINCT ?gl;separator="|") AS ?g) (GROUP_CONCAT(DISTINCT ?iso;separator="|") AS ?c) WHERE { VALUES ?sp { ${v} } ?a wdt:P1902 ?sp. OPTIONAL { ?a wdt:P136 ?x. ?x rdfs:label ?gl FILTER(LANG(?gl) IN ("en","mul")) } OPTIONAL { ?a (wdt:P495|wdt:P27)/wdt:P297 ?iso } } GROUP BY ?sp`;
+  const r = await fetch('https://query.wikidata.org/sparql?' + new URLSearchParams({ query: q }), { headers: { Accept: 'application/sparql-results+json' } });
+  if (!r.ok) throw new Error('Wikidata ' + r.status);
+  return new Map((await r.json()).results.bindings.map(b => [b.sp.value, { wd: uniq((b.g?.value || '').split('|').filter(Boolean).map(canon)), cc: (b.c?.value || '').split('|')[0] }]));
+}
 
 async function lookup(name) {
   const q = `artist:"${name.replace(/["\\]/g, '\\$&')}"`;
@@ -46,14 +91,14 @@ async function lookup(name) {
     .filter(a => norm(a.name) === n || (a.aliases || []).some(x => norm(x.name) === n))
     .sort((a, b) => sum(b) - sum(a))[0];
   const tags = (hit?.tags || []).filter(t => t.count > 0).sort((a, b) => b.count - a.count).slice(0, 12).map(t => [t.name.toLowerCase(), t.count]);
-  return { main: classify(tags), tags: tags.slice(0, 5).map(t => t[0]), mbid: hit?.id || '' };
+  return { mbw: tags, mbid: hit?.id || '', mbDone: true, ...(hit?.country && { mcc: hit.country }) };
 }
 
 export async function artistMbid(a) {
   const known = genres.artists[a.id];
   if (known?.mbid !== undefined) return known.mbid;
   for (let i = 0; i < 6; i++) {
-    try { const r = await lookup(a.name); genres.artists[a.id] = known ? { ...known, mbid: r.mbid } : r; await db.set('genres', genres.artists); return r.mbid; }
+    try { const r = await lookup(a.name); genres.artists[a.id] = merge({ ...known, ...r, cc: known?.cc || r.mcc || '' }); await db.set('genres', genres.artists); return r.mbid; }
     catch { await sleep(1800); }
   }
   return '';
@@ -66,12 +111,23 @@ export async function fillGenres(albums, onUpdate) {
   running = true;
   try {
     const count = new Map();
-    albums.forEach(a => { const x = a.artists[0]; if (x?.id && !genres.artists[x.id]) { const c = count.get(x.id) || { ...x, n: 0 }; c.n++; count.set(x.id, c); } });
-    const todo = [...count.values()].sort((a, b) => b.n - a.n);
+    albums.forEach(a => { const x = a.artists[0]; if (x?.id && !(genres.artists[x.id]?.mbDone && genres.artists[x.id]?.wdDone)) { const c = count.get(x.id) || { ...x, n: 0 }; c.n++; count.set(x.id, c); } });
+    const open = [...count.values()].sort((a, b) => b.n - a.n), wd = open.filter(a => !genres.artists[a.id]?.wdDone);
+    for (let i = 0; i < wd.length; i += 80) {
+      const part = wd.slice(i, i + 80).map(a => a.id);
+      try {
+        const m = await wikidata(part);
+        part.forEach(id => { const e = genres.artists[id] || {}, x = m.get(id); genres.artists[id] = merge({ ...e, wd: x?.wd || [], cc: x?.cc || e.cc || e.mcc || '', wdDone: true }); });
+        await db.set('genres', genres.artists); onUpdate();
+      } catch { break; } // beim nächsten Abgleich weiter
+      await sleep(1000);
+    }
+    // MusicBrainz ergänzt, zuerst dort, wo noch gar nichts bekannt ist
+    const todo = open.filter(a => !genres.artists[a.id]?.mbDone).sort((a, b) => !!genres.artists[a.id]?.sub?.length - !!genres.artists[b.id]?.sub?.length || b.n - a.n);
     let fails = 0;
     for (let i = 0; i < todo.length; i++) {
       genres.pending = todo.length - i;
-      try { genres.artists[todo[i].id] = await lookup(todo[i].name); fails = 0; }
+      try { const id = todo[i].id, r = await lookup(todo[i].name), e = genres.artists[id]; genres.artists[id] = merge({ ...e, ...r, cc: e?.cc || r.mcc || '' }); fails = 0; }
       catch { if (++fails >= 20) break; await sleep(fails < 8 ? 2000 : 15000); i--; continue; }
       if (i % 5 === 4) { await db.set('genres', genres.artists); onUpdate(); }
       await sleep(1100);
