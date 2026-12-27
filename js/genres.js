@@ -35,13 +35,16 @@ export function classify(tags) {
 const SAME = { konpa: 'kompa', compas: 'kompa', 'compas direct': 'kompa', 'konpa dirèk': 'kompa', 'intelligent dance music': 'idm', 'hip-hop': 'hip hop', rap: 'hip hop', 'hip-hop/rap': 'hip hop', 'r&b': 'r&b', 'rhythm and blues': 'r&b', 'rnb': 'r&b', 'música popular brasileira': 'mpb', "jungle/drum'n'bass": 'drum and bass', "drum'n'bass": 'drum and bass', 'afro-beat': 'afrobeat', 'zouk-love': 'zouk love', soca: 'soca', 'electronic music': 'electronic', 'worldwide': 'world', 'world music': 'world' };
 export const canon = g => { const x = g.toLowerCase().trim().replace(/\s+/g, ' '); return SAME[x] || SAME[x.replace(/ music$/, '')] || x.replace(/ music$/, ''); };
 export const pretty = g => /^(idm|mpb|edm|ebm|uk|r&b)\b/.test(g) ? g.replace(/^\S+/, x => x.toUpperCase()) : g[0].toUpperCase() + g.slice(1);
+/** Alle Schreibweisen eines Genres für Suchen in anderen Diensten */
+export const variants = g => [...new Set([canon(g), ...Object.keys(SAME).filter(k => SAME[k] === canon(g) && k.length > 3)])];
+export const allGenres = () => [...new Set([...KNOWN].map(canon))];
 const uniq = l => [...new Set(l)];
 
 /** Führt MusicBrainz-Tags (mit Gewicht) und Wikidata-Genres zusammen. */
 function merge(e) {
   const mb = e.mbw || (e.tags || []).map((t, i) => [t, 5 - i]);
-  e.main = classify([...mb, ...(e.wd || []).map(g => [g, 5])]);
-  e.sub = uniq([...(e.wd || []).map(canon), ...mb.map(t => canon(t[0])).filter(t => KNOWN.has(t) || t === 'kompa')]).slice(0, 14);
+  e.main = classify([...mb, ...(e.wd || []).map(g => [g, 5]), ...(e.sp || []).map(g => [g, 3])]);
+  e.sub = uniq([...(e.wd || []).map(canon), ...(e.sp || []), ...mb.map(t => canon(t[0])).filter(t => KNOWN.has(t) || t === 'kompa')]).slice(0, 14);
   return e;
 }
 
@@ -66,6 +69,11 @@ export const genres = {
     await db.set('mySubs', this.mine);
   },
 };
+export async function addSpotifyGenre(ids, g) {
+  let n = 0;
+  ids.forEach(id => { const e = genres.artists[id] ||= {}; if (!e.sp?.includes(g)) { e.sp = [...(e.sp || []), g]; merge(e); n++; } });
+  if (n) await db.set('genres', genres.artists);
+}
 /** subs: { name: 1 (nur) | -1 (ohne) } */
 export function subMatch(a, subs) {
   const e = Object.entries(subs || {}); if (!e.length) return true;

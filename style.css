@@ -102,7 +102,7 @@ progress{width:100%;height:5px;margin-top:10px;appearance:none;-webkit-appearanc
 .irow{display:flex;align-items:center;gap:12px;padding:6px 8px;border-radius:6px;content-visibility:auto;contain-intrinsic-size:auto 50px}.irow:hover{background:var(--fill)}.irow .cover{width:38px;border-radius:4px}.irow input{width:16px;height:16px;accent-color:var(--solid)}.irow time{color:var(--sub);font-size:12px}
 @media(max-width:800px){.seg{margin:0 0 6px}.seg button{padding:7px}.chip{padding:9px 13px}}
 /* Mac-App: Fensterknöpfe liegen über der Seitenleiste */
-.macapp{-webkit-user-select:none;user-select:none;cursor:default}.macapp input{-webkit-user-select:text;user-select:text}.macapp .side{padding-top:44px}.macapp .login{cursor:default}
+.macapp{-webkit-user-select:none;user-select:none;cursor:default}.macapp input{-webkit-user-select:text;user-select:text}.macapp .login{cursor:default}
 
 /* Smarte Crates */
 .lead.sub{color:var(--sub);font-size:14px}
@@ -138,3 +138,11 @@ dialog:has(.smart){width:min(460px,94vw);max-height:88dvh;overflow-y:auto}
 .subq{width:100%;margin-top:10px;padding:9px 11px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:16px}.smart details{margin-top:14px}.smart summary{font-size:12px;color:var(--sub);cursor:pointer}.smart .hint{text-align:left;font-size:12px;padding:8px 0 0;margin:0}.addrow{display:flex;gap:8px;align-items:end}.addrow .subq{flex:1;min-width:0}.addrow .primary{height:40px}
 .meta a:hover{color:var(--tint)}.pill.follow{margin:0;min-width:110px}.pill.follow.on{background:var(--solid);color:#fff}.cat{text-align:left}.cat.busy{opacity:.5}
 @media(max-width:800px){.chips.subs.small{justify-content:center}.chips.subs.nav:not(.small){flex-wrap:nowrap;overflow-x:auto;margin:0 -18px 16px;padding:0 18px;scrollbar-width:none}.chips.subs.nav:not(.small)>*{flex:none;padding:8px 13px}}
+
+/* Besitz und Sammlung */
+.badges{position:absolute;left:7px;top:7px;display:flex;gap:4px;flex-wrap:wrap;pointer-events:none}.badges b,.tagb{font-size:10px;font-weight:600;line-height:1;padding:4px 6px;border-radius:5px;background:#1c1c1ed9;color:#fff}.tagb{display:inline-block;background:var(--pill);color:var(--text);margin-left:3px}.icon.have{background:var(--solid);color:#fff}
+.irow{width:100%;text-align:left}.press{max-height:52vh;overflow-y:auto;margin-top:12px}.rel{font-size:12px;color:var(--sub);font-weight:600;margin:0 0 7px}.lead .link{padding:0}#gres:empty{display:none}#gres{margin-top:10px;max-height:none!important;flex-wrap:wrap!important}dialog p a{color:var(--tint)}
+a.pill.follow{background:var(--pill)}
+/* Suchfeld bleibt oben stehen, nur die Liste darunter scrollt */
+.side{overflow:hidden;padding:14px 0 0}.side>.searchbox{margin:0 10px 6px;flex:none}#side{overflow-y:auto;min-height:0;padding:0 10px}#side>*{flex:none}.macapp .side{padding-top:46px}
+@media(max-width:800px){.pills.trio .pill{flex:1 1 auto;font-size:13px;padding-left:6px;padding-right:6px;gap:5px;white-space:nowrap}}

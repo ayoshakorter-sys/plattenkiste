@@ -1,5 +1,6 @@
 // Plattenkiste als Mac-App: natives Fenster, eingebauter Server nur auf 127.0.0.1, Zugriff auf Apple Musik.
 import AppKit
+import AVFoundation
 import Network
 import WebKit
 import iTunesLibrary
@@ -11,7 +12,7 @@ final class Server {
     let root = Bundle.main.resourceURL!.appendingPathComponent("web").standardizedFileURL
     var listener: NWListener?
     var onLogin: ((String) -> Void)?
-    let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "png": "image/png", "webmanifest": "application/manifest+json"]
+    let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "json": "application/json", "png": "image/png", "webmanifest": "application/manifest+json"]
 
     func start(_ done: @escaping (Bool) -> Void) {
         let p = NWParameters.tcp
@@ -73,6 +74,58 @@ func readMusicLibrary() throws -> [[String: Any]] {
     return m.map { ["album": $0.key.album, "artist": $0.key.artist, "genre": $0.value.genre, "n": $0.value.n] }
 }
 
+/// Liest nur die Etiketten (Tags) der Musikdateien, verändert nichts
+enum Files {
+    static let types: Set<String> = ["mp3", "m4a", "aac", "flac", "wav", "aif", "aiff", "alac", "ogg", "opus"]
+    static let rank = ["flac": 5, "alac": 5, "wav": 4, "aif": 4, "aiff": 4, "m4a": 3, "aac": 2, "opus": 2, "ogg": 2, "mp3": 1]
+    static var dirs: [String] { get { UserDefaults.standard.stringArray(forKey: "musicDirs") ?? [] } set { UserDefaults.standard.set(newValue, forKey: "musicDirs") } }
+    struct Tag: Sendable { let artist, album, ext, dir: String }
+
+    static func read(_ u: URL) async -> Tag {
+        var artist = "", album = "", band = ""
+        let asset = AVURLAsset(url: u)
+        if let all = try? await asset.load(.metadata) {
+            for i in all {
+                let key = (i.key as? String) ?? "", id = i.identifier?.rawValue ?? ""
+                let isAlbum = i.commonKey == .commonKeyAlbumName, isArtist = i.commonKey == .commonKeyArtist
+                let isBand = id == AVMetadataIdentifier.id3MetadataBand.rawValue || id == AVMetadataIdentifier.iTunesMetadataAlbumArtist.rawValue || key.uppercased() == "ALBUMARTIST"
+                guard isAlbum || isArtist || isBand || ["ALBUM", "ARTIST"].contains(key.uppercased()), let s = try? await i.load(.stringValue), !s.isEmpty else { continue }
+                if isBand { band = s } else if isAlbum || key.uppercased() == "ALBUM" { album = s } else { artist = s }
+            }
+        }
+        let dir = u.deletingLastPathComponent()
+        // Ohne Etiketten hilft die übliche Ordnung „Künstler/Album“ oder „Künstler - Album“
+        if album.isEmpty {
+            var base = dir
+            if base.lastPathComponent.range(of: #"^(cd|disc|disk) ?\d+$"#, options: [.regularExpression, .caseInsensitive]) != nil { base.deleteLastPathComponent() }
+            let name = base.lastPathComponent
+            let p = name.components(separatedBy: " - ")
+            if p.count >= 2 { if artist.isEmpty { artist = p[0] }; album = p[1...].joined(separator: " - ") } else { album = name; if artist.isEmpty { artist = base.deletingLastPathComponent().lastPathComponent } }
+        }
+        return Tag(artist: band.isEmpty ? artist : band, album: album, ext: u.pathExtension.lowercased(), dir: dir.path)
+    }
+    static func scan(_ progress: @escaping @Sendable (Int, Int) -> Void) async -> [[String: Any]] {
+        var files: [URL] = []
+        for d in dirs {
+            let e = FileManager.default.enumerator(at: URL(fileURLWithPath: d), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsPackageDescendants])
+            while let u = e?.nextObject() as? URL { if types.contains(u.pathExtension.lowercased()) { files.append(u) } }
+        }
+        var m: [String: (artist: String, album: String, ext: String, path: String, n: Int)] = [:], done = 0
+        let list = files, total = files.count
+        await withTaskGroup(of: Tag.self) { g in
+            var i = 0
+            while i < min(8, total) { let u = list[i]; g.addTask { await read(u) }; i += 1 }
+            for await t in g {
+                if i < total { let u = list[i]; g.addTask { await read(u) }; i += 1 }
+                done += 1; if done % 100 == 0 { progress(done, total) }
+                let k = t.artist.lowercased() + "|" + t.album.lowercased()
+                if var o = m[k] { o.n += 1; if rank[t.ext, default: 0] > rank[o.ext, default: 0] { o.ext = t.ext }; m[k] = o } else { m[k] = (t.artist, t.album, t.ext, t.dir, 1) }
+            }
+        }
+        return m.values.sorted { ($0.artist.lowercased(), $0.album.lowercased()) < ($1.artist.lowercased(), $1.album.lowercased()) }.map { ["artist": $0.artist, "album": $0.album, "ext": $0.ext, "path": $0.path, "n": $0.n] }
+    }
+}
+
 final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply {
     var win: NSWindow!, web: WKWebView!
     let server = Server()
@@ -123,6 +176,24 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
             if playing, awake == nil { awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Warteschlange") }
             if !playing, let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil }
             reply(true, nil)
+        case "scan":
+            if b["pick"] as? Bool == true {
+                let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.allowsMultipleSelection = true; p.prompt = "Auswählen"; p.message = "Ordner mit deiner Musik wählen"
+                guard p.runModal() == .OK else { return reply(false, nil) }
+                Files.dirs = Array(Set(Files.dirs + p.urls.map(\.path))).sorted()
+            }
+            let gone = Files.dirs.filter { !FileManager.default.fileExists(atPath: $0) }
+            if !gone.isEmpty { return reply(nil, "Nicht erreichbar: \(gone.joined(separator: ", ")). Ist die Festplatte angeschlossen?") }
+            Task.detached {
+                let r = await Files.scan { n, t in DispatchQueue.main.async { self.js("window.pkScan?.(\(n),\(t))") } }
+                await MainActor.run { reply(["albums": r, "dirs": Files.dirs], nil) }
+            }
+        case "unscan": Files.dirs = []; reply(true, nil)
+        case "reveal":
+            guard let s = b["path"] as? String else { return reply(nil, "Kein Ordner") }
+            let u = URL(fileURLWithPath: s).standardizedFileURL
+            guard Files.dirs.contains(where: { u.path == $0 || u.path.hasPrefix($0 + "/") }), FileManager.default.fileExists(atPath: u.path) else { return reply(nil, "Der Ordner ist gerade nicht erreichbar.") }
+            NSWorkspace.shared.activateFileViewerSelecting([u]); reply(true, nil)
         case "share":
             guard let t = b["text"] as? String, t.count < 200_000 else { return reply(nil, "Nichts zu teilen") }
             let item: Any = t.hasPrefix("https://open.spotify.com/") && !t.contains("\n") ? (URL(string: t) as Any? ?? t) : t

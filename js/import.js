@@ -7,7 +7,7 @@ import { db, norm, sleep } from './util.js';
 
 const GENERIC = new Set(['alternative', 'pop', 'rock', 'electronic', 'dance', 'world', 'hip hop', 'jazz', 'soundtrack', 'classical', 'holiday', 'r&b/soul', 'other', 'unknown', 'music']);
 export const imp = { rows: [], min: 4, running: false, error: '', limit: 60 };
-const clean = s => norm(s).replace(/\s*[([][^)\]]*(deluxe|remaster|edition|expanded|bonus|version|explicit|anniversary|mono|stereo|reissue)[^)\]]*[)\]]/g, '').replace(/\s+-\s+(ep|single)$/, '').replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const clean = s => norm(s).replace(/\s*[([][^)\]]*(deluxe|remaster|edition|expanded|bonus|version|explicit|anniversary|mono|stereo|reissue)[^)\]]*[)\]]/g, '').replace(/\s+-\s+(ep|single)$/, '').replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const key = (artist, album) => clean(artist) + '|' + clean(album);
 const persist = () => db.set('import', { rows: imp.rows, min: imp.min });
 export const loadImport = async () => Object.assign(imp, await db.get('import') || {});

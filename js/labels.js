@@ -58,7 +58,14 @@ async function viaMusicBrainz(name) {
 /** Vollständige Label-Seite, ein Tag zwischengespeichert. onStep bekommt Zwischenstände. */
 export async function labelPage(name, onStep) {
   const k = key(name), c = store.pages[k];
-  if (c && c.t > Date.now() - DAY) return c;
+  if (c) { if (c.t < Date.now() - DAY) build(name, k, () => {}).then(onStep).catch(() => {}); return c; } // sofort zeigen, still auffrischen
+  return build(name, k, onStep);
+}
+/** Seiten gefolgter Labels vorab laden */
+export async function warmLabels() { for (const l of followed()) { const k = key(l.name); if (!(store.pages[k]?.t > Date.now() - DAY)) await build(l.name, k, () => {}).catch(() => {}); } }
+const jobs = new Map();
+function build(name, k, onStep) { if (!jobs.has(k)) jobs.set(k, load(name, k, onStep).finally(() => jobs.delete(k))); return jobs.get(k); }
+async function load(name, k, onStep) {
   const mine = lib.albums.filter(a => key(a.label) === k).map(a => ({ ...a, tracks: null }));
   onStep({ name, albums: mine, more: [], busy: true });
   let sp = [], err; try { sp = await viaSpotify(name, '', 300); } catch (e) { err = e; }
@@ -71,7 +78,7 @@ export async function labelPage(name, onStep) {
   if (err && !cat.length && !mine.length) throw err;
   const page = { name: mine[0]?.label || sp[0]?.label || name, albums, more, t: err ? 0 : Date.now() };
   store.pages[k] = page;
-  const old = Object.entries(store.pages).sort((a, b) => b[1].t - a[1].t).slice(40); old.forEach(([x]) => delete store.pages[x]);
+  const old = Object.entries(store.pages).sort((a, b) => b[1].t - a[1].t).slice(80); old.forEach(([x]) => delete store.pages[x]);
   await persist();
   return page;
 }

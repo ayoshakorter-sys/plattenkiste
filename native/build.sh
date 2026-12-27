@@ -6,7 +6,7 @@ DEST="${1:-/Applications}/Plattenkiste.app"
 TMP="$(mktemp -d)"; APP="$TMP/Plattenkiste.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/web"
 swiftc -O -swift-version 5 native/main.swift -o "$APP/Contents/MacOS/Plattenkiste"
-cp -R index.html style.css sw.js manifest.webmanifest js icons "$APP/Contents/Resources/web/"
+cp -R index.html style.css sw.js manifest.webmanifest js icons data "$APP/Contents/Resources/web/"
 cp native/AppIcon.icns "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -17,8 +17,8 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleExecutable</key><string>Plattenkiste</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.3</string>
-<key>CFBundleVersion</key><string>4</string>
+<key>CFBundleShortVersionString</key><string>1.4</string>
+<key>CFBundleVersion</key><string>5</string>
 <key>CFBundleDevelopmentRegion</key><string>de</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
