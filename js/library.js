@@ -2,8 +2,8 @@ import { CRATE_PREFIX, SMART_PREFIX, FAV_ARTISTS, FAV_ALBUMS, RATINGS, LABELS } 
 import { api, all } from './spotify.js';
 import { db, norm } from './util.js';
 
-export const lib = { me: null, albums: [], byId: new Map(), playlists: [], followed: [], images: {}, items: {}, synced: 0, progress: null };
-const extra = new Map(), discs = new Map();
+export const lib = { me: null, albums: [], byId: new Map(), playlists: [], followed: [], images: {}, items: {}, synced: 0, followedAt: 0, progress: null };
+const extra = new Map(), discs = new Map(), seeds = new Map(); // seeds: Alben aus Treffern, noch ohne Titel
 
 const pick = (imgs, w) => { const s = [...(imgs || [])].sort((a, b) => (a.width || 999) - (b.width || 999)); return (s.find(i => (i.width || 999) >= w) || s.at(-1))?.url || ''; };
 export const slimTrack = t => ({ uri: t.uri, name: t.name, n: t.track_number, d: t.disc_number, ms: t.duration_ms, artists: (t.artists || []).map(a => a.name).join(', '), explicit: t.explicit });
@@ -30,49 +30,71 @@ export async function loadCache() {
   const c = await db.get('lib');
   if (c) Object.assign(lib, c);
   lib.items = await db.get('items') || {};
+  const s = await db.get('seen');
+  s?.albums?.forEach(a => extra.set(a.id, a)); s?.discs?.forEach(([id, d]) => discs.set(id, d));
   index();
 }
-const persist = () => db.set('lib', { me: lib.me, albums: lib.albums, playlists: lib.playlists, followed: lib.followed, images: lib.images, synced: lib.synced });
+const persist = () => db.set('lib', { me: lib.me, albums: lib.albums, playlists: lib.playlists, followed: lib.followed, images: lib.images, synced: lib.synced, followedAt: lib.followedAt });
+// Zuletzt geöffnete fremde Alben und Künstlerseiten, damit sie beim nächsten Mal sofort da sind
+const keep = () => db.set('seen', { albums: [...extra.values()].slice(-150), discs: [...discs].slice(-80) }).catch(() => {});
 
-let syncing;
+let syncing, part = {};
 export const sync = (force, onUpdate) => syncing ||= doSync(force, onUpdate).finally(() => { syncing = null; lib.progress = null; onUpdate(); });
 
 async function doSync(force, onUpdate) {
-  const u = await api('/me');
-  lib.me = { id: u.id, name: u.display_name || u.id };
+  const o = { bg: !force && !!lib.albums.length }, firstPage = api('/me/albums?limit=50', o); firstPage.catch(() => {});
+  if (!lib.me || force) { const u = await api('/me', o); lib.me = { id: u.id, name: u.display_name || u.id }; }
   // Falls Spotify eine Beschreibung nicht mitliefert, die bekannte behalten (Regeln der smarten Crates)
   const descs = new Map(lib.playlists.map(p => [p.id, p.desc]));
-  lib.playlists = (await all('/me/playlists?limit=50')).filter(Boolean).map(slimPlaylist);
+  lib.playlists = (await all('/me/playlists?limit=50', o)).filter(Boolean).map(slimPlaylist);
   lib.playlists.forEach(p => { p.desc ||= descs.get(p.id) || ''; const e = edits.get(p.id); if (e && e.until > Date.now()) Object.assign(p, e.v); });
   onUpdate();
 
   // Nur neu laden, wenn sich an den gespeicherten Alben etwas geändert hat
-  const first = await api('/me/albums?limit=50');
+  const first = await firstPage;
   const head = first.items.map(i => i.album.id).join(), mine = [...lib.albums].sort((a, b) => b.added.localeCompare(a.added)).slice(0, 50).map(a => a.id).join();
   if (force || first.total !== lib.albums.length || head !== mine) {
-    const out = [...first.items];
-    for (let next = first.next; next;) {
-      lib.progress = [out.length, first.total]; onUpdate(true);
-      const p = await api(next); out.push(...p.items); next = p.next;
-    }
-    lib.albums = out.filter(i => i.album).map(i => slimAlbum(i.album, i.added_at));
-    index();
+    // Drei Seiten gleichzeitig. Bricht die Verbindung ab, geht es beim nächsten Mal mit den fehlenden Seiten weiter.
+    const sig = first.total + head; if (part.sig !== sig) part = { sig, pages: new Map() };
+    const open = []; for (let off = first.items.length; first.next && off < first.total; off += 50) if (!part.pages.has(off)) open.push(off);
+    const show = () => { lib.progress = [Math.min(first.total, 50 * (part.pages.size + 1)), first.total]; onUpdate(true); };
+    show();
+    const work = async () => { for (let off; (off = open.shift()) !== undefined;) { part.pages.set(off, (await api(`/me/albums?limit=50&offset=${off}`, o)).items); show(); } };
+    const done = await Promise.allSettled([work(), work(), work()]), bad = done.find(d => d.status === 'rejected');
+    if (bad) throw bad.reason;
+    const out = [...first.items, ...[...part.pages].sort((a, b) => a[0] - b[0]).flatMap(x => x[1])];
+    part = {};
+    lib.albums = [...new Map(out.filter(i => i.album).map(i => [i.album.id, slimAlbum(i.album, i.added_at)])).values()];
+    index(); await persist();
     lib.progress = null; onUpdate();
   }
 
-  const f = [];
-  for (let next = '/me/following?type=artist&limit=50'; next;) { const { artists } = await api(next); f.push(...artists.items); next = artists.next; }
-  lib.followed = f.map(a => ({ id: a.id, name: a.name }));
-  f.forEach(a => { lib.images[a.id] = pick(a.images, 160); });
-
-  const need = [...new Set(lib.albums.map(a => a.artists[0]?.id).filter(id => id && !(id in lib.images)))];
-  for (let i = 0; i < need.length; i += 50) {
-    const ids = need.slice(i, i + 50), r = await api('/artists?ids=' + ids.join());
-    ids.forEach((id, k) => { lib.images[id] = pick(r.artists[k]?.images, 160); });
+  for (const c of [...lib.playlists.filter(isFav), ...crates()]) await playlistItems(c, o);
+  onUpdate();
+  if (force || Date.now() - lib.followedAt > 864e5) {
+    const f = [];
+    for (let next = '/me/following?type=artist&limit=50'; next;) { const { artists } = await api(next, o); f.push(...artists.items); next = artists.next; }
+    lib.followed = f.map(a => ({ id: a.id, name: a.name })); lib.followedAt = Date.now();
+    f.forEach(a => { lib.images[a.id] = pick(a.images, 160); });
   }
-  for (const c of [...crates(), ...lib.playlists.filter(isFav)]) await playlistItems(c);
   lib.synced = Date.now();
   await persist();
+}
+
+/** Künstlerfotos zählen bei Spotify einzeln, deshalb erst laden, wenn die Künstlerliste offen ist. */
+let imaging = false;
+export async function artistImages(onUpdate) {
+  if (imaging) return;
+  const need = [...new Set(lib.albums.map(a => a.artists[0]?.id).filter(id => id && !(id in lib.images)))];
+  if (!need.length) return;
+  imaging = true;
+  try {
+    for (let i = 0; i < need.length; i += 50) {
+      const ids = need.slice(i, i + 50), r = await api('/artists?ids=' + ids.join(), { bg: true });
+      ids.forEach((id, k) => { lib.images[id] = pick(r.artists[k]?.images, 160); });
+      await persist(); onUpdate();
+    }
+  } catch { /* beim nächsten Öffnen weiter */ } finally { imaging = false; }
 }
 
 export function artists() {
@@ -84,10 +106,10 @@ export function artists() {
 }
 
 /** Titel einer Playlist; wird nur neu geladen, wenn Spotify eine andere Version meldet. */
-export async function playlistItems(p) {
+export async function playlistItems(p, opts) {
   const c = lib.items[p.id];
   if (c && c.snap === p.snap && c.raw !== undefined) return c.items;
-  const raw = await all(`/playlists/${p.id}/items?limit=100`);
+  const raw = await all(`/playlists/${p.id}/items?limit=100`, opts);
   const items = raw.map((i, pos) => ({ t: i.item || i.track, pos })).filter(({ t }) => t?.type === 'track' && t.uri)
     .map(({ t, pos }) => ({ pos, ...slimTrack(t), aid: t.artists?.[0]?.id, album: t.album ? slimAlbum(t.album) : null }));
   lib.items[p.id] = { snap: p.snap, items, raw: raw.length };
@@ -107,9 +129,12 @@ export async function album(id) {
   const a = await api('/albums/' + id), s = slimAlbum(a, have?.added);
   if (a.tracks.next) s.tracks.push(...(await all(a.tracks.next)).map(slimTrack));
   if (lib.byId.has(id)) { Object.assign(lib.byId.get(id), { tracks: s.tracks, total: s.tracks.length }); await persist(); return lib.byId.get(id); }
-  extra.set(id, s);
+  extra.set(id, s); keep();
   return s;
 }
+
+export const peek = id => seeds.get(id);
+export const seed = list => { list.forEach(a => { if (a?.id) seeds.set(a.id, a); }); while (seeds.size > 600) seeds.delete(seeds.keys().next().value); return list; };
 
 export async function artist(id) {
   const a = await api('/artists/' + id);
@@ -117,10 +142,12 @@ export async function artist(id) {
   return { id, name: a.name, big: pick(a.images, 600) };
 }
 export async function discography(id) {
-  if (!discs.has(id)) discs.set(id, (await all(`/artists/${id}/albums?include_groups=album,single&limit=10`)).map(a => slimAlbum(a)));
-  return discs.get(id);
+  const get = async opts => { const l = (await all(`/artists/${id}/albums?include_groups=album,single&limit=10`, opts)).map(a => slimAlbum(a)); discs.delete(id); discs.set(id, { t: Date.now(), l }); keep(); return l; };
+  const c = discs.get(id); if (!c) return get();
+  if (c.t < Date.now() - 3 * 864e5) { c.t = Date.now(); get({ bg: true }).catch(() => {}); }
+  return c.l;
 }
-export const cachedDiscography = id => discs.get(id);
+export const cachedDiscography = id => discs.get(id)?.l;
 export async function searchSpotify(q) {
   const r = await api('/search?' + new URLSearchParams({ q, type: 'album,artist', limit: 10 }));
   return { albums: r.albums.items.filter(Boolean).map(a => slimAlbum(a)), artists: r.artists.items.filter(Boolean).map(a => ({ id: a.id, name: a.name, img: pick(a.images, 160) })) };

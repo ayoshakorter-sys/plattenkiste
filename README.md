@@ -16,6 +16,7 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/queue.js`: eigene, sortierbare Warteschlange (am iPhone direkt die von Spotify)
 - `js/labels.js`: Label-Seiten und gefolgte Labels (private Playlist `⭐ Labels`)
 - `js/own.js`: Besitz (Discogs, lokale Dateien, eigene Markierungen). Der Discogs-Schlüssel bleibt lokal
+- `sw.js`: hält die App auf dem Gerät vor. Bei jeder Veröffentlichung `CACHE` hochzählen, `node tools/check-sw.mjs` prüft die Dateiliste
 - `js/explore.js`: Genre-Seiten zum Reinhören
 - `data/genres.json`: fertiger Genre-Katalog, gebaut mit `node tools/build-genres.mjs` (Daten: Wikidata, CC0; Texte: Wikipedia, CC BY-SA 4.0, Quelle je Genre verlinkt)
 - `js/discover.js`: Neuerscheinungen und Playlist-Vorschläge (ListenBrainz)

@@ -6,7 +6,7 @@ import { followed, labelRecent, key } from './labels.js';
 import { db, norm, sleep } from './util.js';
 
 export const rel = { by: {}, labels: {}, seen: {}, running: 0, total: 0, error: '', visited: '' };
-const DAY = 864e5, RUN = 120;
+const DAY = 864e5, RUN = 60;
 export const loadReleases = async () => Object.assign(rel, await db.get('releases') || {}, { running: 0, error: '' });
 const persist = () => db.set('releases', { by: rel.by, labels: rel.labels, seen: rel.seen, visited: rel.visited });
 
@@ -29,10 +29,9 @@ export async function checkReleases(onUpdate, onlyFav) {
     for (const l of labels) { rel.labels[key(l.name)] = { t: Date.now(), items: await labelRecent(l.name, since) }; rel.running--; await persist(); onUpdate(); }
     for (const a of todo) {
       const items = [];
-      for (const g of ['album', 'single']) items.push(...(await api(`/artists/${a.id}/albums?include_groups=${g}&limit=10`)).items);
+      for (const g of ['album', 'single']) items.push(...(await api(`/artists/${a.id}/albums?include_groups=${g}&limit=10`, { bg: true })).items);
       rel.by[a.id] = { t: Date.now(), items: items.filter(x => x?.release_date >= since).map(x => slimAlbum(x)) };
       if (--rel.running % 8 === 0) { await persist(); onUpdate(); }
-      await sleep(200);
     }
   } catch (e) { rel.error = e.message; }
   finally { rel.running = 0; await persist(); onUpdate(); }

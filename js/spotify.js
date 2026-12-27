@@ -58,25 +58,62 @@ export async function token(force = false) {
   return read().access;
 }
 
-/** Aufruf der Spotify Web API. body wird als JSON gesendet. */
-export async function api(path, { method = 'GET', body, tries = 0 } = {}) {
-  const url = path.startsWith('http') ? path : 'https://api.spotify.com/v1' + path;
-  if (!url.startsWith('https://api.spotify.com/')) throw new Error('Unerwartete Adresse');
-  const r = await fetch(url, { method, headers: { Authorization: 'Bearer ' + await token(), ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body) });
-  if (r.status === 401 && tries < 1) { await token(true); return api(path, { method, body, tries: tries + 1 }); }
-  if (r.status === 429) {
-    const wait = +(r.headers.get('Retry-After') || 5);
-    if (wait <= 20 && tries < 4) { await sleep((wait + 1) * 1000); return api(path, { method, body, tries: tries + 1 }); }
-    throw Object.assign(new Error(`Spotify bremst gerade. Bitte in ${Math.ceil(wait / 60)} Min. erneut versuchen.`), { status: 429 });
-  }
-  const txt = await r.text();
-  let j = null; try { j = JSON.parse(txt); } catch { /* manche Antworten sind leer */ }
-  if (!r.ok) throw Object.assign(new Error(j?.error?.message || `Spotify-Fehler ${r.status}`), { status: r.status, reason: j?.error?.reason });
-  return j;
+// Spotify zählt alle Anfragen eines Entwicklerkontos zusammen (Mac und iPhone) und bremst bei zu vielen. Deshalb:
+// Klicks haben Vorrang, Hintergrundarbeit (bg) läuft einzeln in den Pausen und hört bei einer Bremse sofort auf.
+const PAUSE = 'pk.pause', lim = { fg: 0, bg: 0, step: 0, ...JSON.parse(localStorage.getItem(PAUSE) || '{}') };
+let active = 0, lastFg = 0, bgLine = Promise.resolve();
+const running = new Map();
+export const paused = () => Date.now() < lim.bg;
+const limited = until => { const m = Math.ceil((until - Date.now()) / 60000); return Object.assign(new Error(until > Date.now() ? `Spotify bremst gerade. Bitte in ${m} Min. erneut versuchen.` : 'Spotify bremst gerade. Bitte gleich noch einmal versuchen.'), { status: 429 }); };
+const offline = () => Object.assign(new Error('Keine stabile Verbindung zu Spotify. Bitte gleich noch einmal versuchen.'), { offline: true });
+async function calm() {
+  for (let i = 0; i < 40 && (active || Date.now() - lastFg < 1200); i++) await sleep(250);
+  if (paused()) throw limited(0);
+  await sleep(250);
 }
 
-export async function all(path, onPage) {
+/** Aufruf der Spotify Web API. body wird als JSON gesendet. bg: Hintergrundarbeit, lässt Klicks den Vortritt. */
+export function api(path, { method = 'GET', body, bg } = {}) {
+  const url = path.startsWith('http') ? path : 'https://api.spotify.com/v1' + path;
+  if (!url.startsWith('https://api.spotify.com/')) return Promise.reject(new Error('Unerwartete Adresse'));
+  const go = () => request(url, method, body, bg);
+  const start = () => { if (!bg) return go(); const p = bgLine.then(async () => { await calm(); return go(); }); bgLine = p.catch(() => {}); return p; };
+  if (method !== 'GET') return start();
+  const k = (bg ? 'bg ' : '') + url; // gleiche Anfrage nicht doppelt stellen
+  if (!running.has(k)) running.set(k, start().finally(() => running.delete(k)));
+  return running.get(k);
+}
+async function request(url, method, body, bg) {
+  const read = method === 'GET';
+  for (let tries = 0, fresh = false; ; tries++) {
+    if (read && Date.now() < lim.fg) throw limited(lim.fg);
+    const access = await token().catch(e => { throw e instanceof TypeError ? offline() : e; });
+    let r, txt;
+    if (!bg) { active++; lastFg = Date.now(); }
+    try {
+      r = await fetch(url, { method, signal: AbortSignal.timeout(read ? 12000 : 20000), headers: { Authorization: 'Bearer ' + access, ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body) });
+      txt = await r.text();
+    } catch { if (read && tries < 1) { await sleep(600); continue; } throw offline(); }
+    finally { if (!bg) { active--; lastFg = Date.now(); } }
+    if (r.status === 401 && !fresh) { fresh = true; await token(true); continue; }
+    let j = null; try { j = JSON.parse(txt); } catch { /* manche Antworten sind leer */ }
+    if (r.status === 429) {
+      // Retry-After ist im Browser meist nicht lesbar, dann wird die Pause selbst geschätzt und jedes Mal verdoppelt
+      const quota = (j?.error?.reason || j?.reason) === 'QUOTA_EXCEEDED', after = +r.headers.get('Retry-After') || 0;
+      if (!paused()) lim.bg = Date.now() + Math.max(after * 1000, quota ? 36e5 : Math.min(18e5, 6e4 * 2 ** lim.step++));
+      if (after > 5) lim.fg = Date.now() + after * 1000;
+      localStorage.setItem(PAUSE, JSON.stringify(lim));
+      if (!bg && !quota && after <= 5 && tries < 2) { await sleep(1000 * Math.max(after, 1 + tries * 2)); continue; }
+      throw limited(lim.fg);
+    }
+    if (!r.ok) throw Object.assign(new Error(j?.error?.message || `Spotify-Fehler ${r.status}`), { status: r.status, reason: j?.error?.reason });
+    if (bg && lim.step) { lim.step = 0; localStorage.setItem(PAUSE, JSON.stringify(lim)); }
+    return j;
+  }
+}
+
+export async function all(path, opts) {
   const out = [];
-  for (let next = path; next;) { const p = await api(next); out.push(...p.items); onPage?.(out.length, p.total); next = p.next; }
+  for (let next = path; next;) { const p = await api(next, opts); out.push(...p.items); next = p.next; }
   return out;
 }

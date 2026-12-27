@@ -1,13 +1,14 @@
-// Network-first: online immer die neueste Version, offline die letzte gespeicherte.
-const CACHE = 'pk-3';
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+// Start aus dem Speicher: die App liegt komplett auf dem Gerät und öffnet auch bei schlechtem Netz sofort.
+// Bei jeder Veröffentlichung CACHE hochzählen, sonst sehen Geräte die neue Version nicht (tools/check-sw.mjs prüft die Liste).
+const CACHE = 'pk-4';
+const FILES = ['./', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-180.png', 'data/genres.json', ...['app', 'config', 'discover', 'explore', 'genrelist', 'genres', 'icons', 'import', 'labels', 'library', 'notes', 'own', 'player', 'queue', 'smart', 'spotify', 'util'].map(f => `js/${f}.js`)];
+const LOCAL = self.location.hostname === '127.0.0.1'; // Mac-App: Dateien liegen ohnehin lokal, immer frisch nehmen
+self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
+self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('pk-') && x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
-  const key = u.origin + u.pathname; // ohne ?code=… vom Login
-  e.respondWith(fetch(e.request).then(r => {
-    if (r.ok) { const c = r.clone(); e.waitUntil(caches.open(CACHE).then(x => x.put(key, c))); }
-    return r;
-  }).catch(async () => (await caches.match(key)) || Response.error()));
+  const key = (u.origin + u.pathname).replace(/index\.html$/, ''); // ohne ?code=… vom Login
+  const hit = () => caches.open(CACHE).then(c => c.match(key));
+  e.respondWith(LOCAL ? fetch(e.request).catch(async () => (await hit()) || Response.error()) : hit().then(r => r || fetch(e.request)));
 });

@@ -38,7 +38,7 @@ const card = (a, sub, crate) => html`<div class="card ${sel?.has(a.id) ? 'sel' :
   <button class="fab play" data-act="play" data-ctx="${a.uri}" aria-label="${a.name} abspielen">${I.play}</button>
   <button class="fab more" data-act="album-menu" aria-label="Mehr zu ${a.name}">${I.more}</button>
   <span class="tick">${I.check}</span><a class="t" href="#/album/${a.id}" draggable="false">${favB.has(a.id) ? html`<i class="fv" title="Favorit">${I.starOn}</i>` : ''}${a.name}</a><div class="s">${sub ?? artistLinks(a.artists)}</div></div>`;
-const grid = (as, sub, crate) => html`<div class="grid">${as.map(a => card(a, sub?.(a), crate))}</div>`;
+const grid = (as, sub, crate) => html`<div class="grid">${L.seed(as).map(a => card(a, sub?.(a), crate))}</div>`;
 const empty = (t, s, btn) => html`<div class="empty-state"><h3>${t}</h3><p>${s}</p>${btn}</div>`;
 const spinner = html`<div class="spinner" role="status" aria-label="Lädt"></div>`;
 const head = (t, right, back) => html`<header class="head">${back ? html`<a class="back" href="#/${back}">${I.back}<span>${{ library: 'Mediathek', artists: 'Künstler', genres: 'Genres', years: 'Jahre', crates: 'Crates', playlists: 'Playlists', labels: 'Labels' }[back] || 'Zurück'}</span></a>` : ''}<div class="headrow"><h1>${t}</h1><div class="actions">${SELECTABLE.includes(route[0]) ? html`<button class="link" data-act="select">${sel ? 'Fertig' : 'Auswählen'}</button>` : ''}${right}</div></div></header>`;
@@ -174,8 +174,12 @@ const longTime = ms => { const m = Math.round(ms / 60000); return m > 59 ? `${Ma
 
 async function albumView(id, put) {
   const have = lib.byId.get(id);
-  if (!have) put(spinner);
-  const a = await L.album(id), discs = new Set(a.tracks.map(t => t.d)).size > 1, inC = L.crates().filter(c => L.crateAlbums(c).some(x => L.sameAlbum(x, a)));
+  if (!have && !L.peek(id)) put(spinner);
+  const known = have || L.peek(id); if (known && !(have?.tracks?.length >= have?.total)) drawAlbum(id, { ...known, tracks: known.tracks || [] }, put, true); // Kopf und Abspielen sofort
+  drawAlbum(id, await L.album(id), put);
+}
+function drawAlbum(id, a, put, busy) {
+  const discs = new Set(a.tracks.map(t => t.d)).size > 1, inC = L.crates().filter(c => L.crateAlbums(c).some(x => L.sameAlbum(x, a)));
   let d = 0;
   put(html`<header class="head"><button class="back" data-act="back">${I.back}<span>Zurück</span></button></header>
     <div class="hero" data-album="${id}">${cover(a.big || a.img)}<div class="info"><h1>${a.name}</h1><div class="by">${artistLinks(a.artists)}</div>
@@ -183,7 +187,7 @@ async function albumView(id, put) {
       <div class="chips subs nav small">${genres.subs(a).slice(0, 8).map(s => html`<a href="${exp(s)}">${pretty(s)}</a>`)}<button data-act="edit-subs" aria-label="Subgenres bearbeiten">${genres.subs(a).length ? 'Bearbeiten' : 'Subgenre hinzufügen'}</button></div>
       <div class="rate" role="group" aria-label="Bewertung">${[1, 2, 3, 4, 5].map(n => html`<button data-act="rate" data-n="${n}" class="${n <= (stars.get(id) || 0) ? 'on' : ''}" aria-label="${n} ${n === 1 ? 'Stern' : 'Sterne'}" aria-pressed="${n === stars.get(id) ? 'true' : 'false'}">${n <= (stars.get(id) || 0) ? I.starOn : I.star}</button>`)}</div>
       <div class="row">${pills(a.uri)}${star('album', id, favB.has(id))}<button class="icon tint ${Object.keys(W.has(a)).length ? 'have' : ''}" data-act="own" aria-label="Besitz">${I.disc}</button><button class="icon tint" data-act="share-album" aria-label="Teilen">${I.share}</button><button class="icon tint" data-act="save" aria-label="${L.saved(id) ? 'Aus Mediathek entfernen' : 'Zur Mediathek hinzufügen'}">${L.saved(id) ? I.check : I.plus}</button><button class="icon tint" data-act="album-menu" aria-label="Mehr">${I.more}</button></div></div></div>
-    <div class="tracks">${a.tracks.map(t => html`${discs && t.d !== d ? (d = t.d, html`<h3>CD ${t.d}</h3>`) : ''}${trackRow(t, t.n, a.uri, { artist: t.artists !== artistNames(a), album: { ...a, tracks: null } })}`)}</div>
+    <div class="tracks">${a.tracks.map(t => html`${discs && t.d !== d ? (d = t.d, html`<h3>CD ${t.d}</h3>`) : ''}${trackRow(t, t.n, a.uri, { artist: t.artists !== artistNames(a), album: { ...a, tracks: null } })}`)}${busy ? spinner : ''}</div>
     <label class="note">Notiz<textarea data-note="${id}" rows="2" placeholder="Was verbindest du mit diesem Album?">${notes.of(id)}</textarea></label>
     <div class="fine">${a.date.length === 10 ? new Date(a.date + 'T12:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' }) : a.date}<br>${a.tracks.length} Titel, ${longTime(a.tracks.reduce((s, t) => s + t.ms, 0))}${a.label ? html`<br>Label: <a href="#/label/${encodeURIComponent(a.label)}">${a.label}</a>` : ''}${inC.length ? html`<br>In: ${inC.map((c, i) => html`${i ? ', ' : ''}<a href="#/crate/${c.id}">${L.crateName(c)}</a>`)}` : ''}</div>`);
 }
@@ -415,6 +419,7 @@ async function render(keep) {
     else put((VIEWS[r] || VIEWS.albums)(arg, route[2]));
   } catch (e) { if (me === seq && !e.auth) { const t = r.startsWith('artist') && $('.right', v) || v; t.innerHTML = empty('Das hat nicht geklappt', e.message, html`<button class="primary" data-act="retry">Erneut versuchen</button>`); } }
   if (me === seq) v.scrollTop = keep === true ? top : keep || 0;
+  if (r === 'artists' || (r === 'artist' && wide.matches)) L.artistImages(() => { if (route[0].startsWith('artist') && idle()) render(true); });
 }
 let popped = false;
 addEventListener('popstate', () => { popped = true; });
@@ -483,6 +488,12 @@ function ask(title, { value, text, ok = 'Fertig', red } = {}) {
   dlg.returnValue = ''; dlg.showModal(); $('input', dlg)?.select();
   return new Promise(res => dlg.addEventListener('close', () => res(dlg.returnValue === 'ok' ? ($('input', dlg)?.value.trim() || value === undefined) : null), { once: true }));
 }
+/** iPhone: Spotify ist nicht wach. Das Öffnen braucht einen echten Tipp, danach startet die Musik bei der Rückkehr. */
+P.onNeedApp(uri => {
+  if (dlg.open) dlg.close();
+  dlg.innerHTML = html`<form method="dialog"><h3>Spotify kurz öffnen</h3><p>Spotify schläft auf diesem iPhone. Öffne es einmal und komm hierher zurück, dann startet die Musik.</p><div class="btns"><button type="button" data-act="dlg-cancel">Abbrechen</button><button type="button" class="ok" data-act="open-spotify" data-uri="${uri}">Spotify öffnen</button></div></form>`;
+  dlg.showModal();
+});
 /** Dialog für die Regeln einer smarten Crate, mit laufender Vorschau */
 function smartDialog(p) {
   const r = p ? S.decode(p.desc) : S.EMPTY, gs = [...new Set([...r.genres, ...genreList().map(x => x[0])])];
@@ -616,7 +627,8 @@ const ACT = {
   play: b => { const s = b.dataset.shuffle; return P.play(b.dataset.ctx, { uri: b.dataset.uri, shuffle: s === undefined ? undefined : s === '1' }); },
   toggle: () => P.toggle(), next: () => P.next(), prev: () => P.prev(), shuffle: () => P.setShuffle(), repeat: () => P.setRepeat(),
   now: () => showNow(true), 'now-close': () => showNow(false),
-  devices: async (b, x, y) => { const d = await P.devices(); openMenu(x, y, [{ title: 'Wiedergabe auf' }, ...d.map(v => ({ t: v.name, on: player.device?.id === v.id, do: () => P.transfer(v.id) })), !d.length && { t: 'Spotify-App öffnen', do: () => { location.href = 'spotify:'; } }]); },
+  devices: async (b, x, y) => { const d = await P.devices(); openMenu(x, y, [{ title: 'Wiedergabe auf' }, ...d.map(v => ({ t: v.name, on: player.device?.id === v.id, do: () => P.transfer(v.id) })), (!d.length || (IS_IOS && !d.some(v => v.type === 'Smartphone' && !v.here))) && { t: 'Spotify-App öffnen', do: () => { location.href = 'spotify:'; } }]); },
+  'open-spotify': b => { P.playOnReturn(); location.href = b.dataset.uri; dlg.close(); },
   'album-menu': (b, x, y) => { const c = b.closest('[data-album]'); return albumMenu(c.dataset.album, x, y, c.dataset.crate); },
   save: b => toggleSave(b.closest('[data-album]').dataset.album),
   genre: async (b, x, y) => genreMenu(await L.album(b.closest('[data-album]').dataset.album), x, y),
@@ -733,7 +745,13 @@ const relTick = () => { if (route[0] === 'releases' && idle()) render(true); els
 const idle = () => menu.hidden && !dlg.open && !sel && !$('.moving') && !document.activeElement?.matches('textarea,#gq') && !document.activeElement?.matches('select');
 function onSync(onlySide) { if (!$('#side')) return; if (onlySide === true && lib.albums.length) drawSide(); else if (LISTY.includes(route[0]) && idle()) render(true); else drawSide(); }
 function genreTick() { if (!$('#side')) return; if (idle() && (['genres', 'genre', 'smart', 'crates'].includes(route[0]) || (route[0] === 'albums' && (prefs.genre || prefs.cc || Object.keys(prefs.subs).length || prefs.sort === 'genre')))) render(true); else drawSide(); }
-async function syncNow(force) { await L.sync(force, onSync); await B.resolveLabels(); if (M.imp.rows.length) await M.markOwned(); onSync(); if (force) toast('Alles aktuell'); fillGenres(lib.albums, genreTick); D.checkReleases(relTick, true); await W.syncDiscogs(ownTick).catch(e => console.warn(e.message)); await B.warmLabels(); }
+const FRESH = 3 * 60000;
+async function syncNow(force) {
+  // Mit gespeichertem Stand ist ein misslungener Abgleich kein Drama: weiter anzeigen, später erneut
+  if (force || !lib.albums.length || Date.now() - lib.synced > FRESH) try { await L.sync(force, onSync); } catch (e) { if (force || !lib.albums.length || e.auth) throw e; console.warn(e.message); return; }
+  try { await B.resolveLabels(); if (M.imp.rows.length) await M.markOwned(); onSync(); if (force) toast('Alles aktuell'); fillGenres(lib.albums, genreTick); if (!IS_IOS) D.checkReleases(relTick, true); await W.syncDiscogs(ownTick).catch(e => console.warn(e.message)); if (!IS_IOS) await B.warmLabels(); // das Handy lädt Labels erst beim Öffnen
+  } catch (e) { if (e.auth || force) throw e; console.warn(e.message); }
+}
 
 (async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -746,5 +764,5 @@ async function syncNow(force) { await L.sync(force, onSync); await B.resolveLabe
   parse(); render(); drawPlayer(); P.initPlayer(drawPlayer);
   if (route[0] === 'queue') openQueue();
   guard(() => syncNow());
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && sp.loggedIn() && Date.now() - lib.synced > 120000) guard(() => syncNow()); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && sp.loggedIn() && Date.now() - lib.synced > FRESH) guard(() => syncNow()); });
 })();

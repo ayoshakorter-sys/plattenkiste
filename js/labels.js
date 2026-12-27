@@ -1,7 +1,7 @@
 // Label-Seiten: Spotify-Suche nach Label, ergänzt um den Katalog aus MusicBrainz. Gefolgte Labels liegen als
 // private Playlist „⭐ Labels“ in Spotify (ein Titel pro Label).
 import { LABELS } from './config.js';
-import { api } from './spotify.js';
+import { api, paused } from './spotify.js';
 import { lib, slimAlbum, favItems, toggleRef, albumTracks } from './library.js';
 import { db, norm, sleep } from './util.js';
 
@@ -14,18 +14,20 @@ const tkey = (artist, title) => strip(artist) + '|' + strip(title.replace(/\s*[(
 const quote = s => s.replace(/"/g, '');
 
 /** Alben samt Label nachladen (die Suche liefert keins) */
-async function details(ids) {
+async function details(ids, bg) {
   const out = [];
-  for (let i = 0; i < ids.length; i += 20) out.push(...(await api('/albums?ids=' + ids.slice(i, i + 20).join())).albums.filter(Boolean));
+  for (let i = 0; i < ids.length; i += 20) out.push(...(await api('/albums?ids=' + ids.slice(i, i + 20).join(), { bg })).albums.filter(Boolean));
   return out.map(a => { store.of[a.id] = a.label || ''; return { ...slimAlbum(a), tracks: null }; });
 }
-async function viaSpotify(name, years, max) {
+async function viaSpotify(name, years, max, bg, onPart) {
   const k = key(name), out = [];
   for (let off = 0; off < max; off += 10) {
-    const r = (await api('/search?' + new URLSearchParams({ q: `label:"${quote(name)}"${years ? ' year:' + years : ''}`, type: 'album', limit: 10, offset: off }))).albums, ids = r.items.filter(Boolean).map(a => a.id);
-    if (!ids.length) break;
-    const good = (await details(ids)).filter(a => key(a.label) === k);
-    out.push(...good);
+    const r = (await api('/search?' + new URLSearchParams({ q: `label:"${quote(name)}"${years ? ' year:' + years : ''}`, type: 'album', limit: 10, offset: off }), { bg })).albums, items = r.items.filter(Boolean);
+    if (!items.length) break;
+    // Jedes nachgeladene Album kostet Kontingent, bekannte Labels deshalb aus dem Speicher
+    const news = items.filter(a => !(a.id in store.of)).map(a => a.id); if (news.length) await details(news, bg);
+    const good = items.map(a => ({ ...slimAlbum(a), label: store.of[a.id] || '', tracks: null })).filter(a => key(a.label) === k);
+    out.push(...good); onPart?.(out);
     // Trefferseite ohne ein einziges passendes Label: ab hier kommt nur noch Beifang
     if (!good.length || !r.next) break;
     await sleep(120);
@@ -55,20 +57,21 @@ async function viaMusicBrainz(name) {
   }
   return [...m.values()];
 }
-/** Vollständige Label-Seite, ein Tag zwischengespeichert. onStep bekommt Zwischenstände. */
+/** Vollständige Label-Seite, eine Woche zwischengespeichert. onStep bekommt Zwischenstände. */
 export async function labelPage(name, onStep) {
   const k = key(name), c = store.pages[k];
-  if (c) { if (c.t < Date.now() - DAY) build(name, k, () => {}).then(onStep).catch(() => {}); return c; } // sofort zeigen, still auffrischen
+  if (c) { if (c.t < Date.now() - 7 * DAY) build(name, k, () => {}, true).then(onStep).catch(() => {}); return c; } // sofort zeigen, still auffrischen
   return build(name, k, onStep);
 }
 /** Seiten gefolgter Labels vorab laden */
-export async function warmLabels() { for (const l of followed()) { const k = key(l.name); if (!(store.pages[k]?.t > Date.now() - DAY)) await build(l.name, k, () => {}).catch(() => {}); } }
+export async function warmLabels() { for (const l of followed()) { const k = key(l.name); if (!(store.pages[k]?.t > Date.now() - 7 * DAY)) { if (paused()) return; await build(l.name, k, () => {}, true).catch(() => {}); } } }
 const jobs = new Map();
-function build(name, k, onStep) { if (!jobs.has(k)) jobs.set(k, load(name, k, onStep).finally(() => jobs.delete(k))); return jobs.get(k); }
-async function load(name, k, onStep) {
+// Wer die Seite öffnet, wartet nicht auf einen gemächlichen Hintergrundlauf
+function build(name, k, onStep, bg) { const j = (bg ? 'bg ' : '') + k; if (!jobs.has(j)) jobs.set(j, load(name, k, onStep, bg).finally(() => jobs.delete(j))); return jobs.get(j); }
+async function load(name, k, onStep, bg) {
   const mine = lib.albums.filter(a => key(a.label) === k).map(a => ({ ...a, tracks: null }));
   onStep({ name, albums: mine, more: [], busy: true });
-  let sp = [], err; try { sp = await viaSpotify(name, '', 300); } catch (e) { err = e; }
+  let sp = [], err; try { sp = await viaSpotify(name, '', 300, bg, l => onStep({ name, albums: [...new Map([...mine, ...l].map(a => [a.id, a])).values()], more: [], busy: true })); } catch (e) { err = e; }
   const byId = new Map([...mine, ...sp].map(a => [a.id, a])), seen = new Map();
   byId.forEach(a => { const t = tkey(a.artists[0]?.name, a.name), o = seen.get(t); if (!o || (!lib.byId.has(o.id) && (lib.byId.has(a.id) || a.total > o.total))) seen.set(t, a); });
   const albums = [...seen.values()].sort((a, b) => b.date.localeCompare(a.date));
@@ -77,30 +80,31 @@ async function load(name, k, onStep) {
   const more = cat.filter(r => !have.has(tkey(r.artist, r.title)) && !titles.has(strip(r.title))).sort((a, b) => b.date.localeCompare(a.date));
   if (err && !cat.length && !mine.length) throw err;
   const page = { name: mine[0]?.label || sp[0]?.label || name, albums, more, t: err ? 0 : Date.now() };
+  if (err && store.pages[k]) return store.pages[k]; // lieber den alten vollständigen Stand behalten
   store.pages[k] = page;
   const old = Object.entries(store.pages).sort((a, b) => b[1].t - a[1].t).slice(80); old.forEach(([x]) => delete store.pages[x]);
   await persist();
   return page;
 }
 /** Sucht eine Katalog-Veröffentlichung auf Spotify */
-export async function findOnSpotify(artist, title) {
-  const r = await api('/search?' + new URLSearchParams({ q: `${/^various/i.test(artist) ? '' : artist} ${title}`.trim(), type: 'album', limit: 10 }));
+export async function findOnSpotify(artist, title, bg) {
+  const r = await api('/search?' + new URLSearchParams({ q: `${/^various/i.test(artist) ? '' : artist} ${title}`.trim(), type: 'album', limit: 10 }), { bg });
   return r.albums.items.filter(Boolean).find(a => strip(a.name) === strip(title) || tkey('', a.name) === tkey('', title))?.id;
 }
 /** Neues eines Labels seit einem Datum */
 export async function labelRecent(name, since) {
   const y = new Date().getFullYear(), from = +since.slice(0, 4);
-  const sp = (await viaSpotify(name, from === y ? `${y}` : `${from}-${y}`, 50)).filter(a => a.date >= since);
+  const sp = (await viaSpotify(name, from === y ? `${y}` : `${from}-${y}`, 50, true)).filter(a => a.date >= since);
   if (sp.length) return sp;
   const ids = [];
-  for (const r of (await viaMusicBrainz(name)).filter(r => r.date >= since).slice(0, 8)) { const id = await findOnSpotify(r.artist, r.title); if (id) ids.push(id); }
-  return ids.length ? details(ids) : [];
+  for (const r of (await viaMusicBrainz(name)).filter(r => r.date >= since).slice(0, 8)) { const id = await findOnSpotify(r.artist, r.title, true); if (id) ids.push(id); }
+  return ids.length ? details(ids, true) : [];
 }
 
 /** Label-Namen zu den Stellvertreter-Titeln auflösen (nötig auf einem neuen Gerät) */
 export async function resolveLabels() {
   const miss = [...new Set(favItems(LABELS).map(t => t.album?.id).filter(id => id && !(id in store.of)))];
-  if (miss.length) { await details(miss); await persist(); }
+  if (miss.length) { await details(miss, true); await persist(); }
 }
 export const followed = () => { const m = new Map(); favItems(LABELS).forEach(t => { const n = store.of[t.album?.id]; if (n) m.set(key(n), { name: n, img: t.album.img }); }); return [...m.values()]; };
 export const isFollowed = name => followed().some(l => key(l.name) === key(name));

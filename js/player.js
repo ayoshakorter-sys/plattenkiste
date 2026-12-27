@@ -1,8 +1,13 @@
 import { IS_IOS, IS_APP } from './config.js';
-import { api, token, loggedIn } from './spotify.js';
+import { api, token, loggedIn, paused } from './spotify.js';
 import { sleep, toast } from './util.js';
 
 export const player = { track: null, playing: false, pos: 0, at: 0, shuffle: false, repeat: 'off', device: null, vol: 60, context: null };
+const HERE = !IS_IOS ? 'Dieser Mac' : /iPhone/.test(navigator.userAgent) ? 'Dieses iPhone' : 'Dieses iPad';
+let chosen, wish, pending, needApp = () => {}; // chosen: vom Nutzer im Gerätemenü gewählt
+export const onNeedApp = f => { needApp = f; };
+/** Erst wenn Spotify wirklich geöffnet wird, startet bei der Rückkehr der gewünschte Titel */
+export const playOnReturn = () => { pending = wish && { ...wish, t: Date.now() }; };
 let due = 0, sdk, sdkId, notify = () => {}, timer;
 const REPEAT = ['off', 'context', 'track'];
 export const position = () => Math.min(player.track?.ms || 0, player.pos + (player.playing ? Date.now() - player.at : 0));
@@ -13,18 +18,19 @@ const slim = t => t && ({ uri: t.uri, name: t.name, ms: t.duration_ms, artists: 
 export function initPlayer(cb) {
   notify = cb;
   poll();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
-  if (IS_IOS || IS_APP) return; // dort spielt die Spotify-App im Hintergrund, wir steuern sie fern
+  document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (sdk && !sdkId) sdk.connect(); if (pending) resume(); else poll(); });
+  if (IS_APP) return; // dort spielt die Spotify-App im Hintergrund, wir steuern sie fern
   window.onSpotifyWebPlaybackSDKReady = () => {
-    sdk = new Spotify.Player({ name: 'Plattenkiste', getOAuthToken: ok => token().then(ok).catch(() => {}), volume: player.vol / 100 });
+    sdk = new Spotify.Player({ name: IS_IOS ? 'Plattenkiste auf dem ' + HERE.slice(7) : 'Plattenkiste', enableMediaSession: true, getOAuthToken: ok => token().then(ok).catch(() => {}), volume: player.vol / 100 });
     sdk.addListener('ready', ({ device_id }) => { sdkId = device_id; notify(); });
     sdk.addListener('not_ready', () => { sdkId = null; notify(); });
     sdk.addListener('player_state_changed', s => {
-      if (!s) { if (here()) poll(); return; }
-      update({ track: slim(s.track_window.current_track), playing: !s.paused, pos: s.position, shuffle: s.shuffle, repeat: REPEAT[s.repeat_mode], context: s.context?.uri, device: { id: sdkId, name: 'Dieser Mac' } });
+      if (!s) { if (here()) { player.device = null; poll(); } return; }
+      update({ track: slim(s.track_window.current_track), playing: !s.paused, pos: s.position, shuffle: s.shuffle, repeat: REPEAT[s.repeat_mode], context: s.context?.uri, device: { id: sdkId, name: HERE } });
     });
     sdk.addListener('account_error', () => toast('Abspielen geht nur mit Spotify Premium.'));
-    sdk.addListener('initialization_error', () => toast('Dieser Browser unterstützt den Player nicht. Die Spotify-App lässt sich trotzdem steuern.'));
+    sdk.addListener('initialization_error', () => { sdkId = null; if (!IS_IOS) toast('Dieser Browser unterstützt den Player nicht. Die Spotify-App lässt sich trotzdem steuern.'); });
+    sdk.addListener('autoplay_failed', () => toast('Tippe noch einmal auf Wiedergabe.'));
     sdk.addListener('authentication_error', ({ message }) => console.warn(message));
     sdk.connect();
   };
@@ -34,26 +40,33 @@ export function initPlayer(cb) {
 async function refresh() {
   const s = await api('/me/player');
   if (!s) { if (!here() || !player.playing) update({ playing: false, device: null }); return; }
-  update({ track: slim(s.item) || player.track, playing: s.is_playing, pos: s.progress_ms || 0, shuffle: s.shuffle_state, repeat: s.repeat_state, context: s.context?.uri, vol: s.device?.volume_percent ?? player.vol, device: s.device && { id: s.device.id, name: s.device.id === sdkId ? 'Dieser Mac' : s.device.name } });
+  update({ track: slim(s.item) || player.track, playing: s.is_playing, pos: s.progress_ms || 0, shuffle: s.shuffle_state, repeat: s.repeat_state, context: s.context?.uri, vol: s.device?.volume_percent ?? player.vol, device: s.device && { id: s.device.id, type: s.device.type, name: s.device.id === sdkId ? HERE : s.device.name } });
 }
 async function poll() {
   clearTimeout(timer);
   if (!loggedIn()) return;
-  let wait = player.playing ? 5000 : 20000;
-  if ((!document.hidden || IS_APP) && !here()) { try { await refresh(); } catch (e) { if (e.auth) return; wait = 60000; } }
+  let wait = document.hidden ? (player.playing ? 60000 : 180000) : player.playing ? 10000 : 30000;
+  if ((!document.hidden || IS_APP) && !here()) { try { await refresh(); } catch (e) { if (e.auth) return; wait = paused() ? 120000 : 60000; } }
   clearTimeout(timer);
-  // Im Hintergrund sparsam: erst wieder zum Titelende nachfragen, spätestens nach 30 Sekunden
-  if (document.hidden && wait === 5000) wait = Math.min(30000, Math.max(2000, (player.track?.ms || 0) - position() + 1200));
+  // Die Zeit läuft hier selbst weiter, gefragt wird nur ab und zu und genau zum Titelende
+  if (player.playing && player.track) wait = Math.min(wait, Math.max(2500, player.track.ms - position() + 1200));
   due = Date.now() + wait;
   timer = setTimeout(poll, wait);
 }
 // Die Mac-App tickt von außen, weil macOS Timer in verdeckten Fenstern bremst
 window.pkTick = () => { if (due && Date.now() > due + 500) { due = 0; poll(); } };
 
-export async function devices() { return (await api('/me/player/devices')).devices.filter(d => d.id && !d.is_restricted).map(d => ({ ...d, name: d.id === sdkId ? 'Dieser Mac' : d.name })); }
-export async function transfer(id) { sdk?.activateElement?.(); await api('/me/player', { method: 'PUT', body: { device_ids: [id], play: player.playing } }); await sleep(600); await refresh(); poll(); }
+export async function devices() { return (await api('/me/player/devices')).devices.filter(d => d.id && !d.is_restricted).map(d => ({ ...d, here: d.id === sdkId, name: d.id === sdkId ? HERE : d.name })); }
+export async function transfer(id) { sdk?.activateElement?.(); chosen = id; const on = player.playing; await api('/me/player', { method: 'PUT', body: { device_ids: [id], play: on } }); await sleep(600); if (on && id === sdkId) await sdk.resume(); await refresh(); poll(); }
 
-async function target() {
+/** iPhone: erst das gewählte Gerät, dann eins, das gerade spielt, dann Spotify auf dem iPhone, dann dieser Player hier.
+    Nie still auf einem anderen Gerät starten, das nur zuletzt benutzt wurde. */
+async function targetIOS(skipApp) {
+  const d = await devices(), by = f => d.find(f)?.id;
+  return (chosen && by(x => x.id === chosen)) || (player.playing && by(x => x.is_active)) || (!skipApp && by(x => x.type === 'Smartphone' && !x.here)) || sdkId || null;
+}
+async function target(skipApp) {
+  if (IS_IOS) return targetIOS(skipApp);
   if (player.device?.id) return player.device.id;
   if (sdkId) return sdkId;
   const pick = d => (d.find(x => x.is_active) || d.find(x => x.type === (IS_APP ? 'Computer' : IS_IOS ? 'Smartphone' : '')) || (!IS_APP && d[0]))?.id;
@@ -69,28 +82,65 @@ async function target() {
 export const playList = uris => play(null, { uris: uris.slice(0, 500) });
 
 /** ctx: spotify:album:… / spotify:playlist:…  uri: Starttitel */
-export async function play(ctx, { uri, uris, shuffle, again } = {}) {
+export async function play(ctx, { uri, uris, shuffle, again, pos, skipApp } = {}) {
   sdk?.activateElement?.();
-  const open = () => { toast('Spotify wird geöffnet. Danach steuerst du alles von hier.'); location.href = uri || ctx || uris[0]; };
+  const open = () => {
+    if (IS_IOS) { wish = { ctx, o: { uri, uris, shuffle, pos, skipApp: false }, t: Date.now() }; return needApp(uri || ctx || uris[0]); }
+    toast('Spotify wird geöffnet. Danach steuerst du alles von hier.'); location.href = uri || ctx || uris[0]; };
   try {
-    const id = await target();
+    const id = await target(skipApp);
     if (!id) return open();
     const q = '?device_id=' + id;
     if (shuffle !== undefined && shuffle !== player.shuffle) await api(`/me/player/shuffle?state=${shuffle}&device_id=${id}`, { method: 'PUT' }).catch(() => {});
-    await api('/me/player/play' + q, { method: 'PUT', body: uris ? { uris } : { context_uri: ctx, ...(uri && { offset: { uri } }) } });
+    await api('/me/player/play' + q, { method: 'PUT', body: uris ? { uris } : { context_uri: ctx, ...(uri && { offset: { uri } }), ...(pos && { position_ms: Math.round(pos) }) } });
+    pending = null;
     if (shuffle !== undefined) player.shuffle = shuffle;
+    if (IS_IOS) return await confirm(id, () => play(ctx, { uri, uris, shuffle, pos, again, skipApp: true }), open);
     await sleep(600); if (!here()) { await refresh(); poll(); }
   } catch (e) {
-    if (e.status === 404) { player.device = null; return again ? open() : play(ctx, { uri, uris, shuffle, again: true }); }
+    if (e.status === 404) { player.device = null; chosen = null; return again ? open() : play(ctx, { uri, uris, shuffle, pos, again: true, skipApp: IS_IOS }); }
     throw e;
   }
+}
+/** iOS lässt Spotify einschlafen: der Befehl wird dann angenommen, aber nichts spielt. Deshalb nachsehen. */
+async function confirm(id, viaSdk, open) {
+  if (id === sdkId) {
+    for (let i = 0; i < 6; i++) {
+      await sleep(500); const s = await sdk.getCurrentState();
+      if (s && !s.paused) return;
+      if (s && i === 2) await sdk.resume();
+    }
+    return open();
+  }
+  for (const ms of [800, 1500, 2000]) {
+    await sleep(ms); await refresh();
+    if (player.playing && player.device?.id === id) { if (player.device.type !== 'Smartphone') toast('Spielt auf: ' + player.device.name); return poll(); }
+  }
+  return sdkId ? viaSdk() : open();
+}
+/** Rückkehr aus der Spotify-App: jetzt ist sie wach, also den gewünschten Titel starten */
+async function resume() {
+  const p = pending; pending = null;
+  if (Date.now() - p.t > 180000) return poll();
+  for (let i = 0; i < 3; i++) {
+    const id = (await devices().catch(() => [])).find(d => d.type === 'Smartphone' && !d.here)?.id;
+    if (id) { chosen = null; player.playing = false; return play(p.ctx, { ...p.o, again: true }).catch(e => toast(e.message)); }
+    await sleep(1200);
+  }
+  toast('Spotify ist auf diesem iPhone noch nicht erreichbar. Starte dort kurz einen Titel.'); poll();
 }
 async function cmd(path, method, viaSdk, optimistic) {
   if (here() && viaSdk) return viaSdk();
   if (optimistic) update(optimistic);
   try { await api(path, { method }); } finally { await sleep(400); await refresh().catch(() => {}); poll(); }
 }
-export const toggle = () => { sdk?.activateElement?.(); return player.playing ? cmd('/me/player/pause', 'PUT', () => sdk.pause(), { playing: false, pos: position() }) : cmd('/me/player/play', 'PUT', () => sdk.resume(), { playing: true }); };
+export const toggle = () => { sdk?.activateElement?.();
+  // Pausiert auf einem anderen Gerät oder gar keins aktiv: hier auf dem iPhone weiterspielen
+  if (IS_IOS && !player.playing && player.track && !here() && player.device?.id !== chosen) {
+    const c = /:(album|playlist):/.test(player.context || '') ? player.context : null, uri = player.track.uri;
+    return c ? play(c, { uri, pos: position() }) : play(null, { uris: [uri], pos: position() });
+  }
+  return player.playing ? cmd('/me/player/pause', 'PUT', () => sdk.pause(), { playing: false, pos: position() }) : cmd('/me/player/play', 'PUT', () => sdk.resume(), { playing: true }); };
 export const next = () => cmd('/me/player/next', 'POST', () => sdk.nextTrack());
 export const prev = () => cmd('/me/player/previous', 'POST', () => sdk.previousTrack());
 export const seek = ms => cmd('/me/player/seek?position_ms=' + Math.round(ms), 'PUT', () => sdk.seek(Math.round(ms)), { pos: ms });
