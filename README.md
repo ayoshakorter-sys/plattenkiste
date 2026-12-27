@@ -1,0 +1,24 @@
+# Plattenkiste
+
+Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkeiten und ohne Build-Schritt.
+
+**Mac-App:** `native/build.sh` baut `Plattenkiste.app` und installiert sie nach `/Applications` (braucht nur die Command Line Tools). Nach Änderungen am Code erneut ausführen.
+
+**Browser-Version:** Doppelklick auf `start.command`, dann http://127.0.0.1:5173/. Nicht gleichzeitig mit der Mac-App, beide nutzen Port 5173.
+
+- `js/config.js`: Client-ID, Redirect URI, Crate-Präfix. Das Client Secret gehört nirgends hinein.
+- `js/spotify.js`: Login (PKCE) und Web API
+- `js/library.js`: Mediathek, Cache, Crates (private Playlists mit 📦 im Namen)
+- `js/genres.js`: Genres über MusicBrainz, eigene Änderungen
+- `js/player.js`: Wiedergabe (Web Playback SDK am Mac, Fernsteuerung der Spotify-App am iPhone)
+- `js/import.js`: Import aus Apple Musik (Mac-App oder XML-Datei)
+- `js/smart.js`: Smarte Crates (private Playlists mit ✨, Regeln stehen in der Beschreibung)
+- `js/queue.js`: eigene, sortierbare Warteschlange (am iPhone direkt die von Spotify)
+- `js/discover.js`: Neuerscheinungen und Playlist-Vorschläge (ListenBrainz)
+- `js/notes.js`: Notizen, nur lokal
+- `js/app.js`: Oberfläche
+- `native/main.swift`: Fenster, lokaler Server, Zugriff auf Apple Musik
+
+Favoriten liegen in Spotify als private Playlists `⭐ Lieblingskünstler` und `⭐ Lieblingsalben`, Bewertungen als `⭐ Bewertungen` (ein Titel pro Album, so oft wie Sterne). Nicht umbenennen.
+
+**iPhone:** Die App liegt auf GitHub Pages. Jeder Push auf `main` aktualisiert sie. Die Adresse muss im Spotify Dashboard als Redirect URI stehen. Auf dem Server liegt nur der Code, alle persönlichen Daten bleiben auf dem Gerät und bei Spotify.

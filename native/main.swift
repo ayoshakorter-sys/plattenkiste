@@ -1,0 +1,244 @@
+// Plattenkiste als Mac-App: natives Fenster, eingebauter Server nur auf 127.0.0.1, Zugriff auf Apple Musik.
+import AppKit
+import Network
+import WebKit
+import iTunesLibrary
+
+let port = UInt16(ProcessInfo.processInfo.environment["PK_PORT"] ?? "") ?? 5173 // 5173 steht im Spotify Dashboard
+let base = "http://127.0.0.1:\(port)/"
+
+final class Server {
+    let root = Bundle.main.resourceURL!.appendingPathComponent("web").standardizedFileURL
+    var listener: NWListener?
+    var onLogin: ((String) -> Void)?
+    let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "png": "image/png", "webmanifest": "application/manifest+json"]
+
+    func start(_ done: @escaping (Bool) -> Void) {
+        let p = NWParameters.tcp
+        p.allowLocalEndpointReuse = true // sonst scheitert ein schneller Neustart
+        p.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
+        guard let l = try? NWListener(using: p) else { return done(false) }
+        var told = false
+        l.stateUpdateHandler = { s in
+            if told { return }
+            switch s {
+            case .ready: told = true; done(true)
+            case .failed, .waiting: told = true; l.cancel(); done(false)
+            default: break
+            }
+        }
+        l.newConnectionHandler = { c in c.start(queue: .main); self.read(c, Data()) }
+        l.start(queue: .main)
+        listener = l
+    }
+    private func read(_ c: NWConnection, _ had: Data) {
+        c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { d, _, end, err in
+            var buf = had; if let d { buf.append(d) }
+            if buf.range(of: Data("\r\n\r\n".utf8)) != nil { self.answer(c, String(decoding: buf, as: UTF8.self)) }
+            else if end || err != nil || buf.count > 65536 { c.cancel() }
+            else { self.read(c, buf) }
+        }
+    }
+    private func answer(_ c: NWConnection, _ req: String) {
+        let parts = req.prefix(while: { $0 != "\r\n" }).split(separator: " ")
+        guard parts.count >= 2, parts[0] == "GET", let u = URLComponents(string: String(parts[1])) else { return send(c, "405 Method Not Allowed", "text/plain", Data()) }
+        let q = Dictionary((u.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
+        // Rückkehr vom Login im Browser: an das App-Fenster weiterreichen
+        if u.path == "/", q["app"] == nil, q["state"]?.hasPrefix("app.") == true {
+            let page = "<!DOCTYPE html><html lang=de><meta charset=utf-8><title>Plattenkiste</title><style>:root{color-scheme:light dark}body{font:17px -apple-system;display:grid;place-content:center;height:90vh;text-align:center}</style><h1>Fertig</h1><p>Du kannst diesen Tab schließen und zu Plattenkiste zurückkehren.</p>"
+            send(c, "200 OK", "text/html", Data(page.utf8))
+            onLogin?(u.percentEncodedQuery ?? "")
+            return
+        }
+        let rel = u.path == "/" ? "index.html" : String(u.path.dropFirst())
+        let f = root.appendingPathComponent(rel).standardizedFileURL
+        guard f.path.hasPrefix(root.path + "/"), let t = types[f.pathExtension], let d = try? Data(contentsOf: f) else { return send(c, "404 Not Found", "text/plain", Data()) }
+        send(c, "200 OK", t, d)
+    }
+    private func send(_ c: NWConnection, _ status: String, _ type: String, _ body: Data) {
+        let h = "HTTP/1.1 \(status)\r\nContent-Type: \(type); charset=utf-8\r\nContent-Length: \(body.count)\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
+        c.send(content: Data(h.utf8) + body, completion: .contentProcessed { _ in c.cancel() })
+    }
+}
+
+func readMusicLibrary() throws -> [[String: Any]] {
+    struct Key: Hashable { let album: String, artist: String }
+    var m: [Key: (n: Int, genre: String)] = [:]
+    for i in try ITLibrary(apiVersion: "1.1").allMediaItems where i.mediaKind == .kindSong {
+        guard let album = i.album.title, !album.isEmpty else { continue }
+        let artist = i.album.isCompilation ? "Various Artists" : (i.album.albumArtist ?? i.artist?.name ?? "")
+        let k = Key(album: album, artist: artist), o = m[k]
+        m[k] = ((o?.n ?? 0) + 1, (o?.genre).flatMap { $0.isEmpty ? nil : $0 } ?? i.genre)
+    }
+    return m.map { ["album": $0.key.album, "artist": $0.key.artist, "genre": $0.value.genre, "n": $0.value.n] }
+}
+
+final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply {
+    var win: NSWindow!, web: WKWebView!
+    let server = Server()
+    let mini = MiniPlayer()
+    var ticker: Timer?, awake: NSObjectProtocol?
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        menus()
+        let cfg = WKWebViewConfiguration()
+        cfg.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "pk")
+        // Leere Flächen oben verschieben das Fenster
+        cfg.userContentController.addUserScript(WKUserScript(source: """
+        addEventListener('mousedown', e => { if (e.button === 0 && (e.target.closest('.player') || e.clientY < 40) && !e.target.closest('button,a,input,select,label,.lcd,dialog,#menu')) webkit.messageHandlers.pk.postMessage({ cmd: e.detail === 2 ? 'zoom' : 'drag' }); });
+        """, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        web = WKWebView(frame: .zero, configuration: cfg)
+        web.navigationDelegate = self; web.uiDelegate = self
+        web.underPageBackgroundColor = .windowBackgroundColor
+        win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        win.title = "Plattenkiste"; win.titleVisibility = .hidden; win.titlebarAppearsTransparent = true
+        win.minSize = NSSize(width: 860, height: 520); win.isReleasedWhenClosed = false
+        win.contentView = web; win.center(); win.setFrameAutosaveName("main")
+        mini.onAction = { a in self.js("document.querySelector('#bar [data-act=\(a)]')?.click()") }
+        mini.onOpen = { self.show() }
+        // Warteschlange läuft auch bei geschlossenem Fenster weiter
+        ticker = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in self.js("window.pkTick?.()") }
+        server.onLogin = { q in
+            self.web.load(URLRequest(url: URL(string: base + "?app=1&" + q)!))
+            self.show()
+        }
+        server.start { ok in
+            if ok { self.web.load(URLRequest(url: URL(string: base)!)); self.show(); return }
+            let a = NSAlert(); a.messageText = "Plattenkiste kann nicht starten"
+            a.informativeText = "Port \(port) ist belegt. Wahrscheinlich läuft noch die Browser-Version. Schließ ihr Terminalfenster und öffne die App erneut."
+            a.runModal(); NSApp.terminate(nil)
+        }
+    }
+    func show() { win.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
+    func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows v: Bool) -> Bool { show(); return true }
+
+    // Nachrichten aus der Oberfläche
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage, replyHandler reply: @escaping (Any?, String?) -> Void) {
+        guard m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.host == "127.0.0.1", let b = m.body as? [String: Any] else { return reply(nil, "Nicht erlaubt") }
+        switch b["cmd"] as? String {
+        case "drag": if let e = NSApp.currentEvent { win.performDrag(with: e) }; reply(true, nil)
+        case "now":
+            let playing = b["playing"] as? Bool ?? false
+            mini.update(title: b["title"] as? String ?? "", artist: b["artist"] as? String ?? "", img: b["img"] as? String ?? "", playing: playing)
+            if playing, awake == nil { awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Warteschlange") }
+            if !playing, let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil }
+            reply(true, nil)
+        case "share":
+            guard let t = b["text"] as? String, t.count < 200_000 else { return reply(nil, "Nichts zu teilen") }
+            let item: Any = t.hasPrefix("https://open.spotify.com/") && !t.contains("\n") ? (URL(string: t) as Any? ?? t) : t
+            let p = web.convert(win.mouseLocationOutsideOfEventStream, from: nil)
+            NSSharingServicePicker(items: [item]).show(relativeTo: NSRect(x: p.x, y: p.y, width: 1, height: 1), of: web, preferredEdge: .minY)
+            reply(true, nil)
+        case "zoom": win.performZoom(nil); reply(true, nil)
+        case "open":
+            guard let s = b["url"] as? String, s.hasPrefix("https://accounts.spotify.com/"), let u = URL(string: s) else { return reply(nil, "Nicht erlaubt") }
+            reply(NSWorkspace.shared.open(u), nil)
+        case "spotify":
+            guard let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.spotify.client") else { return reply(false, nil) }
+            let o = NSWorkspace.OpenConfiguration(); o.activates = false; o.hides = true; o.addsToRecentItems = false
+            NSWorkspace.shared.openApplication(at: u, configuration: o) { app, _ in DispatchQueue.main.async { reply(app != nil, nil) } }
+        case "library":
+            DispatchQueue.global(qos: .userInitiated).async {
+                let r = Result { try readMusicLibrary() }
+                DispatchQueue.main.async {
+                    switch r {
+                    case .success(let l): reply(l, nil)
+                    case .failure: reply(nil, "Kein Zugriff auf Apple Musik. Erlaube ihn in den Systemeinstellungen unter Datenschutz & Sicherheit › Medien & Apple Music.")
+                    }
+                }
+            }
+        default: reply(nil, "Unbekannt")
+        }
+    }
+
+    // Im Fenster bleibt nur die eigene Oberfläche, alles andere geht nach draußen
+    func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler d: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let u = a.request.url else { return d(.cancel) }
+        if a.shouldPerformDownload { return d(.download) }
+        if u.absoluteString.hasPrefix(base) || u.scheme == "blob" || u.scheme == "about" { return d(.allow) }
+        if ["spotify", "https"].contains(u.scheme), a.targetFrame?.isMainFrame != false { NSWorkspace.shared.open(u) }
+        d(.cancel)
+    }
+    func webView(_ w: WKWebView, navigationAction a: WKNavigationAction, didBecome d: WKDownload) { d.delegate = self }
+    func download(_ d: WKDownload, decideDestinationUsing r: URLResponse, suggestedFilename n: String, completionHandler done: @escaping (URL?) -> Void) {
+        let p = NSSavePanel(); p.nameFieldStringValue = n
+        guard p.runModal() == .OK, let u = p.url else { return done(nil) }
+        try? FileManager.default.removeItem(at: u) // Ersetzen hat der Dialog schon bestätigt
+        done(u)
+    }
+    func webView(_ w: WKWebView, runOpenPanelWith p: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo, completionHandler done: @escaping ([URL]?) -> Void) {
+        let o = NSOpenPanel(); o.allowsMultipleSelection = p.allowsMultipleSelection
+        done(o.runModal() == .OK ? o.urls : nil)
+    }
+    func webViewWebContentProcessDidTerminate(_ w: WKWebView) { w.reload() }
+
+    // Menüleiste
+    func js(_ s: String) { web.evaluateJavaScript(s) }
+    @objc func act(_ i: NSMenuItem) { js("document.querySelector('#bar [data-act=\(i.representedObject as! String)]')?.click()") }
+    @objc func go(_ i: NSMenuItem) { js("location.hash='#/\(i.representedObject as! String)'") }
+    @objc func find() { js("document.querySelector('#q-side')?.focus()") }
+    @objc func reload() { web.reload() }
+    @objc func openWindow() { show() }
+    func menus() {
+        let main = NSMenu()
+        func menu(_ t: String, _ items: [NSMenuItem]) { let m = NSMenu(title: t); items.forEach(m.addItem); let i = NSMenuItem(); i.submenu = m; main.addItem(i) }
+        func it(_ t: String, _ s: Selector?, _ k: String = "", _ mods: NSEvent.ModifierFlags = .command, _ o: String? = nil, mine: Bool = false) -> NSMenuItem {
+            let i = NSMenuItem(title: t, action: s, keyEquivalent: k); i.keyEquivalentModifierMask = mods; i.representedObject = o; if mine { i.target = self }; return i
+        }
+        let right = String(UnicodeScalar(NSRightArrowFunctionKey)!), left = String(UnicodeScalar(NSLeftArrowFunctionKey)!)
+        menu("Plattenkiste", [it("Über Plattenkiste", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), .separator(), it("Plattenkiste ausblenden", #selector(NSApplication.hide(_:)), "h"), it("Andere ausblenden", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]), .separator(), it("Plattenkiste beenden", #selector(NSApplication.terminate(_:)), "q")])
+        menu("Bearbeiten", [it("Widerrufen", Selector(("undo:")), "z"), .separator(), it("Ausschneiden", #selector(NSText.cut(_:)), "x"), it("Kopieren", #selector(NSText.copy(_:)), "c"), it("Einsetzen", #selector(NSText.paste(_:)), "v"), it("Alles auswählen", #selector(NSText.selectAll(_:)), "a"), .separator(), it("Suchen", #selector(find), "f", mine: true)])
+        menu("Darstellung", [("Zuletzt hinzugefügt", "recent"), ("Favoriten", "favorites"), ("Künstler", "artists"), ("Alben", "albums"), ("Genres", "genres"), ("Jahre", "years"), ("Neuerscheinungen", "releases"), ("Warteschlange", "queue")].enumerated().map { it($1.0, #selector(go), "\($0 + 1)", .command, $1.1, mine: true) } + [.separator(), it("Neu laden", #selector(reload), "r", mine: true)])
+        menu("Steuerung", [it("Wiedergabe / Pause", #selector(act), "p", .command, "toggle", mine: true), it("Nächster Titel", #selector(act), right, .command, "next", mine: true), it("Vorheriger Titel", #selector(act), left, .command, "prev", mine: true)])
+        menu("Fenster", [it("Im Dock ablegen", #selector(NSWindow.performMiniaturize(_:)), "m"), it("Schließen", #selector(NSWindow.performClose(_:)), "w"), it("Plattenkiste", #selector(openWindow), "0", mine: true)])
+        NSApp.mainMenu = main
+    }
+}
+
+/// Mini-Player in der Menüleiste
+final class MiniPlayer: NSObject {
+    var onAction: ((String) -> Void)?, onOpen: (() -> Void)?
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength), pop = NSPopover()
+    private let cover = NSImageView(), title = NSTextField(labelWithString: "Nichts läuft"), artist = NSTextField(labelWithString: "Starte ein Album in Plattenkiste")
+    private var pp: NSButton!, loaded = ""
+
+    override init() {
+        super.init()
+        item.button?.image = NSImage(systemSymbolName: "square.stack.fill", accessibilityDescription: "Plattenkiste")
+        item.button?.target = self; item.button?.action = #selector(toggle)
+        title.font = .systemFont(ofSize: 13, weight: .semibold); artist.font = .systemFont(ofSize: 12); artist.textColor = .secondaryLabelColor
+        for l in [title, artist] { l.lineBreakMode = .byTruncatingTail; l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
+        cover.wantsLayer = true; cover.layer?.cornerRadius = 8; cover.layer?.masksToBounds = true; cover.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor; cover.imageScaling = .scaleProportionallyUpOrDown
+        pp = button("play.fill", "Wiedergabe oder Pause", 22, #selector(play))
+        let open = button("macwindow", "Plattenkiste öffnen", 14, #selector(openApp))
+        let ctl = NSStackView(views: [button("backward.fill", "Zurück", 16, #selector(prev)), pp, button("forward.fill", "Weiter", 16, #selector(next)), open])
+        ctl.spacing = 16; ctl.setCustomSpacing(34, after: ctl.views[2])
+        let text = NSStackView(views: [title, artist, ctl]); text.orientation = .vertical; text.alignment = .leading; text.spacing = 3; text.setCustomSpacing(10, after: artist)
+        let all = NSStackView(views: [cover, text]); all.spacing = 14; all.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
+        NSLayoutConstraint.activate([cover.widthAnchor.constraint(equalToConstant: 84), cover.heightAnchor.constraint(equalToConstant: 84), all.widthAnchor.constraint(equalToConstant: 330), all.heightAnchor.constraint(equalToConstant: 112)])
+        let vc = NSViewController(); vc.view = all; pop.contentViewController = vc; pop.behavior = .transient
+    }
+    var view: NSView { pop.contentViewController!.view }
+    private func button(_ s: String, _ l: String, _ size: CGFloat, _ a: Selector) -> NSButton {
+        let b = NSButton(image: symbol(s, l, size), target: self, action: a); b.isBordered = false; b.toolTip = l; return b
+    }
+    private func symbol(_ s: String, _ l: String, _ size: CGFloat) -> NSImage { NSImage(systemSymbolName: s, accessibilityDescription: l)!.withSymbolConfiguration(.init(pointSize: size, weight: .medium))! }
+    func update(title t: String, artist a: String, img: String, playing: Bool) {
+        title.stringValue = t.isEmpty ? "Nichts läuft" : t; artist.stringValue = t.isEmpty ? "Starte ein Album in Plattenkiste" : a
+        title.toolTip = t; pp.image = symbol(playing ? "pause.fill" : "play.fill", "Wiedergabe oder Pause", 22)
+        guard img != loaded else { return }
+        loaded = img; cover.image = nil
+        guard let u = URL(string: img), u.scheme == "https" else { return }
+        URLSession.shared.dataTask(with: u) { d, _, _ in DispatchQueue.main.async { if self.loaded == img, let d { self.cover.image = NSImage(data: d) } } }.resume()
+    }
+    @objc func toggle() { if pop.isShown { pop.close() } else if let b = item.button { pop.show(relativeTo: b.bounds, of: b, preferredEdge: .minY); pop.contentViewController?.view.window?.makeKey() } }
+    @objc func play() { onAction?("toggle") }
+    @objc func prev() { onAction?("prev") }
+    @objc func next() { onAction?("next") }
+    @objc func openApp() { pop.close(); onOpen?() }
+}
+
+let app = NSApplication.shared, delegate = App()
+app.delegate = delegate
+app.setActivationPolicy(.regular)
+app.run()

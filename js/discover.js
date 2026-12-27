@@ -1,0 +1,78 @@
+// Neuerscheinungen der eigenen Künstler und Vorschläge für Playlists
+import { api } from './spotify.js';
+import { lib, slimAlbum, slimTrack, artists, favArtistIds, playlistItems } from './library.js';
+import { artistMbid } from './genres.js';
+import { db, norm, sleep } from './util.js';
+
+export const rel = { by: {}, seen: {}, running: 0, total: 0, error: '', visited: '' };
+const DAY = 864e5, RUN = 120;
+export const loadReleases = async () => Object.assign(rel, await db.get('releases') || {}, { running: 0, error: '' });
+const persist = () => db.set('releases', { by: rel.by, seen: rel.seen, visited: rel.visited });
+
+/** Lieblingskünstler zuerst, dann gefolgte, dann die mit den meisten Alben. */
+function wanted(onlyFav) {
+  const fav = favArtistIds(), fol = new Set(lib.followed.map(a => a.id)), w = a => (fav.has(a.id) ? 1e6 : 0) + (fol.has(a.id) ? 1e5 : 0) + (a.count || 0);
+  const all = artists().filter(a => norm(a.name) !== 'various artists'), known = new Set(all.map(a => a.id));
+  fav.forEach(id => { if (!known.has(id)) all.push({ id, name: '', count: 0 }); });
+  return all.filter(a => (onlyFav ? fav.has(a.id) : w(a) >= 2) && !(rel.by[a.id]?.t > Date.now() - DAY))
+    .sort((a, b) => w(b) - w(a) - ((rel.by[b.id]?.t || 0) - (rel.by[a.id]?.t || 0)) / DAY);
+}
+export async function checkReleases(onUpdate, onlyFav) {
+  if (rel.running) return;
+  const todo = wanted(onlyFav).slice(0, RUN);
+  if (!todo.length) return;
+  rel.running = todo.length; rel.total = todo.length; rel.error = ''; onUpdate();
+  try {
+    const since = new Date(Date.now() - 120 * DAY).toISOString().slice(0, 10);
+    for (const a of todo) {
+      const items = [];
+      for (const g of ['album', 'single']) items.push(...(await api(`/artists/${a.id}/albums?include_groups=${g}&limit=10`)).items);
+      rel.by[a.id] = { t: Date.now(), items: items.filter(x => x?.release_date >= since).map(x => slimAlbum(x)) };
+      if (--rel.running % 8 === 0) { await persist(); onUpdate(); }
+      await sleep(200);
+    }
+  } catch (e) { rel.error = e.message; }
+  finally { rel.running = 0; await persist(); onUpdate(); }
+}
+export function releases(onlyFav) {
+  const fav = favArtistIds(), m = new Map();
+  Object.entries(rel.by).forEach(([id, r]) => { if (!onlyFav || fav.has(id)) r.items.forEach(a => {
+    const k = norm(a.name) + '|' + a.artists.map(x => x.id).join(), o = m.get(k);
+    if (!o || a.total > o.total) m.set(k, a); // clean/explicit und Doppelungen zusammenfassen
+  }); });
+  return [...m.values()].sort((a, b) => b.date.localeCompare(a.date));
+}
+export const unseen = () => releases().filter(a => !rel.seen[a.id] && a.date > rel.visited).length;
+export async function markSeen(ids) { ids.forEach(id => { rel.seen[id] = 1; }); await persist(); }
+export async function visit() { rel.visited = new Date().toISOString().slice(0, 10); await persist(); }
+
+const pickSome = (l, n) => { const a = [...l]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a.slice(0, n); };
+/** Vorschläge: überwiegend Neues von ähnlichen Künstlern (ListenBrainz), dazu Titel aus der eigenen Mediathek. */
+export async function suggest(p, onStep) {
+  const items = await playlistItems(p), uris = new Set(items.map(t => t.uri)), names = new Set(items.map(t => norm(t.name)));
+  const count = new Map();
+  items.forEach(t => { if (t.aid) { const c = count.get(t.aid) || { id: t.aid, name: t.artists.split(', ')[0], n: 0 }; c.n++; count.set(t.aid, c); } });
+  if (!count.size) throw new Error('Füge zuerst ein paar Titel hinzu, dann kann ich etwas Passendes vorschlagen.');
+  const top = [...count.values()].sort((a, b) => b.n - a.n).slice(0, 25), have = new Set([...count.values()].map(a => norm(a.name)));
+  const own = pickSome(lib.albums.filter(a => count.has(a.artists[0]?.id) && a.tracks).flatMap(a => a.tracks.filter(t => !uris.has(t.uri) && !names.has(norm(t.name))).map(t => ({ ...t, aid: a.artists[0].id, album: { ...a, tracks: null } }))), 3);
+  const similar = new Map();
+  for (const s of pickSome(top, 3)) {
+    onStep(`Suche Ähnliches wie ${s.name} …`);
+    try {
+      const id = await artistMbid(s); if (!id) continue;
+      const r = await fetch(`https://api.listenbrainz.org/1/lb-radio/artist/${id}?mode=easy&max_similar_artists=12&max_recordings_per_artist=1&pop_begin=0&pop_end=100`);
+      if (r.ok) Object.values(await r.json()).flat().forEach(x => { const n = x.similar_artist_name; if (n && !have.has(norm(n))) similar.set(norm(n), n); });
+    } catch { /* nächster Künstler */ }
+    await sleep(1000);
+  }
+  const found = [];
+  for (const n of pickSome(similar.values(), 8)) {
+    onStep(`Höre rein bei ${n} …`);
+    const r = await api('/search?' + new URLSearchParams({ q: `artist:"${n.replace(/"/g, '')}"`, type: 'track', limit: 10 }));
+    const t = pickSome(r.tracks.items.filter(t => t && norm(t.artists[0]?.name) === norm(n) && !uris.has(t.uri)).slice(0, 5), 1)[0];
+    if (t) found.push({ ...slimTrack(t), aid: t.artists[0].id, album: { ...slimAlbum(t.album), tracks: null } });
+  }
+  const out = pickSome([...found, ...own], 11);
+  if (!out.length) throw new Error('Gerade habe ich nichts Passendes gefunden. Versuch es gleich noch einmal.');
+  return out;
+}
