@@ -3,12 +3,13 @@ import { api } from './spotify.js';
 import { lib, slimAlbum, slimTrack } from './library.js';
 import { canon, variants, addSpotifyGenre } from './genres.js';
 import { toTracks } from './radio.js';
+import { bare } from './apple.js';
 import { db, sleep } from './util.js';
 
 const cache = new Map(), WEEK = 7 * 864e5;
-let ready, catalog;
+let ready, catalog, marks;
 const restore = () => ready ||= db.get('explore').then(l => (l || []).forEach(p => cache.set(p.name, { ...p, done: true, busy: false })));
-const persist = () => db.set('explore', [...cache.values()].filter(p => p.done && p.artists).sort((a, b) => b.t - a.t).slice(0, 80).map(({ name, info, artists, tracks, total, t }) => ({ name, info, artists, tracks, total, t })));
+const persist = () => db.set('explore', [...cache.values()].filter(p => p.done && p.artists).sort((a, b) => b.t - a.t).slice(0, 80).map(({ name, info, artists, tracks, heard, fresh, total, t }) => ({ name, info, artists, tracks, heard, fresh, total, t })));
 const mix = l => { const a = [...l]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const track = t => ({ ...slimTrack(t), aid: t.artists[0]?.id, album: { ...slimAlbum(t.album), tracks: null } });
 const json = async (u, o) => { const r = await fetch(u, o).catch(() => null); return r?.ok ? r.json() : null; };
@@ -32,18 +33,41 @@ async function about(name) {
   const urls = mine.filter(x => x.rel.value === 'wiki').map(x => x.w.value), url = urls.find(u => u.includes('//de.')) || urls[0];
   return { text: await summary(url), url, land: mine.filter(x => x.rel.value === 'land').map(x => x.w.value)[0] || '', parent: pick('parent'), child: pick('child'), near: pick('near') };
 }
+/** Albumkatalog (tools/build-albums.mjs). Die MusicBrainz-Nummer steht verkürzt darin. */
+const marksFile = () => marks ||= json('data/albums.json').then(x => x || (marks = null, { a: [], g: {} }));
+const uuid = s => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/')); return [...b].map(c => c.charCodeAt(0).toString(16).padStart(2, '0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5'); };
+export const mark = ([title, artist, year, sp, rg]) => ({ title, artist, year, sp, img: rg ? `https://coverartarchive.org/release-group/${uuid(rg)}/front-250` : '' });
+/** Wichtige Alben eines Genres: erst die bekanntesten, dann nach Zeit */
+export async function landmarks(raw) {
+  const c = await marksFile(), l = (c.g[canon(raw)] || []).map(i => mark(c.a[i])), top = l.slice(0, 12), rest = l.slice(12);
+  return { top, old: rest.filter(x => x.year < 1990), mid: rest.filter(x => x.year >= 1990 && x.year < 2010), late: rest.filter(x => x.year >= 2010) };
+}
+let artistsOf;
+/** Alle Alben des Katalogs nach Künstler, noch in Rohform (siehe mark) */
+export const marksByArtist = async () => artistsOf ||= (await marksFile()).a.reduce((m, x) => { const k = bare(x[1]); m.has(k) ? m.get(k).push(x) : m.set(k, [x]); return m; }, new Map());
+async function mb(q) { for (let i = 0; i < 6; i++) { const d = await json('https://musicbrainz.org/ws/2/release-group?' + new URLSearchParams({ query: q, fmt: 'json', limit: 100 })); if (d) return d['release-groups'] || []; await sleep(1500); } return null; }
+/** Neue Alben des Genres, die schon viele hören (MusicBrainz, ListenBrainz). Kostet bei Spotify nichts. */
+async function recent(name) {
+  const y = new Date().getFullYear(), tags = variants(name).slice(0, 3).map(v => `tag:"${v.replace(/"/g, '')}"`).join(' OR ');
+  const l = (await mb(`(${tags}) AND primarytype:album AND firstreleasedate:[${y - 1} TO ${y}]`) || []).filter(x => !x['secondary-types']?.length); if (!l.length) return [];
+  const pop = await json('https://api.listenbrainz.org/1/popularity/release-group', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ release_group_mbids: l.map(x => x.id) }) }), of = new Map((pop || []).map(x => [x.release_group_mbid, x.total_user_count || 0]));
+  return l.sort((a, b) => (of.get(b.id) || 0) - (of.get(a.id) || 0)).slice(0, 14).map(x => ({ title: x.title, artist: (x['artist-credit'] || []).map(c => c.name + (c.joinphrase || '')).join(''), year: +(x['first-release-date'] || '').slice(0, 4) || y, sp: '', img: `https://coverartarchive.org/release-group/${x.id}/front-250` }));
+}
+/** Künstler und Titel aus Spotifys Genre-Suche. Sparsam: meist zwei Anfragen je Genre und Monat. */
 async function spotify(name, fresh) {
-  const artists = new Map(), tracks = new Map();
+  const artists = new Map(), tracks = new Map(), old = cache.get(name);
+  const get = (v, type, offset) => api('/search?' + new URLSearchParams({ q: `genre:"${v}"`, type, limit: 10, offset }));
   for (const v of variants(name).slice(0, 3)) {
-    const q = `genre:"${v}"`, get = (type, offset) => api('/search?' + new URLSearchParams({ q, type, limit: 10, offset }));
-    const a0 = (await get('artist', 0)).artists, a1 = a0.total > 10 ? (await get('artist', 10)).artists.items : [];
-    [...a0.items, ...a1].filter(Boolean).forEach(a => artists.set(a.id, { id: a.id, name: a.name, img: [...(a.images || [])].reverse().find(i => i.width >= 100)?.url || a.images?.[0]?.url || '' }));
-    const max = fresh ? Math.min(20, Math.max(1, Math.floor((cache.get(name)?.total || 10) / 10))) : 1, o = fresh ? Math.floor(Math.random() * max) * 10 : 0;
-    const t = (await get('track', o)).tracks, t2 = t.total > o + 10 ? (await get('track', o + 10)).tracks.items : [];
-    [...t.items, ...t2].filter(x => x?.album).forEach(x => tracks.set(x.uri, track(x)));
+    if (!(fresh && old?.artists?.length)) {
+      const a = (await get(v, 'artist', 0)).artists, b = a.total > 10 ? (await get(v, 'artist', 10)).artists.items : [];
+      [...a.items, ...b].filter(Boolean).forEach(a => artists.set(a.id, { id: a.id, name: a.name, img: [...(a.images || [])].reverse().find(i => i.width >= 100)?.url || a.images?.[0]?.url || '' }));
+    }
+    const max = fresh ? Math.min(20, Math.max(1, Math.floor((old?.total || 10) / 10))) : 1, t = (await get(v, 'track', fresh ? Math.floor(Math.random() * max) * 10 : 0)).tracks;
+    t.items.filter(x => x?.album).forEach(x => tracks.set(x.uri, track(x)));
     cache.set(name, { ...cache.get(name), total: Math.max(t.total, cache.get(name)?.total || 0) });
+    if (tracks.size > 7) break; // andere Schreibweisen nur fragen, wenn die erste wenig bringt
   }
-  return { artists: [...artists.values()], tracks: [...tracks.values()] };
+  return { artists: artists.size ? [...artists.values()] : old?.artists || [], tracks: [...tracks.values()] };
 }
 /** Titel, die Hörer mit dem Genre versehen haben, auf Spotify wiederfinden */
 async function listenbrainz(name, n) {
@@ -54,26 +78,27 @@ async function listenbrainz(name, n) {
 /** Baut die Seite stückweise auf; onStep bekommt jeden Zwischenstand. */
 export async function explore(raw, onStep, fresh) {
   await restore();
-  const name = canon(raw), old = cache.get(name);
+  const name = canon(raw), old = cache.get(name), best = await landmarks(name);
   if (old?.done && !fresh) {
-    onStep(old);
-    if (old.t < Date.now() - WEEK) { old.t = Date.now(); explore(name, () => {}, true).catch(() => {}); } // für das nächste Mal auffrischen
+    onStep({ ...old, best });
+    if (old.t < Date.now() - 4 * WEEK) { old.t = Date.now(); explore(name, () => {}, true).catch(() => {}); } // für das nächste Mal auffrischen
+    else if (!old.fresh) recent(name).then(l => { old.fresh = l; persist(); if (l.length) onStep({ ...old, best }); }).catch(() => {});
     return;
   }
-  const p = { name, info: old?.info, artists: old?.artists || [], tracks: [], busy: true, done: false, total: old?.total };
+  const p = { name, best, info: old?.info, artists: old?.artists || [], tracks: [], fresh: old?.fresh, busy: true, done: false, total: old?.total };
   cache.set(name, p); onStep(p);
   const step = o => { Object.assign(p, o, { total: cache.get(name)?.total }); cache.set(name, p); onStep(p); };
   const infoJob = p.info ? null : about(name).catch(() => ({})).then(info => step({ info }));
-  let error = '';
-  try {
-    const s = await spotify(name, fresh);
+  const newJob = p.fresh && !(old?.t < Date.now() - WEEK) ? null : recent(name).then(l => step({ fresh: l })).catch(() => {});
+  let error = '', until = 0;
+  const put = l => { const have = new Set(p.tracks.map(t => t.uri)); step({ tracks: [...p.tracks, ...l.filter(t => !have.has(t.uri) && have.add(t.uri))].slice(0, 30) }); };
+  // Beide Quellen gleichzeitig; macht Spotify Pause, bleibt die Seite trotzdem voll
+  const spJob = spotify(name, fresh).then(async s => {
     // Umgekehrt nutzen: Künstler aus der eigenen Mediathek bekommen dieses Subgenre
     const mine = new Set(lib.albums.map(a => a.artists[0]?.id)); await addSpotifyGenre(s.artists.filter(a => mine.has(a.id)).map(a => a.id), name);
-    step({ artists: s.artists, tracks: mix(s.tracks).slice(0, 24) });
-    const lb = await listenbrainz(name, p.tracks.length > 14 ? 10 : 24), have = new Set(p.tracks.map(t => t.uri));
-    step({ tracks: [...p.tracks, ...lb.filter(t => !have.has(t.uri) && have.add(t.uri))] });
-  } catch (e) { error = e.message; }
-  await infoJob;
-  step({ busy: false, done: !error, error, t: Date.now() });
+    step({ artists: s.artists }); put(mix(s.tracks));
+  }).catch(e => { error = e.message; until = e.until || 0; });
+  await Promise.all([spJob, listenbrainz(name, 20).then(put).catch(() => {}), infoJob, newJob]);
+  step({ busy: false, done: !error, error, until, t: Date.now() });
   if (!error) await persist();
 }

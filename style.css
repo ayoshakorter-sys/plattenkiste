@@ -159,3 +159,13 @@ a.pill.follow{background:var(--pill)}
 .lead.sub{color:var(--sub)}
 @media(max-width:800px){.lhead{gap:16px;flex-direction:column}.logo{width:112px;height:112px}}
 .off{display:flex;align-items:center;gap:12px;padding:7px 34px 7px 10px;min-height:42px;opacity:.42}.off time{color:var(--sub);font-size:12px}.off .n{width:24px;text-align:center}.pill:disabled{opacity:.5}@media(max-width:800px){.off{padding:8px 18px;min-height:50px}}
+/* Regale auf Genre-Seiten */
+.shelf{display:grid;grid-auto-flow:column;grid-auto-columns:168px;gap:20px;overflow-x:auto;scroll-snap-type:x proximity;overscroll-behavior-x:contain;margin:0 -36px;padding:2px 36px 14px;scroll-padding:0 36px;scrollbar-width:none}.shelf::-webkit-scrollbar{display:none}.shelf>*{scroll-snap-align:start;content-visibility:visible}.hint.slim{padding:0 0 10px;margin-top:-6px}
+@media(min-width:801px) and (max-width:1050px){.shelf{margin:0 -22px;padding:2px 22px 14px;scroll-padding:0 22px}}
+@media(max-width:800px){.shelf{grid-auto-columns:142px;gap:14px;margin:0 -18px;padding:2px 18px 10px;scroll-padding:0 18px}}
+/* Wischgesten */
+.track.swiping{position:relative;overflow:visible;content-visibility:visible;background:var(--bg)!important}.track.swiping::after{content:"Warteschlange";position:absolute;left:100%;top:0;bottom:0;width:110px;display:grid;place-items:center;background:var(--sub);color:#fff;font-size:12px;font-weight:600}.track.swiping.armed::after{background:var(--tint)}
+@media(max-width:800px){#view{overflow-x:hidden}html,body{overscroll-behavior-x:none}}
+.rowh{display:flex;align-items:baseline;justify-content:space-between;gap:16px}.rowh .link{font-size:13px;font-weight:400;flex:none}.seg a{flex:1;text-align:center;white-space:nowrap;padding:4px 10px;border-radius:6px}@media(max-width:800px){.seg a{padding:7px}}
+@media(max-width:800px){.shelf .t,.shelf .s,.cat .t,.cat .s{font-size:14px}}
+.off.can{opacity:1;width:100%;text-align:left}.off.can:hover{background:var(--fill)}

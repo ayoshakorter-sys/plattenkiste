@@ -4,7 +4,7 @@ export const CRATE_PREFIX = '📦 ', SMART_PREFIX = '✨ ';
 export const SCOPES = [
   'user-library-read', 'user-library-modify', 'user-follow-read',
   'playlist-read-private', 'playlist-read-collaborative', 'playlist-modify-private', 'playlist-modify-public',
-  'user-read-playback-state', 'user-modify-playback-state', 'user-read-currently-playing',
+  'user-read-playback-state', 'user-modify-playback-state', 'user-read-currently-playing', 'user-read-recently-played',
   'streaming', 'user-read-email', 'user-read-private', // vom Web Playback SDK verlangt
 ].join(' ');
 export const IS_APP = !!window.webkit?.messageHandlers?.pk; // Mac-App (native/main.swift)

@@ -32,11 +32,12 @@ export async function loadCache() {
   lib.items = await db.get('items') || {};
   const s = await db.get('seen');
   s?.albums?.forEach(a => extra.set(a.id, a)); s?.discs?.forEach(([id, d]) => discs.set(id, d));
+  (await db.get('seeds') || []).forEach(a => seeds.set(a.id, a));
   index();
 }
 const persist = () => db.set('lib', { me: lib.me, albums: lib.albums, playlists: lib.playlists, followed: lib.followed, images: lib.images, synced: lib.synced, followedAt: lib.followedAt });
 // Zuletzt geöffnete fremde Alben und Künstlerseiten, damit sie beim nächsten Mal sofort da sind
-const keep = () => db.set('seen', { albums: [...extra.values()].slice(-150), discs: [...discs].slice(-80) }).catch(() => {});
+const keep = () => db.set('seen', { albums: [...extra.values()].slice(-600), discs: [...discs].slice(-80) }).catch(() => {});
 
 let syncing, part = {};
 export const sync = (force, onUpdate) => syncing ||= doSync(force, onUpdate).finally(() => { syncing = null; lib.progress = null; onUpdate(); });
@@ -133,8 +134,13 @@ export async function album(id) {
   return s;
 }
 
-export const peek = id => seeds.get(id);
-export const seed = list => { list.forEach(a => { if (a?.id) seeds.set(a.id, a); }); while (seeds.size > 600) seeds.delete(seeds.keys().next().value); return list; };
+/** Alles, was über ein Album schon bekannt ist, notfalls ohne Titel */
+/** Was für Menüs und Teilen reicht: Bekanntes ohne Anfrage, sonst das ganze Album */
+export const meta = async id => { const a = lib.byId.get(id) || peek(id); return a?.uri && a.artists[0]?.id ? a : album(id); };
+export const peek = id => seeds.get(id) || extra.get(id) || Object.values(lib.items).flatMap(x => x.items || []).find(t => t.album?.id === id)?.album;
+let seedT;
+const keepSeeds = () => { clearTimeout(seedT); seedT = setTimeout(() => db.set('seeds', [...seeds.values()]).catch(() => {}), 2500); };
+export const seed = list => { list.forEach(a => { if (a?.id) seeds.set(a.id, a); }); while (seeds.size > 600) seeds.delete(seeds.keys().next().value); keepSeeds(); return list; };
 
 export async function artist(id) {
   const a = await api('/artists/' + id);

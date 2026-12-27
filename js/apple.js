@@ -32,8 +32,11 @@ export const peek = id => heads.get(id);
 export const searchAlbums = q => once('q' + norm(q), async () => { const l = uniq((await search({ term: q, limit: 24 })).map(slim)); l.forEach(a => heads.set(a.id, a)); return l; });
 /** Dasselbe Album bei Apple, zu Name und Künstler von Spotify */
 export async function match(a) {
-  const l = await once('m' + a.id, () => search({ term: `${a.artists[0]?.name} ${a.name}`, limit: 25 })), who = norm(a.artists[0]?.name), hit = l.filter(x => bare(x.collectionName.replace(/ - (Single|EP)$/, '')) === bare(a.name) && norm(x.artistName).includes(who));
-  return hit.sort((x, y) => Math.abs(x.trackCount - a.total) - Math.abs(y.trackCount - a.total)).map(slim)[0] || null;
+  const l = await once('m' + a.id, () => search({ term: `${a.artists[0]?.name} ${a.name}`, limit: 25 })), who = norm(a.artists[0]?.name), b = bare(a.name), same = l.filter(x => who ? norm(x.artistName).includes(who) || (who.length > 3 && who.includes(norm(x.artistName))) : true), of = x => bare(x.collectionName.replace(/ - (Single|EP)$/, ''));
+  // Erst gleicher Titel, sonst andere Ausgabe (Deluxe, Remaster), wenn die Zahl der Titel passt
+  const eqs = same.filter(x => of(x) === b), hit = eqs.length || !who ? eqs : same.filter(x => b.length > 3 && of(x).length > 3 && (of(x).startsWith(b) || b.startsWith(of(x))) && (!a.total || x.trackCount === a.total));
+  const m = hit.sort((x, y) => a.total ? Math.abs(x.trackCount - a.total) - Math.abs(y.trackCount - a.total) : 0).map(slim)[0] || null;
+  if (m) heads.set(m.id, m); return m;
 }
 /** Album mit Titeln. onTracks kommt zuerst ohne, dann mit Spotify-Nummern */
 export async function albumById(id, onTracks) {

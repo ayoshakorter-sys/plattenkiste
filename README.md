@@ -21,6 +21,9 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/radio.js`: Titel- und Künstler-Radio über ListenBrainz, ohne Spotify-Anfragen
 - `js/explore.js`: Genre-Seiten zum Reinhören
 - `data/genres.json`: fertiger Genre-Katalog, gebaut mit `node tools/build-genres.mjs` (Daten: Wikidata, CC0; Texte: Wikipedia, CC BY-SA 4.0, Quelle je Genre verlinkt)
+- `data/albums.json`: wichtige Alben je Genre, gebaut mit `tools/build-albums.mjs` (Aufruf steht oben in der Datei). Genre-Stimmen: MusicBrainz (CC BY-NC-SA 3.0), Hörerzahlen: ListenBrainz, Bekanntheit: Wikidata (CC0)
+- `js/home.js`, `js/history.js`: Startseite mit Vorschlägen (ListenBrainz, Albumkatalog) und Wiedergabeverlauf (lokal, ergänzt um die letzten 50 Titel von Spotify)
+- `js/swipe.js`: Wischgesten auf dem iPhone (zurück, Warteschlange, Player)
 - `js/discover.js`: Neuerscheinungen und Playlist-Vorschläge (ListenBrainz)
 - `js/notes.js`: Notizen, nur lokal
 - `js/app.js`: Oberfläche

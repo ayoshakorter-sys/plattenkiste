@@ -1,0 +1,44 @@
+// Wiedergabeverlauf: was hier lief, merkt sich die App selbst; was auf anderen Geräten lief, kommt von Spotify dazu (die letzten 50 Titel).
+import { api, paused } from './spotify.js';
+import { slimAlbum, seed } from './library.js';
+import { db } from './util.js';
+
+export const hist = { list: [], denied: false, at: 0, from: 0 }; // list: neueste zuerst
+const MAX = 2000;
+export const loadHistory = async () => Object.assign(hist, await db.get('hist') || {});
+const persist = () => db.set('hist', { list: hist.list, denied: hist.denied, at: hist.at, from: hist.from }).catch(() => {});
+/** Derselbe Titel zur selben Zeit: Spotify meldet das Ende, die App den Anfang */
+const twin = (a, b) => a.uri === b.uri && Math.abs(a.t - b.t) < a.ms + 5 * 60000;
+function add(items) {
+  const news = items.filter((x, i) => x.t > hist.from && !hist.list.some(y => twin(x, y)) && !items.slice(0, i).some(y => twin(x, y))); if (!news.length) return false;
+  hist.list = [...news, ...hist.list].sort((a, b) => b.t - a.t).slice(0, MAX); persist(); return true;
+}
+let timer, last;
+/** Bei jeder Änderung im Player aufrufen. Ein Titel zählt nach 20 Sekunden. */
+export function watch(player, onUpdate) {
+  const t = player.track, key = t && player.playing ? t.uri : ''; if (key === last) return;
+  last = key; clearTimeout(timer); if (!key) return;
+  timer = setTimeout(() => { if (player.track?.uri === key && add([{ t: Date.now() - 20000, uri: t.uri, name: t.name, ms: t.ms, artists: t.artists, album: t.album, img: t.img }])) onUpdate(); }, 20000);
+}
+/** Verlauf anderer Geräte nachladen, höchstens alle zehn Minuten eine Anfrage */
+export async function pull(force) {
+  if (!force && (hist.denied || paused() || Date.now() - hist.at < 10 * 60000)) return false;
+  hist.at = Date.now();
+  try {
+    const r = await api('/me/player/recently-played?limit=50'); hist.denied = false;
+    return add((r?.items || []).filter(x => x.track?.uri).map(({ track: t, played_at }) => {
+      const a = t.album?.id ? slimAlbum(t.album) : null; if (a) seed([a]);
+      return { t: Date.parse(played_at), uri: t.uri, name: t.name, ms: t.duration_ms, artists: t.artists.map(x => ({ id: x.id, name: x.name })), album: { id: a?.id || '', name: a?.name || '' }, img: a?.img || '' };
+    }));
+  } catch (e) { if (e.status === 403 || e.status === 401) hist.denied = true; else if (e.auth) throw e; return false; } finally { persist(); }
+}
+export const allowAgain = () => { hist.denied = false; hist.at = 0; return persist(); };
+export const clearHistory = () => { hist.list = []; hist.from = Date.now(); return persist(); };
+/** Zuletzt gehörte Alben, jedes einmal */
+export const recentAlbums = n => [...new Map([...hist.list].reverse().filter(x => x.album?.id).map(x => [x.album.id, x])).values()].sort((a, b) => b.t - a.t).slice(0, n);
+/** Meistgehörtes der letzten Tage: { albums, artists }, jeweils [Eintrag, Anzahl] */
+export function most(days) {
+  const from = Date.now() - days * 864e5, al = new Map(), ar = new Map(), up = (m, k, v) => { if (!k) return; const e = m.get(k) || [v, 0]; e[1]++; m.set(k, e); };
+  hist.list.filter(x => x.t > from).forEach(x => { up(al, x.album?.id, x); up(ar, x.artists[0]?.id, x.artists[0]); });
+  const top = m => [...m.values()].sort((a, b) => b[1] - a[1]); return { albums: top(al), artists: top(ar) };
+}

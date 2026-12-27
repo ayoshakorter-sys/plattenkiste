@@ -3,6 +3,8 @@ const S = (d, x = '') => raw(`<svg viewBox="0 0 24 24" aria-hidden="true" ${x}>$
 const L = d => S(d, 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"');
 const F = d => S(d, 'fill="currentColor"');
 export const I = {
+  home: L('<path d="M4 10.8 12 4l8 6.800v8.200a1.500 1.500 0 0 1-1.500 1.500h-4V14.500h-5v6h-4A1.500 1.500 0 0 1 4 19z"/>'),
+  clock: L('<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5.300l3.500 2"/>'),
   album: L('<rect x="4" y="7.5" width="16" height="13" rx="2.5"/><path d="M6 4.8h12M8 2.2h8"/>'),
   artist: L('<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.8-4 3.700-6 7.500-6s6.700 2 7.500 6"/>'),
   genre: L('<path d="M9 18V5.500l11-2.300v12.300"/><circle cx="6.300" cy="18" r="2.700"/><circle cx="17.300" cy="15.500" r="2.700"/>'),

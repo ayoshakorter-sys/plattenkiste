@@ -145,6 +145,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         addEventListener('mousedown', e => { if (e.button === 0 && (e.target.closest('.player') || e.clientY < 40) && !e.target.closest('button,a,input,select,label,.lcd,dialog,#menu')) webkit.messageHandlers.pk.postMessage({ cmd: e.detail === 2 ? 'zoom' : 'drag' }); });
         """, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         web = WKWebView(frame: .zero, configuration: cfg)
+        web.allowsBackForwardNavigationGestures = true // Zwei-Finger-Wischen auf dem Trackpad geht zurück
         web.navigationDelegate = self; web.uiDelegate = self
         web.underPageBackgroundColor = .windowBackgroundColor
         win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)

@@ -31,7 +31,7 @@ export async function handleRedirect() {
   if (!q.has('code') && !q.has('error')) return;
   const saved = JSON.parse(localStorage.getItem('pk.pkce') || 'null');
   localStorage.removeItem('pk.pkce');
-  history.replaceState(null, '', REDIRECT + '#/albums');
+  history.replaceState(null, '', REDIRECT + '#/home');
   if (q.has('error')) throw new Error('Spotify-Anmeldung abgebrochen.');
   if (!saved || saved.state !== q.get('state')) throw new Error('Anmeldung ungültig, bitte noch einmal versuchen.');
   await tokenRequest({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT, code_verifier: saved.verifier });
@@ -74,7 +74,7 @@ function spend(url) {
   if (n > BUDGET) return false;
   localStorage.setItem('pk.used', JSON.stringify({ day, n })); return true;
 }
-const limited = until => { const m = Math.ceil((until - Date.now()) / 60000); return Object.assign(new Error(until > Date.now() ? `Spotify bremst gerade. Bitte in ${m} Min. erneut versuchen.` : 'Spotify bremst gerade. Bitte gleich noch einmal versuchen.'), { status: 429 }); };
+const limited = until => { const m = Math.ceil((until - Date.now()) / 60000); return Object.assign(new Error(until > Date.now() ? `Spotify macht gerade Pause, in etwa ${m} Min. geht es weiter.` : 'Spotify macht gerade kurz Pause.'), { status: 429, until: until > Date.now() ? until : Date.now() + 20000 }); };
 const offline = () => Object.assign(new Error('Keine stabile Verbindung zu Spotify. Bitte gleich noch einmal versuchen.'), { offline: true });
 async function calm() {
   for (let i = 0; i < 40 && (active || Date.now() - lastFg < 1200); i++) await sleep(250);
@@ -101,6 +101,7 @@ async function request(url, method, body, bg) {
     const access = await token().catch(e => { throw e instanceof TypeError ? offline() : e; });
     let r, txt;
     if (!bg) { active++; lastFg = Date.now(); }
+    count(g, url);
     try {
       r = await fetch(url, { method, signal: AbortSignal.timeout(read ? 12000 : 20000), headers: { Authorization: 'Bearer ' + access, ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body) });
       txt = await r.text();
@@ -124,6 +125,19 @@ async function request(url, method, body, bg) {
     return j;
   }
 }
+
+/** Name und Bild zu einem Spotify-Link aus Spotifys offener Vorschau (oEmbed). Zählt nicht zum Kontingent. */
+export async function preview(type, id) {
+  if (!/^\w+$/.test(id)) return null;
+  const r = await fetch('https://open.spotify.com/oembed?url=' + encodeURIComponent(`https://open.spotify.com/${type}/${id}`), { signal: AbortSignal.timeout(8000) }).catch(() => null), j = r?.ok ? await r.json().catch(() => null) : null;
+  return j?.title ? { name: j.title, img: /^https:/.test(j.thumbnail_url || '') ? j.thumbnail_url : '' } : null;
+}
+/** Verbrauch von heute je Bereich, zum Nachsehen in den Einstellungen */
+function count(g, url) {
+  const day = new Date().toDateString(), c = JSON.parse(localStorage.getItem('pk.count') || '{}'), n = c.day === day ? c.n : {};
+  n[g] = (n[g] || 0) + (new URL(url).searchParams.get('ids')?.split(',').length || 1); localStorage.setItem('pk.count', JSON.stringify({ day, n }));
+}
+export const usage = () => { const c = JSON.parse(localStorage.getItem('pk.count') || '{}'); return c.day === new Date().toDateString() ? c.n : {}; };
 
 export async function all(path, opts) {
   const out = [];

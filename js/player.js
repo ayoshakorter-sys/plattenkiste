@@ -91,28 +91,28 @@ async function target(skipApp) {
 export const playList = uris => play(null, { uris: uris.slice(0, 500) });
 
 /** ctx: spotify:album:… / spotify:playlist:…  uri: Starttitel */
-export async function play(ctx, { uri, uris, shuffle, again, pos, skipApp } = {}) {
+export async function play(ctx, { uri, uris, shuffle, again, pos, skipApp, at } = {}) {
   sdk?.activateElement?.();
   const open = () => {
-    if (IS_IOS) { wish = { ctx, o: { uri, uris, shuffle, pos, skipApp: false }, t: Date.now() }; return needApp(uri || ctx || uris[0]); }
+    if (IS_IOS) { wish = { ctx, o: { uri, uris, shuffle, pos, at, skipApp: false }, t: Date.now() }; return needApp(uri || ctx || uris[0]); }
     toast('Spotify wird geöffnet. Danach steuerst du alles von hier.'); location.href = uri || ctx || uris[0]; };
   try {
     const id = await target(skipApp);
     if (!id) return open();
     const q = '?device_id=' + id;
     if (shuffle !== undefined && shuffle !== player.shuffle) await api(`/me/player/shuffle?state=${shuffle}&device_id=${id}`, { method: 'PUT' }).catch(() => {});
-    await api('/me/player/play' + q, { method: 'PUT', body: uris ? { uris } : { context_uri: ctx, ...(uri && { offset: { uri } }), ...(pos && { position_ms: Math.round(pos) }) } });
+    await api('/me/player/play' + q, { method: 'PUT', body: uris ? { uris } : { context_uri: ctx, ...(uri ? { offset: { uri } } : at ? { offset: { position: at } } : {}), ...(pos && { position_ms: Math.round(pos) }) } });
     pending = null;
     if (shuffle !== undefined) player.shuffle = shuffle;
     if (IS_APP && id === sdkId) return await confirm(id, null, () => {
       broken = true; chosen = null; player.device = null;
       toast('Direkt abspielen klappt gerade nicht, ich nehme die Spotify-App.' + (why ? ` (${why})` : ''));
-      return play(ctx, { uri, uris, shuffle, pos, again: true });
+      return play(ctx, { uri, uris, shuffle, pos, at, again: true });
     });
-    if (IS_IOS) return await confirm(id, () => play(ctx, { uri, uris, shuffle, pos, again, skipApp: true }), open);
+    if (IS_IOS) return await confirm(id, () => play(ctx, { uri, uris, shuffle, pos, at, again, skipApp: true }), open);
     await sleep(600); if (!here()) { await refresh(); poll(); }
   } catch (e) {
-    if (e.status === 404) { player.device = null; chosen = null; if (!again && sdkId) await sleep(1200); return again ? open() : play(ctx, { uri, uris, shuffle, pos, again: true, skipApp: IS_IOS }); }
+    if (e.status === 404) { player.device = null; chosen = null; if (!again && sdkId) await sleep(1200); return again ? open() : play(ctx, { uri, uris, shuffle, pos, at, again: true, skipApp: IS_IOS }); }
     throw e;
   }
 }
