@@ -654,22 +654,41 @@ function parse() {
 wide.addEventListener('change', () => render(true));
 
 // ---------- Player ----------
-let lastUri, lastNow;
+let lastUri, lastNow, lastArt = { key: '', img: '' };
+const redraw = (el, h) => { h = String(h); if (el.drawn !== h) { el.drawn = h; el.innerHTML = h; } };
+/** Spotify nennt für dasselbe Album mal die eine, mal die andere Bildgröße oder gar keine: beim ersten Bild bleiben */
+function artNow(t) { const key = norm(t.album.name) + '|' + norm(t.artists[0]?.name); if (key !== lastArt.key || !lastArt.img) lastArt = { key, img: t.img || '' }; return lastArt.img; }
+/** Cover erst austauschen, wenn das neue fertig geladen ist */
+function setArt(box, src) {
+  if (box.dataset.src === src && box.firstChild) return; box.dataset.src = src; if (!src) { box.innerHTML = cover(''); return; }
+  const n = new Image(); n.className = 'cover'; n.alt = ''; n.draggable = false; n.src = src; if (!box.firstChild) { box.append(n); return; }
+  const swap = () => { if (box.dataset.src === src) box.replaceChildren(n); };
+  n.decode().then(swap, () => { if (box.dataset.src === src) box.innerHTML = cover(''); });
+}
 function drawPlayer() {
   Q.advance(); H.watch(player, () => { if (['home', 'history'].includes(route[0]) && idle()) render(true); });
   if (IS_APP) { const t = player.track, n = JSON.stringify([t?.uri, player.playing, t && favB.has(t.album.id)]); if (n !== lastNow) { lastNow = n; window.webkit.messageHandlers.pk.postMessage({ cmd: 'now', title: t?.name || '', artist: t?.artists.map(a => a.name).join(', ') || '', album: t?.album.name || '', img: t?.img || '', playing: player.playing }); } }
   const bar = $('#bar'); if (!bar) return;
-  const t = player.track, pp = player.playing ? I.pause : I.play, b = (act, ic, l, on) => html`<button class="icon ${on ? 'on' : ''}" data-act="${act}" aria-label="${l}">${ic}</button>`;
+  const t = player.track, now = $('#now'), pp = player.playing ? I.pause : I.play, b = (act, ic, l, on) => html`<button class="icon ${on ? 'on' : ''}" data-act="${act}" aria-label="${l}">${ic}</button>`;
   const ctl = html`${b('shuffle', I.shuffle, 'Zufällig', player.shuffle)}${b('prev', I.prev, 'Zurück')}<button class="icon pp" data-act="toggle" aria-label="${player.playing ? 'Pause' : 'Wiedergabe'}">${pp}</button>${b('next', I.next, 'Weiter')}<button class="icon ${player.repeat !== 'off' ? 'on' : ''}" data-act="repeat" aria-label="Wiederholen">${I.repeat}${player.repeat === 'track' ? html`<sup>1</sup>` : ''}</button>`;
-  const seek = html`<input class="seek" type="range" min="0" max="${t?.ms || 1}" value="${P.position()}" aria-label="Position" ${t ? '' : html`disabled`}>`;
-  if (!document.activeElement?.matches?.('.dragging')) {
-    bar.innerHTML = html`<div class="ctl">${ctl}</div><div class="lcd">${t ? html`<a href="#/album/${t.album.id}">${cover(t.img)}</a><div class="lt"><b>${t.name}</b><span>${artistLinks(t.artists)} – <a href="#/album/${t.album.id}">${t.album.name}</a></span><div class="bar"><time class="el"></time>${seek}<button class="rem" data-act="time-mode" title="Zwischen Restzeit und Gesamtlänge wechseln"></button></div></div>` : html`<span class="idle">Plattenkiste</span>`}</div>
-      <div class="right-ctl">${I.vol}<input class="vol" type="range" min="0" max="100" value="${player.vol}" aria-label="Lautstärke"><a class="icon" href="#/queue" aria-label="Warteschlange">${I.queue}</a>${b('radio', I.radio, 'Radio zu diesem Titel')}${b('devices', I.device, 'Gerät wählen', player.device && !P.here())}</div>`;
-    $('#now').innerHTML = !t ? '' : html`<div class="bg" style="background-image:url('${t.img.startsWith('https://') ? encodeURI(t.img) : ''}')"></div><button class="grab" data-act="now-close" aria-label="Schließen">${I.down}</button>
-      <div class="np"><div class="big ${player.playing ? '' : 'paused'}">${cover(t.img)}</div><div class="ti"><a href="#/album/${t.album.id}">${t.name}</a><div>${artistLinks(t.artists)}</div></div>${seek}<div class="times"><time class="el"></time><button class="rem" data-act="time-mode"></button></div><div class="ctl">${ctl}</div><div class="npf"><button class="dev" data-act="devices">${I.device}<span>${player.device?.name || 'Gerät wählen'}</span></button><button class="dev" data-act="radio">${I.radio}<span>Radio</span></button><a class="dev" href="#/queue" aria-label="Warteschlange">${I.queue}</a><button class="dev" data-act="now-menu" aria-label="Mehr">${I.more}</button></div></div>`;
+  const seek = html`<input class="seek" type="range" min="0" max="1" value="0" aria-label="Position">`, rem = html`<button class="rem" data-act="time-mode" title="Zwischen Restzeit und Gesamtlänge wechseln"></button>`;
+  // Das Gerüst entsteht nur einmal. Danach ändert sich nur, was wirklich anders ist, sonst flackern Cover und Knöpfe bei jeder Meldung von Spotify.
+  if (!$('.lcd', bar)) bar.innerHTML = html`<div class="ctl"></div><div class="lcd"><span class="idle">Plattenkiste</span><a class="lart" hidden></a><div class="lt" hidden><b></b><span></span><div class="bar"><time class="el"></time>${seek}${rem}</div></div></div>
+      <div class="right-ctl">${I.vol}<input class="vol" type="range" min="0" max="100" value="${player.vol}" aria-label="Lautstärke"><a class="icon" href="#/queue" aria-label="Warteschlange">${I.queue}</a>${b('radio', I.radio, 'Radio zu diesem Titel')}${b('devices', I.device, 'Gerät wählen')}</div>`;
+  if (!t) now.innerHTML = ''; else if (!$('.np', now)) now.innerHTML = html`<div class="bg"></div><button class="grab" data-act="now-close" aria-label="Schließen">${I.down}</button>
+      <div class="np"><div class="big"></div><div class="ti"></div>${seek}<div class="times"><time class="el"></time>${rem}</div><div class="ctl"></div><div class="npf"><button class="dev" data-act="devices">${I.device}<span></span></button><button class="dev" data-act="radio">${I.radio}<span>Radio</span></button><a class="dev" href="#/queue" aria-label="Warteschlange">${I.queue}</a><button class="dev" data-act="now-menu" aria-label="Mehr">${I.more}</button></div></div>`;
+  const m = $('#mini'); if (!$('.mart', m)) m.innerHTML = html`<span class="mart"></span><span class="mt"></span><i data-act="toggle" role="button" aria-label="Wiedergabe oder Pause"></i><i data-act="next" role="button" aria-label="Weiter">${I.next}</i>`;
+  m.hidden = !t; document.body.classList.toggle('has-track', !!t);
+  redraw($('.ctl', bar), ctl); $('.idle', bar).hidden = !!t; $('.lart', bar).hidden = $('.lt', bar).hidden = !t; $('[data-act=devices]', bar).classList.toggle('on', !!player.device && !P.here());
+  const vol = $('.vol', bar); if (!vol.classList.contains('dragging') && document.activeElement !== vol) vol.value = player.vol;
+  if (t) {
+    const img = artNow(t), album = '#/album/' + t.album.id;
+    setArt($('.lart', bar), img); $('.lart', bar).href = album; redraw($('.lt b', bar), html`${t.name}`); redraw($('.lt span', bar), html`${artistLinks(t.artists)} – <a href="${album}">${t.album.name}</a>`);
+    setArt($('.big', now), img); $('.big', now).classList.toggle('paused', !player.playing); const bg = img.startsWith('https://') ? `url("${encodeURI(img)}")` : ''; if ($('.bg', now).dataset.src !== bg) { $('.bg', now).dataset.src = bg; $('.bg', now).style.backgroundImage = bg; }
+    redraw($('.ti', now), html`<a href="${album}">${t.name}</a><div>${artistLinks(t.artists)}</div>`); redraw($('.ctl', now), ctl); redraw($('.npf [data-act=devices] span', now), html`${player.device?.name || 'Gerät wählen'}`);
+    setArt($('.mart', m), img); redraw($('.mt', m), html`${t.name}`); redraw($('[data-act=toggle]', m), html`${pp}`);
+    document.querySelectorAll('.seek').forEach(s => { if (!s.classList.contains('dragging')) s.max = t.ms || 1; });
   }
-  const m = $('#mini'); m.hidden = !t; document.body.classList.toggle('has-track', !!t);
-  if (t) m.innerHTML = html`${cover(t.img)}<span>${t.name}</span><i data-act="toggle" role="button" aria-label="Wiedergabe oder Pause">${pp}</i><i data-act="next" role="button" aria-label="Weiter">${I.next}</i>`;
   if (lastUri !== t?.uri) { lastUri = t?.uri; if (route[0] === 'queue') openQueue(); }
   paint();
   tick();

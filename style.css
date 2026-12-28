@@ -185,3 +185,4 @@ a.pill.follow{background:var(--pill)}
 .shelf.feats{grid-auto-columns:78vw}.feat{flex-direction:column}.feat .fart{width:100%}.feat .fart .cover{width:100%;height:auto}.feat .fb{height:auto;padding:12px 14px 14px}.feat p{-webkit-line-clamp:5;font-size:14px}.fb .t{font-size:17px}
 .prow{display:flow-root}.prow .fart{float:left;width:92px;margin:0 14px 12px 0}.prow .crits{clear:both}.crits{grid-template-columns:1fr 1fr;gap:16px}.crits:has(>:only-child),.crits:has(>:nth-child(3)){grid-template-columns:1fr}.crit p{font-size:14px}.gigs{grid-template-columns:1fr}.lead-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 12px}.lead-grid>:nth-child(n+7){display:none}.lead-grid .s{font-size:12px}.notice{flex-direction:column;align-items:flex-start;gap:12px}}
 .tracks+.hint.slim{margin-top:10px}
+#mini>.mart{flex:none;width:40px}

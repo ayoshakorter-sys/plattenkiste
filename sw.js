@@ -1,6 +1,6 @@
 // Start aus dem Speicher: die App liegt komplett auf dem Gerät und öffnet auch bei schlechtem Netz sofort.
 // Bei jeder Veröffentlichung CACHE hochzählen, sonst sehen Geräte die neue Version nicht (tools/check-sw.mjs prüft die Liste).
-const CACHE = 'pk-9';
+const CACHE = 'pk-10';
 const FILES = ['./', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-180.png', 'data/genres.json', ...['app', 'apple', 'catalog', 'concerts', 'config', 'discover', 'explore', 'genrelist', 'genres', 'history', 'home', 'icons', 'import', 'labels', 'library', 'notes', 'own', 'player', 'press', 'queue', 'radio', 'shard', 'smart', 'spotify', 'swipe', 'util'].map(f => `js/${f}.js`)];
 const LOCAL = self.location.hostname === '127.0.0.1'; // Mac-App: Dateien liegen ohnehin lokal, immer frisch nehmen
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
