@@ -257,3 +257,6 @@ a.pill.follow{background:var(--pill)}
 .offw .n{display:grid;place-items:center}.offw.on{background:color-mix(in srgb,var(--tint) 10%,transparent)!important}.offw.on .off.can .tt,.offw.on .off.can .n{color:var(--tint);font-weight:600}.offw.on .n .eq{display:flex}.offw.on .n>span{display:none}
 /* Lostippen in der Künstlerliste */
 .arow.tipp:not(.on){background:color-mix(in srgb,var(--tint) 14%,transparent)}.arow.tipp.on{outline:2px solid var(--tint);outline-offset:1px}#tipp{position:fixed;left:50%;bottom:40px;transform:translateX(-50%);z-index:50;padding:9px 20px;border-radius:12px;background:#000c;color:#fff;font-size:20px;font-weight:600;pointer-events:none;max-width:70vw;overflow:hidden;white-space:pre}
+
+.gigs{align-items:start}.gi .hint{margin:0 0 6px;padding:0}.gi .link,.hint .link{padding:0;margin:0}.gig{flex-wrap:wrap}.gig>.icon svg{transition:transform .2s}.gig>.icon[aria-expanded=true] svg{transform:rotate(180deg)}.gig .tt{flex:1 1 0;min-width:0}.gig .tt small{display:block}.gig .gx{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gi{flex:1 0 100%;padding:0 0 6px 58px;font-size:13px;line-height:1.5}.gi p{margin:0 0 6px}.gi .links{display:flex;flex-wrap:wrap;gap:4px 16px}
+@media (max-width:800px),(max-height:500px) and (pointer:coarse){.gi{padding-left:0}}

@@ -1,11 +1,36 @@
-// Baut data/gigs.json: kommende Konzerte in Berlin aus MusicBrainz (CC0).
-// Aufruf: node tools/build-gigs.mjs (täglich genügt)
-import { writeFile } from 'node:fs/promises';
-const CITY = 'Berlin', UA = 'Plattenkiste/2.0 (private music library app)', sleep = ms => new Promise(r => setTimeout(r, ms)), day = plus => new Date(Date.now() + plus * 864e5).toISOString().slice(0, 10), out = [];
-for (let o = 0; o < 1000; o += 100) {
-  let r; for (let i = 1; i < 12; i++) { r = await fetch('https://musicbrainz.org/ws/2/event?' + new URLSearchParams({ query: `begin:[${day(0)} TO ${day(400)}] AND area:${CITY}`, fmt: 'json', limit: 100, offset: o }), { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(30000) }).catch(() => null); if (r?.ok) break; await sleep(2000 * i); }
-  if (!r?.ok) throw Error('MusicBrainz antwortet nicht, die alte Datei bleibt'); const j = await r.json();
-  for (const e of j.events || []) { const rel = e.relations || [], d = e['life-span']?.begin; if (e.cancelled || d?.length !== 10) continue; out.push({ n: e.name, a: rel.filter(x => x.artist).map(x => x.artist.name), d, h: (e.time || '').slice(0, 5), p: rel.find(x => x.place)?.place.name || '', u: 'https://musicbrainz.org/event/' + e.id, s: 'mb' }); }
-  if (o + 100 >= j.count) break; await sleep(1200);
+// Baut data/gigs.json: kommende Konzerte in Berlin von den Seiten der Clubs (tools/klubs.mjs) und aus MusicBrainz (CC0).
+// Aufruf: node tools/build-gigs.mjs (täglich genügt). Fällt eine Quelle aus, bleibt ihr letzter Stand.
+import { readFile, writeFile } from 'node:fs/promises';
+import { KLUBS, read } from './klubs.mjs';
+import { acts } from '../js/acts.js';
+const FILE = new URL('../data/gigs.json', import.meta.url), UA = 'Plattenkiste/2.4 (private music library app)', sleep = ms => new Promise(r => setTimeout(r, ms)), day = plus => new Date(Date.now() + plus * 864e5).toISOString().slice(0, 10);
+const old = JSON.parse(await readFile(FILE, 'utf8').catch(() => '[]'));
+async function page(u, optional) {
+  let why; for (let i = 0; i < 3; i++) { if (i) await sleep(4000 * i); const r = await fetch(u, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(30000) }).catch(e => ({ ok: false, status: e.message })); if (r.ok) return r.text(); why = r.status; if ([401, 403, 404, 410].includes(why)) break; }
+  if (optional) return ''; throw Error(why);
 }
-out.sort((a, b) => (a.d + a.h).localeCompare(b.d + b.h)); await writeFile(new URL('../data/gigs.json', import.meta.url), JSON.stringify(out)); console.log('Konzerte:', out.length);
+async function musicbrainz() {
+  const out = [];
+  for (let o = 0; o < 1000; o += 100) {
+    let r; for (let i = 1; i < 12; i++) { r = await fetch('https://musicbrainz.org/ws/2/event?' + new URLSearchParams({ query: `begin:[${day(0)} TO ${day(400)}] AND area:Berlin`, fmt: 'json', limit: 100, offset: o }), { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(30000) }).catch(() => null); if (r?.ok) break; await sleep(2000 * i); }
+    if (!r?.ok) throw Error('antwortet nicht'); const j = await r.json();
+    for (const e of j.events || []) { const rel = e.relations || [], d = e['life-span']?.begin; if (e.cancelled || d?.length !== 10) continue; out.push({ n: e.name, a: rel.filter(x => x.artist).map(x => x.artist.name), d, h: (e.time || '').slice(0, 5), p: rel.find(x => x.place)?.place.name || '', u: 'https://musicbrainz.org/event/' + e.id, s: 'mb' }); }
+    if (o + 100 >= j.count) break; await sleep(1200);
+  }
+  return out;
+}
+const from = day(0), kept = s => old.filter(x => x.s === s && x.d >= from);
+async function source(s, f) {
+  const was = kept(s); try { const l = await f(); if (!l.length && was.length > 3) throw Error('nichts gefunden, Seite umgebaut?'); console.log(s.padEnd(16), l.length); return l; }
+  catch (e) { console.log(s.padEnd(16), 'FEHLER:', e.message, '- behalte', was.length); return was; }
+}
+const lists = await Promise.all([...Object.keys(KLUBS).map(k => source(k, () => read(k, page))), source('mb', musicbrainz)]);
+// Derselbe Abend aus zwei Quellen: der erste (das Haus selbst) bleibt und übernimmt, was der zweite mehr weiß
+const days = new Map(), out = [], hall = s => (s || '').toLowerCase().replace(/[^a-zäöüß0-9]/g, '').slice(0, 6);
+for (const g of lists.flat()) {
+  const l = days.get(g.d) || days.set(g.d, []).get(g.d), mine = acts(g), twin = l.find(x => x.s !== g.s && (!x.p || !g.p || hall(x.p) === hall(g.p) || g.s === 'dib') && acts(x).some(k => mine.includes(k)));
+  if (!twin) { l.push(g); out.push(g); continue; }
+  if (!twin.a.length && g.a.length) twin.a = g.a; if (g.t) Object.assign(twin, { t: g.t, tu: g.u }); twin.h ||= g.h; twin.p ||= g.p;
+}
+out.sort((a, b) => (a.d + a.h).localeCompare(b.d + b.h) || a.p.localeCompare(b.p)); if (!out.length) throw Error('gar nichts gefunden, die alte Datei bleibt');
+await writeFile(FILE, JSON.stringify(out)); console.log('Konzerte:', out.length, 'an', new Set(out.map(x => x.p)).size, 'Orten');

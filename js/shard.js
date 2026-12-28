@@ -24,3 +24,6 @@ const VARIOUS = /^(various( artists)?|verschiedene interpreten|va)$/i;
 export const who = s => { s = String(s || '').replace(/\s\(\d+\)$/, '').replace(/^(.*), (the|die|der|das)$/i, '$1'); return VARIOUS.test(s.trim()) ? 'various artists' : (bare(s.replace(/^the /i, '')) || norm(s)).replace(/ (and|und) /g, ' '); };
 /** Einzelne Namen aus „A, B & C“, der ganze zuerst */
 export const parts = s => [...new Set([s, ...String(s || '').split(/\s*(?:,|&|\+|\/| feat\.? | x | und | and | with )\s*/i)])].filter(Boolean);
+/** Label-Verzeichnis (data/l, tools/build-labels.mjs): „Hyperdub Records“ und „Hyperdub“ sind dasselbe Haus */
+export const labelKey = s => norm(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/ (records|recordings|recording co|music|ltd|llc|inc)$/, '');
+export const labelShard = key => (hash(key) % 64).toString(16).padStart(2, '0');

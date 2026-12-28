@@ -13,7 +13,7 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/player.js`: Wiedergabe (Web Playback SDK am Mac, Fernsteuerung der Spotify-App am iPhone)
 - `js/import.js`: Import aus Apple Musik (Mac-App oder XML-Datei). Nachgeschlagen wird im Nummern-Verzeichnis, höchstens 20 Alben am Tag bei Spotify
 - `js/smart.js`: Smarte Crates (private Playlists mit ✨, Regeln stehen in der Beschreibung)
-- `js/queue.js`: eigene, sortierbare Warteschlange (am iPhone direkt die von Spotify)
+- `js/queue.js`: eigene, sortierbare Warteschlange (am iPhone direkt die von Spotify). Wer etwas Neues startet, wird gefragt, ob sie geleert oder behalten werden soll
 - `js/labels.js`: Label-Seiten und gefolgte Labels (private Playlist `⭐ Labels`)
 - `js/own.js`: Besitz (Discogs, lokale Dateien, eigene Markierungen). Der Discogs-Schlüssel bleibt lokal
 - `sw.js`: hält die App auf dem Gerät vor. Bei jeder Veröffentlichung `CACHE` hochzählen, `node tools/check-sw.mjs` prüft die Dateiliste
@@ -46,7 +46,7 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - Seitenmenü: `NAV` und `DIG` in `js/app.js`, verwandte Seiten sind Reiter (`GROUPS`)
 - `js/grob.js`: grobe Genres (Ambient, Folk, Indie …) für den Filter oben rechts bei Künstlern, Alben und im Plattenregal
 - Lautstärke: `volume()` in `js/player.js` regelt dieses Gerät oder das gewählte Spotify-Connect-Gerät
-- `js/concerts.js`, `data/gigs.json`: Konzerte in Berlin aus MusicBrainz (`node tools/build-gigs.mjs`), mit eigenem Schlüssel auch aus Ticketmaster. Der Vergleich mit den eigenen Künstlern läuft nur auf dem Gerät
+- `js/concerts.js`, `js/acts.js`, `data/gigs.json`: Konzerte in Berlin aus den Programmen der Clubs (`tools/klubs.mjs`), von Digital in Berlin und MusicBrainz (`node tools/build-gigs.mjs`), mit eigenem Schlüssel auch aus Ticketmaster. Fällt eine Quelle aus, bleibt ihr letzter Stand. Der Vergleich mit den eigenen Künstlern läuft nur auf dem Gerät
 - `.github/workflows/taeglich.yml`: holt Kritiken, Bestenlisten und Konzerte zweimal am Tag neu
 - `js/tv.js`: gibt die eigenen Künstler an WatchLog auf dem Fernseher weiter (Reiter „Musik“), nur Mac-App
 - `js/notes.js`: Notizen, nur lokal
