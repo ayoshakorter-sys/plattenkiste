@@ -5,17 +5,17 @@
 import { createReadStream, existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import readline from 'node:readline';
-import { bare, numShard } from '../js/shard.js';
+import { bare, numShard, twin } from '../js/shard.js';
 const [MB, SQL] = process.argv.slice(2), t0 = Date.now(), say = (...x) => console.log(Math.round((Date.now() - t0) / 1000) + ' s', ...x);
 const rows = async (name, f) => { const p = `${MB}/${name}`; if (!existsSync(p)) throw Error('Tabelle fehlt: ' + p); let n = 0; for await (const l of readline.createInterface({ input: createReadStream(p, { highWaterMark: 1 << 20 }), crlfDelay: Infinity })) { f(l.split('\t')); n++; } say(name, n); };
 
-/** Künstler → { id, albums: Titel → [[Nummer, Titelzahl, Güte]] } */
+/** Künstler → { id, albums: Titel ohne Ausgabe-Zusatz → [[Nummer, Titelzahl, Güte]] } */
 const out = new Map();
 const VA = /^(various( artists)?|verschiedene interpreten|va)$/i;
 const slot = who => { const k = VA.test(who) ? 'various artists' : bare(who); if (!k) return null; let e = out.get(k); if (!e) out.set(k, e = { id: '', albums: new Map() }); return e; };
 let kept = 0;
 function add(who, title, id, count, rank) {
-  const e = slot(who), t = bare(title) || title.trim().toLowerCase(); if (!e || !t || t.length > 90) return;
+  const e = slot(who), t = twin(title); if (!e || !t || t.length > 90) return;
   const l = e.albums.get(t) || []; if (l.some(x => x[0] === id || (x[1] === count && count) || (!count && l.length))) return;
   if (l.length < 3) { l.push([id, count, rank]); e.albums.set(t, l); kept++; }
 }
