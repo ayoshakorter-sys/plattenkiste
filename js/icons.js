@@ -5,6 +5,7 @@ const F = d => S(d, 'fill="currentColor"');
 export const I = {
   home: L('<path d="M4 10.8 12 4l8 6.800v8.200a1.500 1.500 0 0 1-1.500 1.500h-4V14.500h-5v6h-4A1.500 1.500 0 0 1 4 19z"/>'),
   clock: L('<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5.300l3.500 2"/>'),
+  load: L('<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500v8.500M8.500 12.700 12 16.200l3.500-3.500"/>'),
   added: L('<rect x="3.500" y="6.500" width="14" height="14" rx="2.200"/><path d="M7.500 3.500h10.800a2.200 2.200 0 0 1 2.200 2.200v10.800M10.500 10.500v6M7.500 13.500h6"/>'),
   album: L('<rect x="4" y="7.5" width="16" height="13" rx="2.5"/><path d="M6 4.8h12M8 2.2h8"/>'),
   artist: L('<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.8-4 3.700-6 7.500-6s6.700 2 7.500 6"/>'),

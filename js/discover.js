@@ -5,11 +5,13 @@ import * as AP from './apple.js';
 import { toTracks } from './radio.js';
 import { artistMbid } from './genres.js';
 import { followed, labelRecent, key } from './labels.js';
+import { loadTips, tipOf } from './labeltipps.js';
+import { fromGroup } from './catalog.js';
 import { db, norm, sleep } from './util.js';
 
-export const rel = { by: {}, labels: {}, seen: {}, ap: {}, running: 0, total: 0, error: '', visited: '' };
+export const rel = { by: {}, labels: {}, seen: {}, ap: {}, running: 0, busy: 0, total: 0, error: '', visited: '' };
 const DAY = 864e5, RUN = 60;
-export const loadReleases = async () => Object.assign(rel, await db.get('releases') || {}, { running: 0, error: '' });
+export const loadReleases = async () => Object.assign(rel, await db.get('releases') || {}, { running: 0, busy: 0, error: '' });
 const persist = () => db.set('releases', { by: rel.by, labels: rel.labels, ap: rel.ap, seen: rel.seen, visited: rel.visited });
 
 /** Lieblingskünstler zuerst, dann gefolgte, dann die mit den meisten Alben. */
@@ -21,14 +23,12 @@ function wanted(onlyFav) {
     .sort((a, b) => w(b) - w(a) - ((rel.by[b.id]?.t || 0) - (rel.by[a.id]?.t || 0)) / DAY);
 }
 export async function checkReleases(onUpdate, onlyFav) {
-  if (rel.running) return;
+  if (rel.running) return; checkLabels(onUpdate).catch(e => console.warn(e.message));
   const todo = wanted(onlyFav).slice(0, RUN);
-  const labels = followed().filter(l => !(rel.labels[key(l.name)]?.t > Date.now() - 4 * DAY)).slice(0, 4);
-  if (!todo.length && !labels.length) return;
-  rel.running = todo.length + labels.length; rel.total = rel.running; rel.error = ''; onUpdate();
+  if (!todo.length) return;
+  rel.running = todo.length; rel.total = rel.running; rel.error = ''; onUpdate();
   try {
     const since = new Date(Date.now() - 120 * DAY).toISOString().slice(0, 10);
-    for (const l of labels) { rel.labels[key(l.name)] = { t: Date.now(), items: await labelRecent(l.name, since) }; rel.running--; await persist(); onUpdate(); }
     // Künstlernummern bei Apple einmalig suchen (etwa 20 Anfragen pro Minute erlaubt), danach viele Künstler auf einmal fragen
     let bad = 0;
     for (const a of todo) if (rel.ap[a.id] === undefined) {
@@ -46,10 +46,26 @@ export async function checkReleases(onUpdate, onlyFav) {
   } catch (e) { rel.error = 'Neues lässt sich gerade nicht prüfen, ich versuche es später wieder.'; console.warn(e.message); }
   finally { rel.running = 0; await persist(); onUpdate(); }
 }
-/** mode: '' alles, 'true' nur Lieblingskünstler, 'labels' nur gefolgte Labels */
+const ago = d => new Date(Date.now() - d * DAY).toISOString().slice(0, 10);
+const labWait = new Set(), labTick = () => labWait.forEach(f => f());
+/** Neues aller gefolgten Labels, jedes höchstens alle zwei Tage. Läuft im Hintergrund, auch auf dem iPhone: es braucht Spotify nicht */
+export async function checkLabels(onUpdate) {
+  if (onUpdate) labWait.add(onUpdate); if (rel.busy) return; const todo = followed().filter(l => !(rel.labels[key(l.name)]?.t > Date.now() - 2 * DAY)).sort((a, b) => (rel.labels[key(a.name)]?.t || 0) - (rel.labels[key(b.name)]?.t || 0)); if (!todo.length) return labWait.clear();
+  rel.busy = todo.length; let bad = 0;
+  try {
+    await loadTips().catch(() => {}); labTick();
+    for (const l of todo) { const x = await labelRecent(l.name, ago(120)).catch(() => null); rel.busy--; if (x) { rel.labels[key(l.name)] = { t: Date.now(), items: x }; bad = 0; await persist(); } else if (++bad > 5) break; labTick(); }
+  } finally { rel.busy = 0; labTick(); labWait.clear(); }
+}
+/** Schon erschienen auf gefolgten Labels, Neuestes zuerst, höchstens vier je Label. Bis das Label geprüft ist, zählt der Stand aus den Label-Tipps */
+export function labelNews(n) {
+  const now = ago(0), from = ago(120), seen = new Set(), per = new Map(), all = followed().flatMap(l => (rel.labels[key(l.name)]?.items || (tipOf(l.name)?.a || []).map(([title, artist, date, id, img]) => fromGroup({ id, title, 'artist-credit': [{ name: artist }], 'first-release-date': date, img }))).map(a => ({ ...a, label: l.name })));
+  return all.filter(a => a.date.length === 10 && a.date <= now && a.date >= from).sort((a, b) => b.date.localeCompare(a.date)).filter(a => { const k = norm(a.name) + '|' + norm(a.artists[0]?.name || ''), c = per.get(a.label) || 0; if (seen.has(k) || c > 3) return false; seen.add(k); per.set(a.label, c + 1); return true; }).slice(0, n);
+}
+/** mode: '' alles, 'true' nur Lieblingskünstler, 'labels' nur gefolgte Labels, 'kuenstler' alles außer Labels */
 export function releases(mode) {
   const fav = favArtistIds(), m = new Map(), lab = new Set(followed().map(l => key(l.name)));
-  const src = [...(!mode || mode === 'leute' ? [['', { items: news() }]] : []), ...Object.entries(rel.labels).filter(([k]) => mode !== 'true' && mode !== 'leute' && lab.has(k)), ...Object.entries(rel.by).filter(([id]) => mode !== 'labels' && mode !== 'leute' && (fav.has(id) || (!mode && inLibrary(id))))];
+  const src = [...(!mode || mode === 'leute' || mode === 'kuenstler' ? [['', { items: news() }]] : []), ...Object.entries(rel.labels).filter(([k]) => mode !== 'true' && mode !== 'leute' && mode !== 'kuenstler' && lab.has(k)), ...Object.entries(rel.by).filter(([id]) => mode !== 'labels' && mode !== 'leute' && (fav.has(id) || ((!mode || mode === 'kuenstler') && inLibrary(id))))];
   src.forEach(([, r]) => { r.items.forEach(a => {
     const k = norm(a.name) + '|' + a.artists.map(x => x.id).join(), o = m.get(k);
     if (!o || a.total > o.total) m.set(k, o?.von ? { ...a, von: o.von, wer: o.wer } : a); else if (a.von) o.von ||= a.von; // clean/explicit und Doppelungen zusammenfassen

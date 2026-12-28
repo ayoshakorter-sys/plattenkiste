@@ -131,7 +131,6 @@ export function keller(ui) {
       ${l.length ? html`<div class="grid un">${s.slice(0, unMax).map(a => html`<div class="unc">${card(a)}<button class="kn" data-act="known" data-id="${a.id}" title="Kenne ich schon" aria-label="${a.name} kenne ich schon">${I.check}</button></div>`)}</div>${s.length > unMax ? html`<div class="pills"><button class="pill" data-act="known-page">${I.check}Diese ${unMax} kenne ich alle</button><button class="pill" data-act="un-more">Mehr anzeigen</button></div>` : ''}` : empty('Alles gehört', 'Es gibt kein Album in deiner Mediathek, das du noch nicht kennst.')}`;
   }
   async function know(ids) { ids.forEach(id => known.add(id)); if (ids.includes(pick.id)) pick = { w: week(), id: '', skip: Date.now() }; await db.set('known', [...known]); toast(ids.length > 1 ? `${nAlb(ids.length)} abgehakt` : 'Abgehakt'); render(true); }
-  const weekHome = () => { const l = unheard(), w = l.length > 3 ? weekly(l) : null; return w ? html`<h2 class="rowh">Gespeichert, aber nie gehört<a class="link" href="#/unheard">Alle ${num(l.length)}</a></h2>${weekBlock(w)}` : ''; };
 
   // ---------- 5 Künstler-Netz ----------
   const net = { key: '', name: '', id: '', l: [], kids: [], err: '', busy: false, pics: new Map() }, netUrl = (id, name) => `#/net/${encodeURIComponent(id ? 'm' + id : '~')}/${encodeURIComponent(name)}`;
@@ -162,7 +161,7 @@ export function keller(ui) {
   }
 
   return {
-    scanView, alarmView, worthView, unheardView, netView, netUrl, alarmHome, weekHome, setAlarm, load: () => Promise.all([loadKnown(), loadPick(), A.loadAlarm(), A.loadWorth()]),
+    scanView, alarmView, worthView, unheardView, netView, netUrl, alarmHome, setAlarm, load: () => Promise.all([loadKnown(), loadPick(), A.loadAlarm(), A.loadWorth()]),
     leave: r => { if (r !== 'scan') stopCam(); if (r !== 'unheard') unMax = 40; if (r !== 'worth') sumOnce = false; }, submit: q => find(q),
     check: () => A.checkAlarms(() => { if (['home', 'alarm'].includes(route()[0]) && idle()) render(true); }),
     ACT: {

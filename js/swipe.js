@@ -1,13 +1,12 @@
 // Wischgesten auf dem iPhone. Erkennt die Richtung nach ein paar Pixeln; was senkrecht ist, bleibt normales Scrollen.
 import { $ } from './util.js';
+import { punkt as at } from './hochkant.js';
 
 const EDGE = 22, EASE = 'transform .24s cubic-bezier(.32,.72,0,1)';
 /** Liegt der Finger auf etwas, das selbst seitlich scrollt? dx > 0 heißt nach rechts wischen */
 const scrolls = (el, dx) => { for (let x = el; x && x.id !== 'view'; x = x.parentElement) if (x.scrollWidth > x.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(x).overflowX) && (dx > 0 ? x.scrollLeft > 2 : x.scrollLeft < x.scrollWidth - x.clientWidth - 2)) return true; return false; };
 const settle = (el, to, then) => { el.style.transition = EASE; el.style.transform = to; setTimeout(() => { then?.(); if (!then) { el.style.transition = ''; el.style.transform = ''; } }, 240); };
 
-/** Fingerposition in der Ansicht, auch wenn das iPhone quer liegt und die Seite zurückgedreht ist */
-const at = t => { const d = document.documentElement.dataset.dreh; return d === 'l' ? { x: innerHeight - t.clientY, y: t.clientX } : d === 'r' ? { x: t.clientY, y: innerWidth - t.clientX } : { x: t.clientX, y: t.clientY }; };
 /** o: { active(), blocked(), canBack(), back(), open(on), next(), prev(), queue(track), dig(merken) } */
 export function swipes(o) {
   let g = null, eaten = 0;

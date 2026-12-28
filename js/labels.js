@@ -109,18 +109,20 @@ export async function setLogo(name, file) {
   await persist();
 }
 export const hasOwnLogo = name => !!store.logos[key(name)];
-async function viaMusicBrainz(name, onPart, bg) {
+// Neu Eingetragenes steht bei MusicBrainz hinten. Große Labels: erste Seite und die letzten, sonst fehlte ausgerechnet das Neueste. fresh: nur das Nötigste, null bei Störung
+async function viaMusicBrainz(name, onPart, bg, fresh) {
   const l = await mbLabel(name, bg);
-  if (!l) return [];
-  const m = new Map();
-  for (let off = 0; off < 500; off += 100) {
-    const d = await mb(`release?label=${l.id}&inc=artist-credits+release-groups&limit=100&offset=${off}`, 6, bg); if (!d) break;
+  if (!l) return fresh ? null : [];
+  const m = new Map(), offs = [0];
+  for (let i = 0; i < offs.length; i++) {
+    const off = offs[i];
+    const d = await mb(`release?label=${l.id}&inc=artist-credits+release-groups&limit=100&offset=${off}`, 6, bg); if (!d) { if (fresh) return null; break; }
+    if (!i) { const c = d['release-count'] || 0, n = fresh ? 2 : 4; if (c > 100 + n * 100) for (let k = n; k > 0; k--) offs.push(c - k * 100); else for (let o = 100; o < c; o += 100) offs.push(o); }
     (d.releases || []).forEach(r => {
       const id = r['release-group'].id, o = m.get(id), front = r['cover-art-archive']?.front, img = (front ? `https://coverartarchive.org/release/${r.id}/front-250` : '');
       m.set(id, { ...fromGroup({ ...r['release-group'], id, title: r.title, 'artist-credit': r['artist-credit'], date: [o?.date, r.date].filter(Boolean).sort()[0] || '', 'first-release-date': '', label: l.name }), img: o?.img || img, front: o?.front || !!front });
     });
     onPart?.([...m.values()]);
-    if (!(off + 100 < d['release-count'])) break;
   }
   return [...m.values()];
 }
@@ -164,7 +166,7 @@ export async function findOnSpotify(artist, title, bg) {
   return r.albums.items.filter(Boolean).find(a => strip(a.name) === strip(title) || tkey('', a.name) === tkey('', title))?.id;
 }
 /** Neues eines Labels seit einem Datum */
-export const labelRecent = async (name, since) => (await viaMusicBrainz(name, null, true)).filter(a => a.date >= since);
+export const labelRecent = async (name, since) => { const l = await viaMusicBrainz(name, null, true, true); return l && l.filter(a => a.date >= since); };
 
 /** Label-Namen zu den Stellvertreter-Titeln auflösen (nötig auf einem neuen Gerät) */
 export async function resolveLabels() {
