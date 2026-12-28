@@ -28,11 +28,12 @@ async function sparql(q) {
   }
   throw new Error('Wikidata antwortet nicht');
 }
-const [links, spot] = await Promise.all([
+const [links, spot, artistSpot] = await Promise.all([
   cached('links.json', async () => (await sparql('SELECT ?r ?n WHERE { ?al wdt:P436 ?r ; wikibase:sitelinks ?n FILTER(?n > 3) }')).map(x => [x.r.value, +x.n.value])),
   cached('spot.json', async () => (await sparql('SELECT ?r ?s WHERE { ?al wdt:P436 ?r ; wdt:P2205 ?s }')).map(x => [x.r.value, x.s.value])),
+  cached('artistspot.json', async () => (await sparql('SELECT ?r ?s WHERE { ?a wdt:P434 ?r ; wdt:P1902 ?s }')).map(x => [x.r.value, x.s.value])),
 ]);
-const wiki = new Map(links), sp = new Map(spot), known = new Set(allGenres()), by = new Map();
+const wiki = new Map(links), sp = new Map(spot), artist = new Map(artistSpot), known = new Set(allGenres()), by = new Map();
 console.log('Alben mit Stimmen:', all.length, 'Wikipedia:', wiki.size, 'Spotify:', sp.size);
 for (const x of all) {
   const m = new Map(); x[4].forEach(([t, c]) => { const g = canon(t); m.set(g, Math.max(m.get(g) || 0, c)); });
@@ -54,7 +55,7 @@ const pop = new Map(await cached('pop.json', async () => {
 }));
 const a = [], idx = new Map(), g = {};
 const short = id => Buffer.from(id.replace(/-/g, ''), 'hex').toString('base64url'); // Nummern kürzer speichern
-const put = x => { if (!idx.has(x[0])) { idx.set(x[0], a.length); a.push([x[1], x[2], x[3], sp.get(x[0]) || '', short(x[0])]); } return idx.get(x[0]); };
+const put = x => { if (!idx.has(x[0])) { idx.set(x[0], a.length); a.push([x[1], x[2], x[3], sp.get(x[0]) || '', short(x[0]), ...(artist.has(x[6]) ? [artist.get(x[6])] : [])]); } return idx.get(x[0]); };
 for (const [name, l] of [...by].sort()) {
   const s = l.map(y => ({ x: y.x, v: y.r * Math.pow(y.c / (y.c + 2), 0.8) * (1 + note(y)) * Math.log(6 + (pop.get(y.x[0]) || 0)) })).sort((p, q) => q.v - p.v), n = new Map(), top = [], rest = [];
   // Höchstens ein Album je Künstler ganz vorn, danach zwei weitere

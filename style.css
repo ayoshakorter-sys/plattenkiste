@@ -168,4 +168,4 @@ a.pill.follow{background:var(--pill)}
 @media(max-width:800px){#view{overflow-x:hidden}html,body{overscroll-behavior-x:none}}
 .rowh{display:flex;align-items:baseline;justify-content:space-between;gap:16px}.rowh .link{font-size:13px;font-weight:400;flex:none}.seg a{flex:1;text-align:center;white-space:nowrap;padding:4px 10px;border-radius:6px}@media(max-width:800px){.seg a{padding:7px}}
 @media(max-width:800px){.shelf .t,.shelf .s,.cat .t,.cat .s{font-size:14px}}
-.off.can{opacity:1;width:100%;text-align:left}.off.can:hover{background:var(--fill)}
+.off{padding-right:44px}@media(max-width:800px){.off{padding-right:48px;border-bottom:.5px solid var(--line)}}.off.can{opacity:1;width:100%;text-align:left;border-radius:6px}.off.can .tt,.off.can .n{color:var(--sub)}.off.can.wait{animation:puls .6s ease-in-out infinite alternate}.tracks:has(.off.can)>.track:not(.on),.tracks:has(.off.can)>.off{background:none}.tracks:has(.off.can)>:nth-child(odd):not(h3,.on){background:color-mix(in srgb,var(--fill) 45%,transparent)}.off.can:hover{background:var(--fill)!important}

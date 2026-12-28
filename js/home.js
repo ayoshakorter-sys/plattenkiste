@@ -2,7 +2,8 @@
 import { lib, artists, favArtistIds } from './library.js';
 import { artistMbid } from './genres.js';
 import { hist } from './history.js';
-import { bare } from './apple.js';
+import { bare } from './shard.js';
+import { rgId } from './catalog.js';
 import { marksByArtist, mark } from './explore.js';
 import { db, norm, sleep } from './util.js';
 
@@ -55,7 +56,7 @@ export async function suggestAlbums(onUpdate, mixed) {
       // Wer nicht im Katalog steht, kommt mit dem Album seines meistgehörten Titels dazu
       if (items.length < 12 && open.length) {
         const m = await json(`${API}metadata/recording/?` + new URLSearchParams({ recording_mbids: open.slice(0, 20).join(), inc: 'artist release' }));
-        Object.values(m || {}).forEach(({ release: x, artist }) => { if (x?.name && x.caa_id) items.push({ title: x.name, artist: x.album_artist_name || artist?.name || '', year: x.year || 0, sp: '', img: `https://coverartarchive.org/release/${x.caa_release_mbid}/${x.caa_id}-250.jpg` }); });
+        Object.values(m || {}).forEach(({ release: x, artist }) => { if (x?.name && x.caa_id) items.push({ title: x.name, artist: x.album_artist_name || artist?.name || '', year: x.year || 0, sp: '', rg: x.release_group_mbid ? rgId(x.release_group_mbid).slice(2) : '', img: `https://coverartarchive.org/release/${x.caa_release_mbid}/${x.caa_id}-250.jpg` }); });
       }
       if (items.length < 4) continue;
       rows.push({ id: s.id, name: s.name, items: items.sort(() => Math.random() - 0.5).slice(0, 14) });

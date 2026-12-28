@@ -1,6 +1,7 @@
 // Offener Katalog von Apple: Diskografien immer, einzelne Alben und Suche, wenn Spotify das Kontingent gesperrt hat.
 // Spotify-Nummern der Titel kommen dann von ListenBrainz. Abgespielt wird weiterhin über Spotify.
 import { norm } from './util.js';
+import { bare } from './shard.js';
 
 const json = async (u, o) => { const r = await fetch(u, { signal: AbortSignal.timeout(20000), ...o }); if (!r.ok) throw new Error('Der Ersatzkatalog antwortet gerade nicht. Bitte gleich noch einmal versuchen.'); return r.json(); };
 const memo = new Map();
@@ -8,25 +9,36 @@ const once = (k, f) => { if (!memo.has(k)) memo.set(k, f().catch(e => { memo.del
 const slim = x => { const m = x.collectionName.match(/ - (Single|EP)$/); return {
   id: 'ap' + x.collectionId, uri: '', name: x.collectionName.replace(/ - (Single|EP)$/, ''), artists: [{ id: '', name: x.artistName }],
   img: (x.artworkUrl100 || '').replace('100x100', '300x300'), big: (x.artworkUrl100 || '').replace('100x100', '600x600'), date: (x.releaseDate || '').slice(0, 10), year: +(x.releaseDate || '').slice(0, 4) || 0,
-  label: '', type: m ? 'single' : 'album', total: x.trackCount, added: '', tracks: null }; };
-const search = p => json('https://itunes.apple.com/search?' + new URLSearchParams({ entity: 'album', country: 'de', ...p })).then(r => r.results.filter(x => x.collectionName));
+  label: '', type: m ? 'single' : 'album', total: x.trackCount, added: '', tracks: null, gs: x.primaryGenreName && x.primaryGenreName !== 'Music' ? [x.primaryGenreName.toLowerCase()] : [] }; };
+const search = p => json('https://itunes.apple.com/search?' + new URLSearchParams({ entity: 'album', country: 'de', lang: 'en_us', ...p })).then(r => r.results.filter(x => x.collectionName));
 const uniq = l => [...new Map(l.map(a => [norm(a.name) + a.type + norm(a.artists[0].name), a])).values()];
 
 export const isApple = id => /^ap\d+$/.test(id);
-export const bare = s => norm(s).replace(/\s*[([].*?[)\]]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-/** Alle Veröffentlichungen eines Künstlers. titles: bekannte Albumtitel, um Namensvettern auseinanderzuhalten.
-    sure: false, wenn unklar bleibt, ob es der richtige Künstler ist */
+export { bare };
+/** Künstler bei Apple. titles: bekannte Albumtitel, um Namensvettern auseinanderzuhalten.
+    sure: false, wenn unklar bleibt, ob es der richtige ist */
+export const artistOf = (name, titles) => once('w' + norm(name) + titles.length, async () => {
+  const want = [...new Set(titles.map(bare))], by = new Map();
+  (await search({ term: name, attribute: 'artistTerm', limit: 200 })).filter(x => norm(x.artistName) === norm(name)).forEach(x => { const g = by.get(x.artistId) || { id: x.artistId, l: [], hit: 0 }; g.l.push(x); const b = bare(slim(x).name); if (want.some(w => w === b || (w.length > 3 && b.startsWith(w + ' ')) || (b.length > 3 && w.startsWith(b + ' ')))) g.hit++; by.set(x.artistId, g); });
+  const g = [...by.values()].sort((a, b) => b.hit - a.hit || b.l.length - a.l.length); if (!g.length) return { id: 0, l: [], sure: false };
+  return { id: g[0].id, l: g[0].l, sure: g[0].hit > 0 || g.length === 1 || (!want.length && g[0].l.length >= 3 && g[0].l.length >= 0.8 * g.reduce((n, x) => n + x.l.length, 0)) };
+});
+/** Alle Veröffentlichungen eines Künstlers */
 export const catalog = (name, titles) => once('k' + norm(name) + titles.length, async () => {
-  const want = new Set(titles.map(bare)), by = new Map();
-  (await search({ term: name, attribute: 'artistTerm', limit: 200 })).filter(x => norm(x.artistName) === norm(name)).forEach(x => { const g = by.get(x.artistId) || { id: x.artistId, l: [], hit: 0 }; g.l.push(x); const b = bare(slim(x).name); if ([...want].some(w => w === b || (w.length > 3 && b.startsWith(w + ' ')) || (b.length > 3 && w.startsWith(b + ' ')))) g.hit++; by.set(x.artistId, g); });
-  const g = [...by.values()].sort((a, b) => b.hit - a.hit || b.l.length - a.l.length); if (!g.length) return { list: [], sure: false };
-  const sure = g[0].hit > 0 || g.length === 1 || (!want.size && g[0].l.length >= 3 && g[0].l.length >= 0.8 * g.reduce((n, x) => n + x.l.length, 0));
+  const w = await artistOf(name, titles), sure = w.sure; if (!w.l.length) return { list: [], sure: false, id: 0 };
   // Die Suche ist gedeckelt, erst der Künstlereintrag selbst ist vollständig
-  const all = !g[0].id ? g[0].l : await json('https://itunes.apple.com/lookup?' + new URLSearchParams({ id: g[0].id, entity: 'album', limit: 200, country: 'de' })).then(r => r.results.filter(x => x.wrapperType === 'collection' && x.collectionName)).catch(() => []);
-  const list = uniq((all.length ? all : g[0].l).map(slim)).sort((a, b) => b.date.localeCompare(a.date)); list.forEach(a => heads.set(a.id, a));
-  return { list, sure };
+  const all = !w.id ? w.l : await json('https://itunes.apple.com/lookup?' + new URLSearchParams({ id: w.id, entity: 'album', limit: 200, country: 'de', lang: 'en_us' })).then(r => r.results.filter(x => x.wrapperType === 'collection' && x.collectionName)).catch(() => []);
+  const list = uniq((all.length ? all : w.l).map(slim)).sort((a, b) => b.date.localeCompare(a.date)); list.forEach(a => heads.set(a.id, a));
+  return { list, sure, id: w.id };
 });
 const heads = new Map();
+/** Neues vieler Künstler auf einmal: Map von Apples Künstlernummer auf Alben, neueste zuerst */
+export async function recentOf(ids, n = 6) {
+  const r = (await json('https://itunes.apple.com/lookup?' + new URLSearchParams({ id: ids.join(), entity: 'album', limit: n, sort: 'recent', country: 'de', lang: 'en_us' }))).results, m = new Map(); let cur;
+  // Die Antwort nennt jeden Künstler und direkt danach seine Alben
+  r.forEach(x => { if (x.wrapperType === 'artist') m.set(cur = x.artistId, []); else if (x.collectionName && cur) { const a = slim(x); heads.set(a.id, a); m.get(cur).push(a); } });
+  return m;
+}
 /** Schon bekannter Kopf eines Albums, für die sofortige Anzeige */
 export const peek = id => heads.get(id);
 export const searchAlbums = q => once('q' + norm(q), async () => { const l = uniq((await search({ term: q, limit: 24 })).map(slim)); l.forEach(a => heads.set(a.id, a)); return l; });
@@ -40,7 +52,7 @@ export async function match(a) {
 }
 /** Album mit Titeln. onTracks kommt zuerst ohne, dann mit Spotify-Nummern */
 export async function albumById(id, onTracks) {
-  const r = (await once('l' + id, () => json('https://itunes.apple.com/lookup?' + new URLSearchParams({ id: id.slice(2), entity: 'song', limit: 200, country: 'de' })))).results;
+  const r = (await once('l' + id, () => json('https://itunes.apple.com/lookup?' + new URLSearchParams({ id: id.slice(2), entity: 'song', limit: 200, country: 'de', lang: 'en_us' })))).results;
   const head = r.find(x => x.wrapperType === 'collection'); if (!head) throw new Error('Dieses Album habe ich nicht gefunden.');
   const a = slim(head); a.label = (head.copyright || '').replace(/^[℗©\s]*\d{4}\s*/, '').slice(0, 60);
   a.tracks = r.filter(x => x.wrapperType === 'track' && x.kind === 'song').map(t => ({ uri: '', name: t.trackName, n: t.trackNumber, d: t.discNumber, ms: t.trackTimeMillis, artists: t.artistName, explicit: t.trackExplicitness === 'explicit' }));

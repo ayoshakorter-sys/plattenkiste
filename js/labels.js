@@ -1,8 +1,9 @@
-// Label-Seiten: Spotify-Suche nach Label, ergänzt um den Katalog aus MusicBrainz. Gefolgte Labels liegen als
+// Label-Seiten aus dem Katalog von MusicBrainz; Spotify wird nur gefragt, wenn es dort nichts gibt. Gefolgte Labels liegen als
 // private Playlist „⭐ Labels“ in Spotify (ein Titel pro Label).
 import { LABELS } from './config.js';
 import { api, paused } from './spotify.js';
-import { lib, slimAlbum, favItems, toggleRef, albumTracks } from './library.js';
+import { lib, slimAlbum, favItems, setRef, onRef, queueRef, pending, strictTracks } from './library.js';
+import { fromGroup } from './catalog.js';
 import { connected, discogsLabel } from './own.js';
 import { db, norm, sleep } from './util.js';
 
@@ -91,7 +92,7 @@ export async function setLogo(name, file) {
   await persist();
 }
 export const hasOwnLogo = name => !!store.logos[key(name)];
-async function viaMusicBrainz(name) {
+async function viaMusicBrainz(name, onPart) {
   const l = await mbLabel(name);
   if (!l) return [];
   const m = new Map();
@@ -99,9 +100,10 @@ async function viaMusicBrainz(name) {
     await sleep(1100);
     const d = await mb(`release?label=${l.id}&inc=artist-credits+release-groups&limit=100&offset=${off}`); if (!d) break;
     d.releases.forEach(r => {
-      const who = (r['artist-credit'] || []).map(c => c.name + (c.joinphrase || '')).join(''), id = r['release-group'].id, o = m.get(id), front = r['cover-art-archive']?.front;
-      m.set(id, { title: r.title, artist: who, date: [o?.date, r.date].filter(Boolean).sort()[0] || '', type: r['release-group']['primary-type'] || '', img: o?.img || (front ? `https://coverartarchive.org/release/${r.id}/front-250` : '') });
+      const id = r['release-group'].id, o = m.get(id), front = r['cover-art-archive']?.front, img = (front ? `https://coverartarchive.org/release/${r.id}/front-250` : '');
+      m.set(id, { ...fromGroup({ ...r['release-group'], id, title: r.title, 'artist-credit': r['artist-credit'], date: [o?.date, r.date].filter(Boolean).sort()[0] || '', 'first-release-date': '', label: l.name }), img: o?.img || img, front: o?.front || !!front });
     });
+    onPart?.([...m.values()]);
     if (off + 100 >= d['release-count']) break;
   }
   return [...m.values()];
@@ -118,20 +120,15 @@ const jobs = new Map();
 // Wer die Seite öffnet, wartet nicht auf einen gemächlichen Hintergrundlauf
 function build(name, k, onStep, bg) { const j = (bg ? 'bg ' : '') + k; if (!jobs.has(j)) jobs.set(j, load(name, k, onStep, bg).finally(() => jobs.delete(j))); return jobs.get(j); }
 async function load(name, k, onStep, bg) {
-  const mine = lib.albums.filter(a => key(a.label) === k).map(a => ({ ...a, tracks: null }));
+  const mine = lib.albums.filter(a => key(a.label) === k).map(a => ({ ...a, tracks: null })), old = store.pages[k];
+  const join = l => { const seen = new Map(); [...mine, ...l].forEach(a => { const t = tkey(a.artists[0]?.name || '', a.name); if (!seen.has(t)) seen.set(t, a); }); return [...seen.values()].sort((a, b) => b.date.localeCompare(a.date)); };
   onStep({ name, albums: mine, more: [], busy: true });
-  let sp = [], err; try { sp = await viaSpotify(name, '', 60, bg, l => onStep({ name, albums: [...new Map([...mine, ...l].map(a => [a.id, a])).values()], more: [], busy: true })); } catch (e) { err = e; }
-  const byId = new Map([...mine, ...sp].map(a => [a.id, a])), seen = new Map();
-  byId.forEach(a => { const t = tkey(a.artists[0]?.name, a.name), o = seen.get(t); if (!o || (!lib.byId.has(o.id) && (lib.byId.has(a.id) || a.total > o.total))) seen.set(t, a); });
-  const albums = [...seen.values()].sort((a, b) => b.date.localeCompare(a.date));
-  onStep({ name, albums, more: [], busy: true });
-  const cat = await viaMusicBrainz(name), have = new Set(seen.keys()), titles = new Set(albums.map(a => strip(a.name)));
-  const more = cat.filter(r => !have.has(tkey(r.artist, r.title)) && !titles.has(strip(r.title))).sort((a, b) => b.date.localeCompare(a.date));
-  if (err && !cat.length && !mine.length) throw err;
-  const page = { name: mine[0]?.label || sp[0]?.label || name, albums, more, t: err ? 0 : Date.now() };
-  if (err && store.pages[k]) return store.pages[k]; // lieber den alten vollständigen Stand behalten
+  let l = await viaMusicBrainz(name, x => onStep({ name, albums: join(x), more: [], busy: true })), err;
+  if (!l.length) try { l = await viaSpotify(name, '', 60, bg, x => onStep({ name, albums: join(x), more: [], busy: true })); } catch (e) { err = e; }
+  if (err && old) return old; if (err && !mine.length) throw err;
+  const page = { name: mine[0]?.label || l[0]?.label || name, albums: join(l), more: [], t: err ? 0 : Date.now() };
   store.pages[k] = page;
-  const old = Object.entries(store.pages).sort((a, b) => b[1].t - a[1].t).slice(80); old.forEach(([x]) => delete store.pages[x]);
+  Object.entries(store.pages).sort((a, b) => b[1].t - a[1].t).slice(80).forEach(([x]) => delete store.pages[x]);
   await persist();
   return page;
 }
@@ -141,29 +138,25 @@ export async function findOnSpotify(artist, title, bg) {
   return r.albums.items.filter(Boolean).find(a => strip(a.name) === strip(title) || tkey('', a.name) === tkey('', title))?.id;
 }
 /** Neues eines Labels seit einem Datum */
-export async function labelRecent(name, since) {
-  const y = new Date().getFullYear(), from = +since.slice(0, 4);
-  const sp = (await viaSpotify(name, from === y ? `${y}` : `${from}-${y}`, 50, true)).filter(a => a.date >= since);
-  if (sp.length) return sp;
-  const ids = [];
-  for (const r of (await viaMusicBrainz(name)).filter(r => r.date >= since).slice(0, 8)) { const id = await findOnSpotify(r.artist, r.title, true); if (id) ids.push(id); }
-  return ids.length ? details(ids, true) : [];
-}
+export const labelRecent = async (name, since) => (await viaMusicBrainz(name)).filter(a => a.date >= since);
 
 /** Label-Namen zu den Stellvertreter-Titeln auflösen (nötig auf einem neuen Gerät) */
 export async function resolveLabels() {
   const miss = [...new Set(favItems(LABELS).map(t => t.album?.id).filter(id => id && !(id in store.of)))];
   if (miss.length) { await details(miss, true); await persist(); }
 }
-export const followed = () => { const m = new Map(); favItems(LABELS).forEach(t => { const n = store.of[t.album?.id]; if (n) m.set(key(n), { name: n, img: t.album.img }); }); return [...m.values()]; };
+export const followed = () => { const m = new Map(); favItems(LABELS).forEach(t => { const n = store.of[t.album?.id]; if (n) m.set(key(n), { name: n, img: t.album.img }); }); pending('label').forEach(o => { if (o.v) m.set(o.id, o.a); else m.delete(o.id); }); return [...m.values()]; };
 export const isFollowed = name => followed().some(l => key(l.name) === key(name));
 export const myLabels = () => { const m = new Map(); lib.albums.forEach(a => { if (!a.label) return; const k = key(a.label), o = m.get(k) || { name: a.label, albums: [] }; o.albums.push(a); m.set(k, o); }); return [...m.values()].sort((a, b) => b.albums.length - a.albums.length); };
-export function toggleLabel(name) {
-  const k = key(name), match = t => key(store.of[t.album?.id] || '') === k;
-  return toggleRef(LABELS, 'Gefolgte Labels aus Plattenkiste, ein Titel pro Label', match, async () => {
-    const a = [...lib.albums, ...(store.pages[k]?.albums || [])].find(x => key(x.label) === k);
-    if (!a) throw new Error('Von diesem Label habe ich auf Spotify noch nichts gefunden, deshalb kann ich ihm nicht folgen.');
-    store.of[a.id] = a.label; await persist();
-    return (await albumTracks(a.id))[0];
-  });
+const refs = k => t => key(store.of[t.album?.id] || '') === k;
+export async function toggleLabel(name) {
+  const k = key(name), on = !isFollowed(name), img = [...lib.albums, ...(store.pages[k]?.albums || [])].find(x => key(x.label) === k)?.img || '';
+  if (on && !img && !store.pages[k]?.albums.length) throw new Error('Von diesem Label habe ich noch nichts gefunden, deshalb kann ich ihm nicht folgen.');
+  await queueRef('label', k, on, favItems(LABELS).some(refs(k)), { name, img }); return on;
 }
+onRef('label', o => setRef(LABELS, 'Gefolgte Labels aus Plattenkiste, ein Titel pro Label', o.v, refs(o.id), async () => {
+  let last; for (const a of [...lib.albums, ...(store.pages[o.id]?.albums || [])].filter(x => key(x.label) === o.id).slice(0, 4)) {
+    try { const t = (await strictTracks(a.id))[0]; store.of[t.album.id] = o.a.name; await persist(); return t; } catch (e) { if (e.status === 429 || e.offline || e.auth) throw e; last = e; }
+  }
+  throw last || new Error('Von diesem Label gibt es auf Spotify nichts, deshalb kann ich ihm nicht folgen.');
+}));

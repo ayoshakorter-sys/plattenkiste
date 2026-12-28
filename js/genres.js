@@ -49,15 +49,17 @@ function merge(e) {
 }
 
 export const genres = {
-  artists: {}, overrides: {}, albums: {}, raw: {}, mine: {}, pending: 0,
+  artists: {}, overrides: {}, albums: {}, raw: {}, mine: {}, open: {}, pending: 0,
   async load() {
-    for (const [k, f] of [['genres', 'artists'], ['overrides', 'overrides'], ['albumGenres', 'albums'], ['albumRaw', 'raw'], ['mySubs', 'mine']]) this[f] = await db.get(k) || {};
+    for (const [k, f] of [['genres', 'artists'], ['overrides', 'overrides'], ['albumGenres', 'albums'], ['albumRaw', 'raw'], ['mySubs', 'mine'], ['openGenres', 'open']]) this[f] = await db.get(k) || {};
     Object.values(this.artists).forEach(e => { if (!e.sub) { if (!e.wdDone) e.mbDone = true; merge(e); } });
   },
-  of(a) { return this.overrides[a.id] || this.albums[a.id] || this.artists[a.artists[0]?.id]?.main || NONE; },
+  of(a) { const m = this.artists[a.artists[0]?.id]?.main; return this.overrides[a.id] || this.albums[a.id] || (m && m !== NONE ? m : '') || (this.open[a.id] || a.gs ? classify((this.open[a.id] || a.gs).map((g, i) => [g, 9 - i])) : NONE); },
+  /** Genres aus den offenen Quellen merken, die zum Album selbst gehören */
+  learn(id, gs) { const l = uniq((gs || []).map(canon)); if (!l.length || this.open[id]?.join() === l.join()) return; delete this.open[id]; this.open[id] = l; const k = Object.keys(this.open); k.slice(0, Math.max(0, k.length - 3000)).forEach(x => delete this.open[x]); clearTimeout(this.saving); this.saving = setTimeout(() => db.set('openGenres', this.open).catch(() => {}), 1500); },
   /** Subgenres eines Albums: automatisch gefundene, aus Apple Musik und eigene */
   subs(a) {
-    const id = a.artists[0]?.id, m = this.mine[id], r = this.raw[a.id], l = [...(m?.add || []), ...(this.artists[id]?.sub || []), ...(r ? [r] : [])];
+    const id = a.artists[0]?.id, m = this.mine[id], r = this.raw[a.id], l = [...(m?.add || []), ...(this.open[a.id] || a.gs || []).map(canon).filter(g => KNOWN.has(g)), ...(this.artists[id]?.sub || []), ...(r ? [r] : [])];
     return uniq(m?.off?.length ? l.filter(x => !m.off.includes(x)) : l);
   },
   country(a) { return this.artists[a.artists[0]?.id]?.cc || ''; },
