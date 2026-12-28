@@ -9,6 +9,7 @@ swiftc -O -swift-version 5 native/main.swift -o "$APP/Contents/MacOS/Plattenkist
 cp -R index.html style.css sw.js manifest.webmanifest js icons data "$APP/Contents/Resources/web/"
 rm -rf "$APP/Contents/Resources/web/data/s" # Nummern-Verzeichnis kommt aus dem Netz
 cp native/AppIcon.icns "$APP/Contents/Resources/"
+cp native/icon-512.png "$APP/Contents/Resources/web/icons/icon-512.png"  # Mac: rotes Logo, iPhone: weißes
 cat > "$APP/Contents/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -18,8 +19,8 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleExecutable</key><string>Plattenkiste</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>2.8</string>
-<key>CFBundleVersion</key><string>23</string>
+<key>CFBundleShortVersionString</key><string>2.8.1</string>
+<key>CFBundleVersion</key><string>24</string>
 <key>CFBundleDevelopmentRegion</key><string>de</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
