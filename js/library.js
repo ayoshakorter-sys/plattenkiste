@@ -1,4 +1,4 @@
-import { CRATE_PREFIX, SMART_PREFIX, FAV_ARTISTS, FAV_ALBUMS, FAV_TRACKS, RATINGS, LABELS } from './config.js';
+import { CRATE_PREFIX, SMART_PREFIX, FAV_ARTISTS, FAV_ALBUMS, FAV_TRACKS, RATINGS, LABELS, NOTES } from './config.js';
 import { api, all, preview, may } from './spotify.js';
 import * as C from './catalog.js';
 import * as AP from './apple.js';
@@ -28,7 +28,7 @@ const slimPlaylist = p => ({ id: p.id, uri: p.uri, name: p.name, img: pick(p.ima
 const soft = e => e.status === 429 || e.offline;
 export const isCrate = p => p.name.startsWith(CRATE_PREFIX) && p.owner === lib.me?.id;
 export const crates = () => lib.playlists.filter(isCrate);
-export const plainPlaylists = () => lib.playlists.filter(p => !isCrate(p) && !isFav(p) && !(p.owner === lib.me?.id && p.name.startsWith(SMART_PREFIX) && !p.total));
+export const plainPlaylists = () => lib.playlists.filter(p => !isCrate(p) && !isFav(p) && !(p.owner === lib.me?.id && Object.values(NOTES).includes(p.name)) && !(p.owner === lib.me?.id && p.name.startsWith(SMART_PREFIX) && !p.total));
 const isFav = p => p.owner === lib.me?.id && (p.name === FAV_ARTISTS || p.name === FAV_ALBUMS || p.name === FAV_TRACKS || p.name === RATINGS || p.name === LABELS);
 const favList = name => lib.playlists.find(p => p.owner === lib.me?.id && p.name === name);
 export const crateName = p => p.name.slice(CRATE_PREFIX.length);
@@ -516,7 +516,7 @@ export const moveTrack = (p, from, to) => serial(async () => {
 
 /** Eintrag, der durch einen einzelnen Titel vertreten wird (gefolgte Labels). on: gewünschter Stand */
 export const pending = k => ops.filter(o => o.k === k);
-export const queueRef = (k, id, on, base, a) => want({ k, id, v: on, a }, base);
+export const queueRef = (k, id, on, base, a, c) => want({ k, id, v: on, a, ...(c && { c }) }, base);
 export const onRef = (k, f) => { run[k] = f; };
 export async function setRef(list, desc, on, match, getTrack) {
   const p = favList(list) || await createList(list, desc), items = await playlistItems(p), gone = items.filter(match);

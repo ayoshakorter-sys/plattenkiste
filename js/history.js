@@ -19,6 +19,8 @@ function count(items) {
   }
   db.set('stat', stat).catch(() => {});
 }
+/** Wie oft lief ein Album insgesamt? key(Künstler, Album) → Stücke */
+export function albumPlays(key) { const n = new Map(); for (const m of Object.values(stat.m)) for (const [c, name, artist] of Object.values(m.al)) { const k = key(artist, name); n.set(k, (n.get(k) || 0) + c); } return n; }
 export const months = () => Object.keys(stat.m).sort().reverse();
 /** Rückblick auf einen Monat („2026-12“), ein Jahr („2026“) oder alles („“) */
 export function review(p) {

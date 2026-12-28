@@ -1,4 +1,5 @@
 // Neuerscheinungen der eigenen Künstler und Vorschläge für Playlists
+import { news } from './leute.js';
 import { lib, inLibrary, artists, favArtistIds, favArtistList, albumsBy, seed, playlistItems } from './library.js';
 import * as AP from './apple.js';
 import { toTracks } from './radio.js';
@@ -48,10 +49,10 @@ export async function checkReleases(onUpdate, onlyFav) {
 /** mode: '' alles, 'true' nur Lieblingskünstler, 'labels' nur gefolgte Labels */
 export function releases(mode) {
   const fav = favArtistIds(), m = new Map(), lab = new Set(followed().map(l => key(l.name)));
-  const src = [...Object.entries(rel.labels).filter(([k]) => mode !== 'true' && lab.has(k)), ...Object.entries(rel.by).filter(([id]) => mode !== 'labels' && (fav.has(id) || (!mode && inLibrary(id))))];
+  const src = [...(!mode || mode === 'leute' ? [['', { items: news() }]] : []), ...Object.entries(rel.labels).filter(([k]) => mode !== 'true' && mode !== 'leute' && lab.has(k)), ...Object.entries(rel.by).filter(([id]) => mode !== 'labels' && mode !== 'leute' && (fav.has(id) || (!mode && inLibrary(id))))];
   src.forEach(([, r]) => { r.items.forEach(a => {
     const k = norm(a.name) + '|' + a.artists.map(x => x.id).join(), o = m.get(k);
-    if (!o || a.total > o.total) m.set(k, a); // clean/explicit und Doppelungen zusammenfassen
+    if (!o || a.total > o.total) m.set(k, o?.von ? { ...a, von: o.von, wer: o.wer } : a); else if (a.von) o.von ||= a.von; // clean/explicit und Doppelungen zusammenfassen
   }); });
   return [...m.values()].sort((a, b) => b.date.localeCompare(a.date));
 }

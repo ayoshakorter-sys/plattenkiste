@@ -80,7 +80,28 @@ export const addable = kind => [...new Map(missing().filter(d => d.hit && (!kind
 export async function addRecords(kind, onStep) { const l = addable(kind).reverse(); await putAll(l, async (_, n) => onStep(n, l.length)); return l.length; }
 export async function searchDiscogs(artist, title, format) {
   const r = await dg('/database/search?' + new URLSearchParams({ type: 'release', artist, release_title: title, ...(format && { format }), per_page: 30 }));
-  return r.results.map(x => ({ id: x.id, title: x.title, year: x.year || '', country: x.country || '', label: x.label?.[0] || '', cat: x.catno || '', img: x.thumb || '', formats: x.format || [], kinds: kindsOf(x.format) }));
+  return r.results.map(x => ({ id: x.id, title: x.title, year: x.year || '', country: x.country || '', label: x.label?.[0] || '', cat: x.catno || '', img: x.thumb || '', formats: x.format || [], kinds: kindsOf(x.format), master: x.master_id || 0, have: x.community?.have || 0 }));
+}
+const rowOf = x => ({ id: x.id, artist: (x.title.split(' - ')[0] || '').replace(/\s\(\d+\)$/, '').replace(/\*$/, ''), title: x.title.split(' - ').slice(1).join(' - ') || x.title, year: x.year || '', country: x.country || '', label: x.label?.[0] || '', cat: x.catno || '', img: x.cover_image || x.thumb || '', formats: x.format || [], kinds: kindsOf(x.format), master: x.master_id || 0 });
+/** Freie Suche nach Strichcode oder Worten (Titel, Künstler, Katalognummer) */
+export const discogsCode = async code => (await dg('/database/search?' + new URLSearchParams({ type: 'release', barcode: code, per_page: 10 }))).results.map(rowOf);
+export const discogsWords = async q => (await dg('/database/search?' + new URLSearchParams({ type: 'release', q, format: 'Vinyl', per_page: 25 }))).results.map(rowOf);
+/** Alle Vinyl-Pressungen einer Platte, die verbreitetsten zuerst. key: „m“ + Master oder „r“ + Pressung */
+export async function pressings(key) {
+  if (key[0] === 'r') { const r = await dg('/releases/' + +key.slice(1)); return { title: r.title, artist: (r.artists || []).map(a => a.name.replace(/\s\(\d+\)$/, '')).join(', '), year: r.year || 0, img: r.images?.[0]?.uri150 || r.thumb || '', ids: [r.id] }; }
+  const id = +key.slice(1), m = await dg('/masters/' + id), v = await dg(`/masters/${id}/versions?format=Vinyl&per_page=100`);
+  return { title: m.title, artist: (m.artists || []).map(a => a.name.replace(/\s\(\d+\)$/, '')).join(', '), year: m.year || 0, img: m.images?.[0]?.uri150 || '', ids: (v.versions || []).sort((a, b) => (b.stats?.community?.in_collection || 0) - (a.stats?.community?.in_collection || 0)).map(x => x.id) };
+}
+/** Schätzung von Discogs für die ganze Sammlung, als fertiger Text in deiner Währung */
+export async function collectionValue() { const r = await dg(`/users/${encodeURIComponent(own.user)}/collection/value`); const geld = x => { const m = /^([^\d\s]+)\s?([\d,]+)(\.\d+)?$/.exec(x || ''); return m ? `${(+m[2].replace(/,/g, '')).toLocaleString('de-DE')} ${m[1]}` : x || ''; }; return { min: geld(r?.minimum), mid: geld(r?.median), max: geld(r?.maximum) }; }
+/** Mitwirkende laut Discogs, für Platten, die MusicBrainz nicht kennt */
+export async function discogsCredits(artist, title) {
+  const l = await searchDiscogs(artist, title), t = twin(title), x = l.filter(r => twin(r.title.split(' - ').slice(1).join(' - ')) === t).sort((a, b) => b.have - a.have)[0]; if (!x) return [];
+  const r = await dg('/releases/' + x.id); return [...(r.extraartists || []).map(a => ({ ...a, all: 1 })), ...(r.tracklist || []).flatMap(q => q.extraartists || [])].map(a => ({ id: a.id, name: (a.anv || a.name).replace(/\s\(\d+\)$/, ''), role: a.role || '', all: a.all || 0 }));
+}
+export async function discogsWorks(id) {
+  const r = await dg(`/artists/${+id}/releases?per_page=100&sort=year&sort_order=desc`);
+  return (r.releases || []).map(x => ({ artist: (x.artist || '').replace(/\s\(\d+\)$/, ''), title: x.title || '', year: x.year || 0, role: x.role || '', img: x.thumb || '' }));
 }
 /** Günstigstes Angebot und Zahl der Angebote für eine Pressung */
 export async function pressPrice(id) {

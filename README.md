@@ -39,6 +39,11 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/credits.js` (Mitwirkende und Samples, MusicBrainz), `js/lyrics.js` (Songtexte, LRCLIB), `js/kexp.js` (Radio-Playlist, KEXP), `js/needle.js` (Reinhören)
 - `js/vinyl.js`: Vinyl-Pressungen und Preise von Discogs, nur mit eigenem Discogs-Schlüssel, nicht dauerhaft gespeichert
 - Künstler: gleicher Name in der Mediathek gilt als ein Künstler, auch wenn Spotify zwei Nummern führt (`folk()` in `js/library.js`). „Aus Mediathek entfernen“ nimmt alle Alben, das Folgen und den Stern weg; zum Entfolgen braucht die Anmeldung `user-follow-modify`
+- `js/keller.js`: Seiten Plattenladen, Preisalarm, Wert, Ungehört, Plattenregal und Künstler-Netz. Dazu gehören `js/barcode.js` (eigener Strichcode-Leser, Kamera nur im Browser und auf dem iPhone), `js/alarm.js` (Preisalarm und Wert), `js/regal.js` (Farben der Plattenrücken) und `js/netz.js` (Verbindungen aus MusicBrainz)
+- `js/leute.js`: Produzenten und Musikern folgen, ihre neuen Alben erscheinen unter „Neuerscheinungen“
+- `js/merk.js`: kleine Listen, die über Spotify abgeglichen werden (private leere Playlists `⭐ Leute` und `⭐ Preisalarm`, der Inhalt steht in der Beschreibung)
+- Seitenmenü: `NAV` und `DIG` in `js/app.js`, verwandte Seiten sind Reiter (`GROUPS`)
+- Lautstärke: `volume()` in `js/player.js` regelt dieses Gerät oder das gewählte Spotify-Connect-Gerät
 - `js/concerts.js`, `data/gigs.json`: Konzerte in Berlin aus MusicBrainz (`node tools/build-gigs.mjs`), mit eigenem Schlüssel auch aus Ticketmaster. Der Vergleich mit den eigenen Künstlern läuft nur auf dem Gerät
 - `.github/workflows/taeglich.yml`: holt Kritiken, Bestenlisten und Konzerte zweimal am Tag neu
 - `js/tv.js`: gibt die eigenen Künstler an WatchLog auf dem Fernseher weiter (Reiter „Musik“), nur Mac-App
@@ -46,7 +51,7 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/app.js`: Oberfläche
 - `native/main.swift`: Fenster, lokaler Server, Zugriff auf Apple Musik
 
-Favoriten liegen in Spotify als private Playlists `⭐ Lieblingskünstler`, `⭐ Lieblingsalben` und `⭐ Lieblingstitel`, Bewertungen als `⭐ Bewertungen` (ein Titel pro Album, so oft wie Sterne). Nicht umbenennen.
+Favoriten liegen in Spotify als private Playlists `⭐ Lieblingskünstler`, `⭐ Lieblingsalben` und `⭐ Lieblingstitel`, Preisalarme als `⭐ Preisalarm`, gefolgte Mitwirkende als `⭐ Leute`, Bewertungen als `⭐ Bewertungen` (ein Titel pro Album, so oft wie Sterne). Nicht umbenennen.
 
 **iPhone:** Die App liegt auf GitHub Pages. Jeder Push auf `main` aktualisiert sie. Die Adresse muss im Spotify Dashboard als Redirect URI stehen. Auf dem Server liegt nur der Code, alle persönlichen Daten bleiben auf dem Gerät und bei Spotify.
 

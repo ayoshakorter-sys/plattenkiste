@@ -5,6 +5,8 @@ import { twin } from './shard.js';
 const STEP = 10, seen = new Map();
 const plain = s => s.replace(/\s*[([].*$/, '').trim() || s;
 export const cachedVinyl = id => { const x = seen.get(id); return x && x.t > Date.now() - 36e5 ? x : null; };
+/** Unter welcher Discogs-Nummer die Platte läuft: die häufigste gemeinsame, sonst eine einzelne Pressung */
+export function keysOf(x) { const n = new Map(); x.all.forEach(r => { if (r.master) n.set('m' + r.master, (n.get('m' + r.master) || 0) + 1); }); const l = [...n].sort((a, b) => b[1] - a[1]).map(e => e[0]); return l.length ? l : x.all.slice(0, 1).map(r => 'r' + r.id); }
 export const forgetVinyl = () => seen.clear();
 /** Suchseite bei Discogs, geht auch ohne Anmeldung */
 export const searchUrl = (artist, title) => 'https://www.discogs.com/search/?' + new URLSearchParams({ q: [artist, title && plain(title)].filter(Boolean).join(' '), type: title ? 'release' : 'artist', ...(title && { format_exact: 'Vinyl' }) });

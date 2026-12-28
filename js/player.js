@@ -5,6 +5,7 @@ import { sleep, toast } from './util.js';
 
 export const player = { track: null, playing: false, pos: 0, at: 0, shuffle: false, repeat: 'off', device: null, vol: +(localStorage.getItem('pk.vol') ?? 80), context: null };
 const HERE = IS_APP ? 'Plattenkiste (dieser Mac)' : !IS_IOS ? 'Dieser Mac' : /iPhone/.test(navigator.userAgent) ? 'Dieses iPhone' : 'Dieses iPad';
+let mine = player.vol, volAt = 0, volWant = null, volRun = null, loud = player.vol || 40; const mute = new Set(); // mine: Lautstärke von diesem Gerät, die der anderen merkt sich Spotify
 let broken = false, why = ''; // eingebauter Player klappt nicht: Spotify-App nehmen
 let chosen, wish, pending, needApp = () => {}; // chosen: vom Nutzer im Gerätemenü gewählt
 export const onNeedApp = f => { needApp = f; };
@@ -22,12 +23,12 @@ export function initPlayer(cb) {
   poll();
   document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (sdk && !sdkId) sdk.connect(); if (pending) resume(); else poll(); });
   window.onSpotifyWebPlaybackSDKReady = () => {
-    sdk = new Spotify.Player({ name: IS_IOS ? 'Plattenkiste auf dem ' + HERE.slice(7) : IS_APP ? 'Plattenkiste (Mac)' : 'Plattenkiste', enableMediaSession: true, getOAuthToken: ok => token().then(ok).catch(() => {}), volume: player.vol / 100 });
+    sdk = new Spotify.Player({ name: IS_IOS ? 'Plattenkiste auf dem ' + HERE.slice(7) : IS_APP ? 'Plattenkiste (Mac)' : 'Plattenkiste', enableMediaSession: true, getOAuthToken: ok => token().then(ok).catch(() => {}), volume: mine / 100 });
     sdk.addListener('ready', ({ device_id }) => { sdkId = device_id; notify(); });
     sdk.addListener('not_ready', () => { sdkId = null; notify(); });
     sdk.addListener('player_state_changed', s => {
       if (!s) { if (here()) { player.device = null; poll(); } return; }
-      update({ track: slim(s.track_window.current_track), playing: !s.paused, pos: s.position, shuffle: s.shuffle, repeat: REPEAT[s.repeat_mode], context: s.context?.uri, device: { id: sdkId, name: HERE } });
+      update({ track: slim(s.track_window.current_track), playing: !s.paused, pos: s.position, shuffle: s.shuffle, repeat: REPEAT[s.repeat_mode], context: s.context?.uri, vol: mine, device: { id: sdkId, name: HERE } });
     });
     sdk.addListener('account_error', () => toast('Abspielen geht nur mit Spotify Premium.'));
     sdk.addListener('playback_error', ({ message }) => { why = message; console.warn(message); });
@@ -42,7 +43,7 @@ export function initPlayer(cb) {
 async function refresh() {
   const s = await api('/me/player');
   if (!s) { if (!here() || !player.playing) update({ playing: false, device: null }); return; }
-  update({ track: slim(s.item) || player.track, playing: s.is_playing, pos: s.progress_ms || 0, shuffle: s.shuffle_state, repeat: s.repeat_state, context: s.context?.uri, vol: s.device?.volume_percent ?? player.vol, device: s.device && { id: s.device.id, type: s.device.type, name: s.device.id === sdkId ? HERE : s.device.name } });
+  update({ track: slim(s.item) || player.track, playing: s.is_playing, pos: s.progress_ms || 0, shuffle: s.shuffle_state, repeat: s.repeat_state, context: s.context?.uri, vol: Date.now() - volAt < 4000 ? player.vol : s.device?.volume_percent ?? player.vol, device: s.device && { id: s.device.id, fix: s.device.supports_volume === false, type: s.device.type, name: s.device.id === sdkId ? HERE : s.device.name } });
 }
 async function poll() {
   clearTimeout(timer);
@@ -59,7 +60,7 @@ async function poll() {
 window.pkTick = () => { if (due && Date.now() > due + 500) { due = 0; poll(); } };
 
 export async function devices() { return (await api('/me/player/devices')).devices.filter(d => d.id && !d.is_restricted).map(d => ({ ...d, here: d.id === sdkId, name: d.id === sdkId ? HERE : d.name })); }
-export async function transfer(id) { sdk?.activateElement?.(); chosen = id; const on = player.playing; await api('/me/player', { method: 'PUT', body: { device_ids: [id], play: on } }); await sleep(600); if (on && id === sdkId) await sdk.resume(); await refresh(); poll(); }
+export async function transfer(id) { sdk?.activateElement?.(); chosen = id; const on = player.playing; volAt = 0; volWant = null; await api('/me/player', { method: 'PUT', body: { device_ids: [id], play: on } }); await sleep(600); if (on && id === sdkId) await sdk.resume(); await refresh(); poll(); }
 
 /** iPhone: erst das gewählte Gerät, dann eins, das gerade spielt, dann Spotify auf dem iPhone, dann dieser Player hier.
     Nie still auf einem anderen Gerät starten, das nur zuletzt benutzt wurde. */
@@ -173,4 +174,19 @@ export const prev = () => cmd('/me/player/previous', 'POST', () => sdk.previousT
 export const seek = ms => cmd('/me/player/seek?position_ms=' + Math.round(ms), 'PUT', () => sdk.seek(Math.round(ms)), { pos: ms });
 export const setShuffle = () => cmd('/me/player/shuffle?state=' + !player.shuffle, 'PUT', null, { shuffle: !player.shuffle, pos: position() });
 export const setRepeat = () => { const r = REPEAT[(REPEAT.indexOf(player.repeat) + 1) % 3]; return cmd('/me/player/repeat?state=' + r, 'PUT', null, { repeat: r, pos: position() }); };
-export const volume = v => { player.vol = v; localStorage.setItem('pk.vol', v); return here() ? sdk.setVolume(v / 100) : api('/me/player/volume?volume_percent=' + v, { method: 'PUT' }); };
+/** Lässt sich das Gerät, auf dem es gerade spielt, von hier aus lauter und leiser machen? iPhones erlauben das nicht. */
+export const canVolume = () => here() ? !IS_IOS : !player.device || (!player.device.fix && !mute.has(player.device.id));
+/** Beim Ziehen kommen viele Werte: es ist immer nur ein Befehl unterwegs, danach geht der neueste raus. */
+export function volume(v) {
+  v = Math.max(0, Math.min(100, Math.round(v))); player.vol = v; if (v) loud = v; volAt = Date.now();
+  if (here() || !player.device) { mine = v; localStorage.setItem('pk.vol', v); notify(); return sdk?.setVolume(v / 100); }
+  volWant = v; notify();
+  return volRun ||= (async () => {
+    const id = player.device.id;
+    try { while (volWant !== null) { const n = volWant; volWant = null; await api(`/me/player/volume?volume_percent=${n}&device_id=${id}`, { method: 'PUT' }); volAt = Date.now(); if (volWant !== null) await sleep(300); } }
+    catch (e) { volWant = null; volAt = 0; if (e.status !== 403) throw e; mute.add(id); notify(); throw new Error(`„${player.device?.name || 'Dieses Gerät'}“ lässt sich nur direkt am Gerät lauter und leiser stellen.`); }
+    finally { volRun = null; }
+  })();
+}
+export const louder = d => volume(player.vol + d);
+export const muteToggle = () => volume(player.vol ? 0 : loud);

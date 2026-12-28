@@ -9,4 +9,6 @@ export const SCOPES = [
 ].join(' ');
 export const IS_APP = !!window.webkit?.messageHandlers?.pk; // Mac-App (native/main.swift)
 export const FAV_ARTISTS = '⭐ Lieblingskünstler', FAV_ALBUMS = '⭐ Lieblingsalben', FAV_TRACKS = '⭐ Lieblingstitel', RATINGS = '⭐ Bewertungen', LABELS = '⭐ Labels';
+/** Merklisten ohne Titel, der Inhalt steht in der Beschreibung (js/merk.js) */
+export const NOTES = { leute: '⭐ Leute', alarm: '⭐ Preisalarm' };
 export const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
