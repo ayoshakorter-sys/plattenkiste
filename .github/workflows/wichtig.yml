@@ -1,12 +1,15 @@
 name: Wichtige Alben
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '20 1 * * 2'
 permissions:
   contents: write
 concurrency: wichtig
 jobs:
   bauen:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 200
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,4 +20,4 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add data/w
-          git diff --cached --quiet || { git commit -qm 'Wichtige Alben'; git pull -q --rebase; git push -q; }
+          git diff --cached --quiet || { git commit -qm 'Wichtige Alben'; git pull -q --rebase -X theirs; git push -q; }
