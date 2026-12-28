@@ -6,6 +6,8 @@ const EDGE = 22, EASE = 'transform .24s cubic-bezier(.32,.72,0,1)';
 const scrolls = (el, dx) => { for (let x = el; x && x.id !== 'view'; x = x.parentElement) if (x.scrollWidth > x.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(x).overflowX) && (dx > 0 ? x.scrollLeft > 2 : x.scrollLeft < x.scrollWidth - x.clientWidth - 2)) return true; return false; };
 const settle = (el, to, then) => { el.style.transition = EASE; el.style.transform = to; setTimeout(() => { then?.(); if (!then) { el.style.transition = ''; el.style.transform = ''; } }, 240); };
 
+/** Fingerposition in der Ansicht, auch wenn das iPhone quer liegt und die Seite zurückgedreht ist */
+const at = t => { const d = document.documentElement.dataset.dreh; return d === 'l' ? { x: innerHeight - t.clientY, y: t.clientX } : d === 'r' ? { x: t.clientY, y: innerWidth - t.clientX } : { x: t.clientX, y: t.clientY }; };
 /** o: { active(), blocked(), canBack(), back(), open(on), next(), prev(), queue(track), dig(merken) } */
 export function swipes(o) {
   let g = null, eaten = 0;
@@ -19,13 +21,13 @@ export function swipes(o) {
   };
   document.addEventListener('touchstart', e => {
     g = null; if (!o.active() || o.blocked() || e.touches.length > 1 || e.target.closest('input,textarea,select,.grip,.az,#menu,dialog')) return;
-    const t = e.touches[0]; g = { el: e.target, x: t.clientX, y: t.clientY, t: Date.now(), edge: t.clientX < EDGE, kind: null };
+    const t = at(e.touches[0]); g = { el: e.target, x: t.x, y: t.y, t: Date.now(), edge: t.x < EDGE, kind: null };
     // Am Rand würde iOS sonst zusätzlich selbst zurückgehen
     if (g.edge && e.target.closest('#view') && o.canBack() && e.cancelable) e.preventDefault();
   }, { passive: false });
   document.addEventListener('touchmove', e => {
     if (!g) return; if (e.touches.length > 1) { cancel(); return; }
-    const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
+    const t = at(e.touches[0]), dx = t.x - g.x, dy = t.y - g.y;
     if (g.kind === null) {
       if (Math.hypot(dx, dy) < 9) return;
       g.kind = pick(g.el, dx, dy); if (!g.kind) { g = null; return; }
@@ -44,7 +46,7 @@ export function swipes(o) {
     if (!g?.kind) { g = null; return; }
     const { kind, box, dx = 0, dy = 0 } = g, fast = Date.now() - g.t < 260; g = null; eaten = Date.now();
     const far = (d, min) => d > min || (fast && d > 36);
-    if (kind === 'back') return far(dx, innerWidth * 0.3) ? settle(box, 'translateX(100%)', () => { o.back(); const done = () => { box.style.transition = ''; box.style.transform = ''; }; addEventListener('hashchange', () => setTimeout(done), { once: true }); setTimeout(done, 450); }) : settle(box, '');
+    if (kind === 'back') return far(dx, Math.min(innerWidth, innerHeight) * 0.3) ? settle(box, 'translateX(100%)', () => { o.back(); const done = () => { box.style.transition = ''; box.style.transform = ''; }; addEventListener('hashchange', () => setTimeout(done), { once: true }); setTimeout(done, 450); }) : settle(box, '');
     if (kind === 'open') { if (far(-dy, 30)) o.open(true); return; }
     if (kind === 'close') { if (!far(dy, 110)) return settle(box, ''); box.style.transition = ''; box.style.transform = ''; o.open(false); return; }
     if (kind === 'dig') { if (!far(Math.abs(dx), 80)) return settle(box, ''); o.dig(dx > 0); return; }

@@ -32,6 +32,7 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `data/albums.json`: wichtige Alben je Genre, gebaut mit `tools/build-albums.mjs` (Aufruf steht oben in der Datei). Genre-Stimmen: MusicBrainz (CC BY-NC-SA 3.0), Hörerzahlen: ListenBrainz, Bekanntheit: Wikidata (CC0)
 - `js/home.js`, `js/history.js`: Startseite mit Vorschlägen (ListenBrainz, Albumkatalog) und Wiedergabeverlauf (lokal, ergänzt um die letzten 50 Titel von Spotify)
 - `js/swipe.js`: Wischgesten auf dem iPhone (zurück, Warteschlange, Player)
+- Querformat: Ein iPhone zeigt immer die Hochkant-Ansicht. Liegt es quer, dreht `data-dreh` (`js/app.js`, `style.css`) die Seite zurück
 - `js/discover.js`: Neuerscheinungen und Playlist-Vorschläge (ListenBrainz)
 - `js/press.js`, `data/reviews.json`: besprochene Alben mit Bewertung, kurzem Anreißer und Link (Pitchfork, Musikexpress, Resident Advisor, Bandcamp Daily, ByteFM), gebaut mit `node tools/build-reviews.mjs`
 - `js/lists.js`, `data/listen.json`: „Best of“-Listen des Jahres (Pitchfork, Bandcamp Daily, Resident Advisor, Musikexpress), sichtbar vom 15. November bis 15. Januar, gebaut mit `tools/build-lists.mjs`

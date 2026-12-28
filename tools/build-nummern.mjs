@@ -33,25 +33,28 @@ if (MB && MB !== '-') {
   say('MusicBrainz fertig', out.size, 'Künstler', kept, 'Alben');
 }
 if (SQL && existsSync(SQL)) {
-  const S = `'((?:[^'\\\\]|\\\\.)*)'`, N = `(?:NULL|${S})`, un = s => (s || '').replace(/\\(.)/g, '$1'), good = s => s && !/\?\?/.test(s);
+  // Ausgeschnittene Texte halten in Node die ganze, mehrere MB lange Zeile fest. Eigene Kopien brauchen nur, was übrig bleibt; Nummern gibt es je einmal.
+  const own = s => Buffer.from(s).toString(), pool = new Map(), num = s => { let x = pool.get(s); if (!x) { x = own(s); pool.set(x, x); } return x; };
+  const S = `'((?:[^'\\\\]|\\\\.)*)'`, N = `(?:NULL|${S})`, un = s => own((s || '').replace(/\\(.)/g, '$1')), good = s => s && !/\?\?/.test(s);
   const A = new RegExp(`\\('(\\w{22})',${N},`, 'g'), T = new RegExp(`\\('(\\w{22})',${N},(?:\\d+|NULL),(?:[\\d.e-]+|NULL),${N},${N},${N},'(\\w{22})'\\)`, 'g'), TA = /\('(\w{22})','(\w{22})'\)/g;
   const albums = new Map(), names = new Map(), of = new Map(), votes = new Map(); let left = '';
   const eat = l => {
     const t = l.match(/^INSERT INTO `(\w+)`/)?.[1]; if (!t) return true;
-    if (t === 'album') for (const m of l.matchAll(A)) albums.set(m[1], un(m[2])); else if (t === 'artist') for (const m of l.matchAll(A)) names.set(m[1], un(m[2]));
-    else if (t === 'track') for (const m of l.matchAll(T)) of.set(m[1], [m[6], bare(un(m[2]))]);
-    else if (t === 'track_artist1') for (const m of l.matchAll(TA)) { const x = of.get(m[1]); if (!x) continue; let v = votes.get(x[0]); if (!v) votes.set(x[0], v = { n: 0, one: x[1], w: new Map() }); v.n++; v.w.set(m[2], (v.w.get(m[2]) || 0) + 1); }
+    if (t === 'album') for (const m of l.matchAll(A)) albums.set(num(m[1]), un(m[2])); else if (t === 'artist') for (const m of l.matchAll(A)) names.set(num(m[1]), un(m[2]));
+    else if (t === 'track') for (const m of l.matchAll(T)) of.set(own(m[1]), [num(m[6]), own(bare(un(m[2])))]);
+    else if (t === 'track_artist1') for (const m of l.matchAll(TA)) { const x = of.get(m[1]); if (!x) continue; let v = votes.get(x[0]); if (!v) votes.set(x[0], v = { n: 0, one: x[1], w: new Map() }); v.n++; v.w.set(num(m[2]), (v.w.get(m[2]) || 0) + 1); }
     else if (t === 'track_playlist1') return false; return true;
   };
   for await (const b of createReadStream(SQL, { encoding: 'utf8', highWaterMark: 1 << 22 })) { const l = (left + b).split('\n'); left = l.pop(); if (!l.every(eat)) break; }
-  say('Datensatz', albums.size, 'Alben', names.size, 'Künstler', of.size, 'Titel', votes.size, 'mit Künstler');
+  const tracks = of.size; of.clear(); pool.clear();
+  say('Datensatz', albums.size, 'Alben', names.size, 'Künstler', tracks, 'Titel', votes.size, 'mit Künstler');
   let single = 0;
   for (const [id, v] of votes) {
     const name = albums.get(id); if (!good(name)) continue; const [top, n] = [...v.w].sort((a, b) => b[1] - a[1])[0], who = n * 2 >= v.n || v.w.size < 3 ? names.get(top) : ''; if (!good(who) || VA.test(who)) continue; // Sampler nur aus MusicBrainz
     if (v.n === 1 && bare(name) === v.one) { single++; continue; } // einzelne Songs brauchen wir nicht
     add(who, name, id, 0, 1); const e = slot(who); if (e && !e.id) e.id = top;
   }
-  say('ohne', single, 'Singles');
+  say('ohne', single, 'Singles, Speicher', Math.round(process.memoryUsage().heapTotal / 1e6), 'MB');
 }
 // Je Künstler ein Absatz: erste Zeile Name und Künstler-Nummer, danach „Nummer Titelzahl Titel“
 const files = new Map(); let n = 0;

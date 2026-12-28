@@ -37,7 +37,10 @@ import { sendArtists } from './tv.js';
 import { grobOf, grobOfArtist, fits, countGrob } from './grob.js';
 
 const { lib } = L, { player } = P;
-const app = $('#app'), wide = matchMedia('(min-width: 801px)');
+const app = $('#app'), wide = matchMedia('(min-width: 801px) and (pointer: fine), (min-width: 801px) and (min-height: 501px)');
+// Ein iPhone im Querformat zeigt weiter die Hochkant-Ansicht, siehe style.css
+const quer = matchMedia('(max-height: 500px) and (pointer: coarse) and (orientation: landscape)'), drehen = () => { const w = screen.orientation?.angle ?? window.orientation; if (quer.matches) document.documentElement.dataset.dreh = w === 270 || w === -90 ? 'r' : 'l'; else delete document.documentElement.dataset.dreh; };
+drehen(); quer.addEventListener('change', drehen); screen.orientation?.addEventListener?.('change', drehen); addEventListener('orientationchange', () => setTimeout(drehen, 50));
 const prefs = { sort: 'artist', genre: '', decade: '', kind: '', fav: '', favArtists: false, relFav: '', relKind: '', subs: {}, cc: '', own: '', grob: [], shelf: 'vinyl', restTime: true, ...JSON.parse(localStorage.getItem('pk.prefs') || '{}') };
 prefs.relFav = prefs.relFav === true ? 'true' : prefs.relFav || ''; prefs.subs ||= {};
 const savePrefs = () => localStorage.setItem('pk.prefs', JSON.stringify(prefs));
@@ -230,6 +233,9 @@ function bioBlock(id, name) {
 const COUNTRY = new Set(['United States', 'United Kingdom', 'Germany', 'France', 'Netherlands', 'Japan', 'Brazil', 'Italy', 'Spain', 'Sweden', 'Norway', 'Denmark', 'Finland', 'Belgium', 'Austria', 'Switzerland', 'Canada', 'Australia', 'Ireland', 'Poland', 'Portugal', 'Turkey', 'South Africa', 'Nigeria', 'Ghana', 'Mexico', 'Colombia', 'Argentina', 'Jamaica', 'Iceland', 'Greece', 'Russia', 'China', 'South Korea', 'India', 'New Zealand', 'Israel', 'Egypt', 'Ethiopia', 'Mali', 'Senegal', 'Kenya', 'Uganda', 'Tanzania', 'Haiti', 'Cuba', 'Peru', 'Chile']);
 const COMP = /\b(greatest hits|best of|very best|anthology|collection|essentials?|hits|compilation|retrospective)\b/i, isComp = a => a.type === 'compilation' || (a.type !== 'single' && COMP.test(a.name) && !/\blive\b/i.test(a.name));
 const LIVE = /\b(live|greatest hits|best of|very best|anthology|collection|essentials?|unplugged|hits|bootleg|concert)\b/i;
+/** Am iPhone stehen Infos und wichtige Alben unten zum Aufklappen, sonst rutschen die eigenen Alben aus dem Bild */
+const folds = new Set(), fold = (k, t, inner) => html`<details class="fold" data-fold="${k}" ${folds.has(k) ? html`open` : ''}><summary>${t}${I.down}</summary><div id="${k}">${inner}</div></details>`;
+document.addEventListener('toggle', e => { const k = e.target.dataset?.fold; if (k) e.target.open ? folds.add(k) : folds.delete(k); }, true);
 /** Die wichtigsten Alben, damit man bei großen Diskografien weiß, wo man anfängt */
 function mustBlock(id, name, real) {
   const l = cachedEssentials(id)?.top; if (!l?.length) return ''; const cards = l.map(x => { const a = L.ownedBy(name, x.title) || real.get(twin(x.title)); return a ? card(a, `${x.year || a.year || ''}${lib.byId.has(a.id) ? ' · in deiner Mediathek' : ''}`) : shelfCard({ ...x, artist: name, sub: String(x.year || '') }); });
@@ -247,13 +253,14 @@ async function artistDetail(id, put) {
     const { busy, more, note } = o; last = [disc, o]; const shows = name ? G.gigsOf(name) : [], rest = (disc || []).map(a => real.get(twin(a.name)) || a).filter((a, i, l) => !own.has(twin(a.name)) && l.indexOf(a) === i), other = new Set(cachedEssentials(id)?.other || []), side = a => a.type === 'compilation' || LIVE.test(a.name) || other.has(twin(a.name));
     const sec = (t, f) => { const x = rest.filter(f); return x.length ? html`<h2>${t}</h2>${grid(x, a => String(a.year || ''))}` : ''; };
     put(html`${wide.matches ? '' : head('', '', 'artists')}<div class="ahead">${lib.images[id] ? cover(lib.images[id], 'round') : ''}<div><h1>${name}</h1><div class="chips subs small tops" id="tops">${artistTags(id, cat0)}</div><div class="pills"><button class="pill" data-act="${loose ? 'play-artist' : 'play'}" data-name="${name}" data-ctx="spotify:artist:${id}">${I.play}Wiedergabe</button><button class="pill" data-act="radio-artist" data-id="${id}" data-name="${name}">${I.radio}Radio</button>${star('artist', id, favA.has(id), name)}<a class="icon tint" href="${Ke.netUrl('', name).replace('~', encodeURIComponent(id))}" title="Künstler-Netz" aria-label="Künstler-Netz">${I.net}</a><button class="icon tint" data-act="artist-menu" data-id="${id}" data-name="${name}" aria-label="Mehr">${I.more}</button></div></div></div>
-      <div id="bio">${bioBlock(id, name, cat0)}</div>
+      ${wide.matches ? html`<div id="bio">${bioBlock(id, name, cat0)}</div>` : ''}
       ${shows.length ? html`<h2>Live in Berlin</h2><div class="gigs">${shows.map(g => gigRow({ ...g, a: [name] }))}</div>` : ''}
       ${row('Compilations', [...mine, ...rest].filter(isComp).map(a => card(a, `${a.year || ''}${L.saved(a.id) ? ' · in deiner Mediathek' : ''}`)))}
-      <div id="must">${mustBlock(id, name, real)}</div>
+      ${wide.matches ? html`<div id="must">${mustBlock(id, name, real)}</div>` : ''}
       ${mine.length ? html`<h2>In deiner Mediathek</h2>${grid(mine, a => `${a.year} · ${genres.of(a)}`)}` : ''}
       ${sec(mine.length ? 'Weitere Alben' : 'Alben', a => a.type !== 'single' && !side(a))}${sec('Livealben', a => a.type !== 'single' && side(a) && !isComp(a))}${sec('Singles und EPs', a => a.type === 'single')}
-      ${busy ? spinner : note ? html`<p class="hint">${note}</p>` : ''}${more ? html`<button class="pill wide" data-act="disco" data-full="1" data-id="${id}">Alle Veröffentlichungen laden</button>` : ''}`);
+      ${busy ? spinner : note ? html`<p class="hint">${note}</p>` : ''}${more ? html`<button class="pill wide" data-act="disco" data-full="1" data-id="${id}">Alle Veröffentlichungen laden</button>` : ''}
+      ${wide.matches ? '' : html`<div class="folds">${fold('must', 'Wichtige Alben', mustBlock(id, name, real))}${fold('bio', `Über ${name}`, bioBlock(id, name, cat0))}</div>`}`);
   };
   if (known) genreNow(known)?.then(ok => { if (ok && route[1] === id && idle()) render(true); });
   if (!loose && (!name || !lib.images[id])) { const v = sp.preview('artist', id).then(v => { if (v) { name ||= v.name; if (v.img && !lib.images[id]) { lib.images[id] = v.img; const h = $('.ahead'); if (h && route[1] === id && !$('.cover', h)) h.insertAdjacentHTML('afterbegin', cover(v.img, 'round')); } } }); if (!name) await v; } // kostet kein Kontingent
