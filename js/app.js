@@ -30,6 +30,7 @@ import { needle, startNeedle, nextNeedle, stopNeedle, watchNeedle, onNeedle } fr
 import { kexp, pullKexp } from './kexp.js';
 import { essentials, cachedEssentials } from './essential.js';
 import { twin } from './shard.js';
+import { sendArtists } from './tv.js';
 
 const { lib } = L, { player } = P;
 const app = $('#app'), wide = matchMedia('(min-width: 801px)');
@@ -1322,6 +1323,7 @@ const FRESH = 3 * 60000;
 async function syncNow(force) {
   // Mit gespeichertem Stand ist ein misslungener Abgleich kein Drama: weiter anzeigen, später erneut
   if (force || !lib.albums.length || Date.now() - lib.synced > FRESH) try { await L.sync(force, onSync); } catch (e) { if (force || !lib.albums.length || e.auth) throw e; console.warn(e.message); return; }
+  sendArtists();
   try { await B.resolveLabels(); if (M.imp.rows.length) await M.markOwned(); onSync(); if (force) toast('Alles aktuell'); fillGenres(lib.albums, genreTick); if (!IS_IOS) D.checkReleases(relTick, true); await W.syncDiscogs(ownTick).catch(e => console.warn(e.message)); if (!IS_IOS) { await M.dripImport(); await W.dripRecords(ownTick); impTick(); await B.warmLabels(); } // das Handy lädt Labels erst beim Öffnen
   } catch (e) { if (e.auth || force) throw e; console.warn(e.message); }
 }

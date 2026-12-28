@@ -213,6 +213,15 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
             guard let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.spotify.client") else { return reply(false, nil) }
             let o = NSWorkspace.OpenConfiguration(); o.activates = false; o.hides = true; o.addsToRecentItems = false
             NSWorkspace.shared.openApplication(at: u, configuration: o) { app, _ in DispatchQueue.main.async { reply(app != nil, nil) } }
+        case "tv":
+            // Künstlerliste für WatchLog auf dem Fernseher (js/tv.js)
+            guard let l = b["artists"] as? [[String: Any]], l.count < 20_000, let d = try? JSONSerialization.data(withJSONObject: ["artists": l]) else { return reply(nil, "Keine Künstler") }
+            let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/WatchLog")
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try d.write(to: dir.appendingPathComponent("artists.json"), options: .atomic)
+                reply(true, nil)
+            } catch { reply(nil, "Künstlerliste nicht gespeichert: \(error.localizedDescription)") }
         case "library":
             DispatchQueue.global(qos: .userInitiated).async {
                 let r = Result { try readMusicLibrary() }
