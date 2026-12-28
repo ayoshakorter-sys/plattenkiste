@@ -41,6 +41,8 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/vinyl.js`: Vinyl-Pressungen und Preise von Discogs, nur mit eigenem Discogs-Schlüssel, nicht dauerhaft gespeichert
 - Künstler: gleicher Name in der Mediathek gilt als ein Künstler, auch wenn Spotify zwei Nummern führt (`folk()` in `js/library.js`). „Aus Mediathek entfernen“ nimmt alle Alben, das Folgen und den Stern weg; zum Entfolgen braucht die Anmeldung `user-follow-modify`
 - `js/keller.js`: Seiten Plattenladen, Preisalarm, Wert, Ungehört, Plattenregal und Künstler-Netz. Dazu gehören `js/barcode.js` (eigener Strichcode-Leser, Kamera nur im Browser und auf dem iPhone), `js/alarm.js` (Preisalarm und Wert), `js/regal.js` (Farben der Plattenrücken) und `js/netz.js` (Verbindungen aus MusicBrainz)
+- `js/labels.js`, `data/l/`: Label-Seiten. Nummer, Logo, Gründung und Links stehen im eigenen Verzeichnis (Wikidata, `node tools/build-labels.mjs`, jeden Montag neu), deshalb braucht die App die Suche von MusicBrainz kaum noch
+- `js/labeltipps.js`, `data/labeltipps.json`: „Kennst du schon?“, unabhängige Labels passend zur eigenen Musik. Die Auswahl steht in `tools/labeltipps.txt`, gerechnet wird nur auf dem Gerät
 - `js/leute.js`: Produzenten und Musikern folgen, ihre neuen Alben erscheinen unter „Neuerscheinungen“
 - `js/merk.js`: kleine Listen, die über Spotify abgeglichen werden (private leere Playlists `⭐ Leute` und `⭐ Preisalarm`, der Inhalt steht in der Beschreibung)
 - Seitenmenü: `NAV` und `DIG` in `js/app.js`, verwandte Seiten sind Reiter (`GROUPS`)

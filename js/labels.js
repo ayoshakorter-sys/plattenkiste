@@ -3,15 +3,17 @@
 import { LABELS } from './config.js';
 import { api, paused } from './spotify.js';
 import { lib, shelf, slimAlbum, favItems, setRef, onRef, queueRef, pending, strictTracks } from './library.js';
-import { fromGroup, number } from './catalog.js';
+import { fromGroup, number, artistEntry, uuid } from './catalog.js';
+import { labelKey, labelShard, bare } from './shard.js';
 import { connected, discogsLabel } from './own.js';
+import { loadTips, tipOf } from './labeltipps.js';
 import { db, norm, sleep } from './util.js';
 
 const DAY = 864e5, store = { of: {}, pages: {}, info: {}, logos: {}, works: undefined };
 export const loadLabels = async () => Object.assign(store, await db.get('labels') || {});
 const persist = () => db.set('labels', store);
 const strip = s => norm(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-export const key = s => strip(s).replace(/ (records|recordings|recording co|music|ltd|llc|inc)$/, '');
+export const key = labelKey;
 const tkey = (artist, title) => strip(artist) + '|' + strip(title.replace(/\s*[([].*?[)\]]/g, ''));
 const quote = s => s.replace(/"/g, '');
 
@@ -40,31 +42,46 @@ async function viaSpotify(name, years, max, bg, onPart) {
   }
   return out;
 }
-async function mb(path) {
-  for (let i = 0; i < 8; i++) {
+async function mb(path, tries = 8) {
+  for (let i = 0; i < tries; i++) {
     const r = await fetch('https://musicbrainz.org/ws/2/' + path + '&fmt=json').catch(() => null);
     if (r?.ok) return r.json();
     await sleep(i < 4 ? 1500 : 4000);
   }
   return null;
 }
+/** Eigenes Label-Verzeichnis (tools/build-labels.mjs): [Name, MusicBrainz-Nummer, Logo, von, bis, Land, Website, Discogs, Wikipedia de, en, Bandcamp, Konzern] */
+const dir = new Map();
+export async function entryOf(name) { const k = key(name), s = labelShard(k); if (!dir.has(s)) dir.set(s, fetch(`data/l/${s}.json`).then(r => r.ok ? r.json() : {}).catch(() => { dir.delete(s); return {}; })); return (await dir.get(s))[k] || null; }
+const wikimedia = s => { const n = s.split('/').pop(), base = 'https://upload.wikimedia.org/wikipedia/commons/'; return /\.svg$/i.test(n) ? `${base}thumb/${s}/500px-${n}.png` : base + s; };
+/** Über ein eigenes Album dieses Labels: der direkte Weg geht auch, wenn die Suche von MusicBrainz überlastet ist */
+async function byAlbum(name) {
+  const k = key(name);
+  for (const a of shelf().filter(x => key(x.label) === k).slice(0, 3)) {
+    const rg = (await artistEntry(a.artists[0]?.name).catch(() => null))?.albums.find(x => x.rg && bare(x.name) === bare(a.name))?.rg; if (!rg) continue;
+    const d = await mb(`release?release-group=${uuid(rg)}&inc=labels&limit=50`, 3), hit = (d?.releases || []).flatMap(r => r['label-info'] || []).find(x => x.label && key(x.label.name) === k)?.label; if (hit) return hit; await sleep(1100);
+  }
+}
 async function mbLabel(name) {
-  const f = await mb('label?' + new URLSearchParams({ query: `label:"${quote(name)}" OR alias:"${quote(name)}" OR label:"${key(name)}"`, limit: 25 })), l = (f?.labels || []).filter(x => key(x.name) === key(name) || (x.aliases || []).some(y => key(y.name) === key(name)));
+  const e = await entryOf(name); if (e) return { id: e[1], name: e[0] };
+  const t = await loadTips().then(() => tipOf(name)).catch(() => null) || await byAlbum(name); if (t) return { id: t.id, name: t.n || t.name };
+  const f = await mb('label?' + new URLSearchParams({ query: `label:"${quote(name)}" OR alias:"${quote(name)}" OR label:"${key(name)}"`, limit: 25 }), 4), l = (f?.labels || []).filter(x => key(x.name) === key(name) || (x.aliases || []).some(y => key(y.name) === key(name)));
   // Oft gibt es leere Namensvettern: der am besten gepflegte Eintrag ist das bekannte Label
   const full = x => (x['life-span']?.begin ? 2 : 0) + (x['label-code'] ? 2 : 0) + (x.area ? 1 : 0) + (x.aliases?.length ? 1 : 0) + (x.tags?.length ? 2 : 0) + (norm(x.name) === norm(name) ? 1 : 0) - (x.type === 'Holding' ? 4 : 0);
   return l.sort((a, b) => full(b) - full(a))[0];
 }
 const get = async u => { const r = await fetch(u).catch(() => null); return r?.ok ? r.json().catch(() => null) : null; };
 const wiki = async s => { if (!s?.url) return null; const u = new URL(s.url), r = await get(`${u.origin}/api/rest_v1/page/summary/${u.pathname.replace('/wiki/', '')}`); return r?.extract ? { text: r.extract, url: s.url, img: r.thumbnail?.source || '' } : null; };
-/** Logo, Beschreibung, Gründung und Links eines Labels (MusicBrainz, Wikidata, Wikipedia, Discogs) */
+/** Logo, Beschreibung, Gründung und Links eines Labels: erst das eigene Verzeichnis, dann MusicBrainz, Wikidata, Wikipedia und Discogs. Bleibt zwei Monate auf dem Gerät. */
 export async function labelInfo(name) {
   const k = key(name), old = store.info[k], full = connected();
-  if (old && old.t > Date.now() - 60 * DAY && (old.full || !full)) return old;
+  if (old?.v === 2 && old.t > Date.now() - 60 * DAY && (old.full || !full)) return old;
+  const e = await entryOf(name), tip = await loadTips().then(() => tipOf(name)).catch(() => null); if (e) return fromDirectory(k, e, tip, full);
   const l = await mbLabel(name); if (!l) return old || null;
   await sleep(1100);
   const d = await mb(`label/${l.id}?inc=url-rels`); if (!d) return old || null;
   const urls = d.relations.filter(r => !r.ended), url = t => urls.find(r => r.type === t)?.url.resource || '', dcs = urls.filter(r => r.type === 'discogs').map(r => r.url.resource.match(/label\/(\d+)/)?.[1]).filter(Boolean);
-  const i = { t: Date.now(), full, name: l.name, since: d['life-span']?.begin?.slice(0, 4) || '', until: d['life-span']?.end?.slice(0, 4) || '', place: d.area?.name || '', site: url('official site').replace(/^http:/, 'https:'), bandcamp: url('bandcamp'), text: '', link: '', logo: '' };
+  const i = { v: 2, t: Date.now(), full, name: l.name, since: d['life-span']?.begin?.slice(0, 4) || '', until: d['life-span']?.end?.slice(0, 4) || '', place: d.area?.name || '', site: url('official site').replace(/^http:/, 'https:'), bandcamp: url('bandcamp'), text: '', link: '', logo: tip?.l || '' };
   const q = url('wikidata').match(/Q\d+/)?.[0];
   if (q) {
     const e = (await get('https://www.wikidata.org/w/api.php?' + new URLSearchParams({ action: 'wbgetentities', ids: q, props: 'claims|sitelinks/urls', format: 'json', origin: '*' })))?.entities?.[q];
@@ -73,14 +90,22 @@ export async function labelInfo(name) {
     const de = await wiki(e?.sitelinks?.dewiki), en = de?.text.length > 140 ? null : await wiki(e?.sitelinks?.enwiki), w = (en?.text.length || 0) > (de?.text.length || 0) ? en : de;
     if (w) Object.assign(i, { text: w.text, link: w.url });
   }
-  if (full) for (const id of dcs.slice(0, 2)) {
+  return finish(k, i, dcs, full);
+}
+async function fromDirectory(k, e, tip, full) {
+  const page = (l, t) => t ? wiki({ url: `https://${l}.wikipedia.org/wiki/${encodeURIComponent(t)}` }) : null, de = await page('de', e[8]), en = de?.text.length > 140 ? null : await page('en', e[9]), w = (en?.text.length || 0) > (de?.text.length || 0) ? en : de;
+  return finish(k, { v: 2, t: Date.now(), full, name: e[0], since: e[3] || '', until: e[4] || '', place: tip?.p || '', cc: e[5] || '', site: e[6] || '', bandcamp: e[10] ? `https://${e[10]}.bandcamp.com` : '', text: w?.text || '', link: w?.url || '', logo: e[2] ? wikimedia(e[2]) : tip?.l || '' }, e[7] ? [e[7]] : [], full);
+}
+async function finish(k, i, dcs, full) {
+  if (full && !(i.logo && i.text)) for (const id of dcs.slice(0, 2)) {
     try { const x = await discogsLabel(id); i.logo ||= x.img; if (!i.text && x.text) Object.assign(i, { text: x.text, link: 'https://www.discogs.com/label/' + id }); if (i.logo && i.text) break; } catch { i.full = false; }
   }
   store.info[k] = i; await persist();
   return i;
 }
 export const cachedInfo = name => store.info[key(name)];
-export const logoOf = name => store.logos[key(name)] || store.info[key(name)]?.logo || '';
+export const logoOf = name => store.logos[key(name)] || store.info[key(name)]?.logo || tipOf(name)?.l || '';
+export const pageAlbums = name => store.pages[key(name)]?.albums || [];
 /** Eigenes Logo, verkleinert auf diesem Gerät gespeichert; ohne Datei wird es entfernt */
 export async function setLogo(name, file) {
   if (!file) delete store.logos[key(name)];
@@ -99,12 +124,12 @@ async function viaMusicBrainz(name, onPart) {
   for (let off = 0; off < 500; off += 100) {
     await sleep(1100);
     const d = await mb(`release?label=${l.id}&inc=artist-credits+release-groups&limit=100&offset=${off}`); if (!d) break;
-    d.releases.forEach(r => {
+    (d.releases || []).forEach(r => {
       const id = r['release-group'].id, o = m.get(id), front = r['cover-art-archive']?.front, img = (front ? `https://coverartarchive.org/release/${r.id}/front-250` : '');
       m.set(id, { ...fromGroup({ ...r['release-group'], id, title: r.title, 'artist-credit': r['artist-credit'], date: [o?.date, r.date].filter(Boolean).sort()[0] || '', 'first-release-date': '', label: l.name }), img: o?.img || img, front: o?.front || !!front });
     });
     onPart?.([...m.values()]);
-    if (off + 100 >= d['release-count']) break;
+    if (!(off + 100 < d['release-count'])) break;
   }
   return [...m.values()];
 }
@@ -113,6 +138,15 @@ export async function labelPage(name, onStep) {
   const k = key(name), c = store.pages[k];
   if (c) { if (c.t < Date.now() - 7 * DAY) build(name, k, () => {}, true).then(onStep).catch(() => {}); return c; } // sofort zeigen, still auffrischen
   return build(name, k, onStep);
+}
+/** Infos und Logos im Hintergrund holen: gefolgte Labels zuerst, dann die häufigsten aus der Mediathek */
+let warming = false;
+export async function warmInfos(onEach) {
+  if (warming) return; warming = true;
+  try {
+    const f = followed().map(l => l.name), want = [...f, ...myLabels().slice(0, 40).map(l => l.name)].filter((n, i, l) => l.findIndex(x => key(x) === key(n)) === i && store.info[key(n)]?.v !== 2);
+    for (const n of want) { if (!f.includes(n) && !await entryOf(n)) continue; await labelInfo(n).catch(() => null); onEach?.(); await sleep(300); }
+  } finally { warming = false; }
 }
 /** Seiten gefolgter Labels vorab laden, höchstens eine pro Tag */
 export async function warmLabels() { for (const l of followed()) { const k = key(l.name); if (!(store.pages[k]?.t > Date.now() - 7 * DAY)) { if (paused()) return; await build(l.name, k, () => {}, true).catch(() => {}); return; } } }

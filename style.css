@@ -260,3 +260,5 @@ a.pill.follow{background:var(--pill)}
 
 .gigs{align-items:start}.gi .hint{margin:0 0 6px;padding:0}.gi .link,.hint .link{padding:0;margin:0}.gig{flex-wrap:wrap}.gig>.icon svg{transition:transform .2s}.gig>.icon[aria-expanded=true] svg{transform:rotate(180deg)}.gig .tt{flex:1 1 0;min-width:0}.gig .tt small{display:block}.gig .gx{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gi{flex:1 0 100%;padding:0 0 6px 58px;font-size:13px;line-height:1.5}.gi p{margin:0 0 6px}.gi .links{display:flex;flex-wrap:wrap;gap:4px 16px}
 @media (max-width:800px),(max-height:500px) and (pointer:coarse){.gi{padding-left:0}}
+.lart{display:block;position:relative;border-radius:8px;overflow:hidden;aspect-ratio:1}.lart .mosaic{height:100%}.llogo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;padding:14%;background:#fff}.logo .lart{width:100%;height:100%}.logo .llogo{padding:8%}
+.lart::after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px var(--line);pointer-events:none}.logo .lart::after{display:none}

@@ -1,0 +1,161 @@
+# Unabhängige Labels zum Entdecken: Name | grobe Genres (Schlüssel aus js/grob.js, das wichtigste zuerst) | Künstler, über die sich das Label finden lässt, wenn Wikidata es nicht kennt
+Nyege Nyege Tapes | elektronik, afro | Nihiloxica; DJ Travella; Otim Alpha
+Hakuna Kulala | elektronik, afro | MC Yallah; Slikback; Debmaster
+Awesome Tapes From Africa | afro | Hailu Mergia; Ata Kak; DJ Katapila
+Analog Africa | afro | Orchestre Poly-Rythmo de Cotonou; Hamad Kalkaba; Various Artists
+Soundway Records | afro, latin, soul
+Strut Records | afro, jazz, soul
+Sahel Sounds | afro, folk | Mdou Moctar; Les Filles de Illighadad; Etran de L'Aïr
+Glitterbeat Records | afro, folk
+Sublime Frequencies | afro, folk
+Numero Group | soul, indie | Duster; Codeine; Syl Johnson
+Daptone Records | soul
+Big Crown Records | soul
+Colemine Records | soul | Durand Jones & The Indications; Monophonics; Kelly Finnigan
+Now-Again Records | soul, hiphop
+Stones Throw Records | hiphop, soul
+Mello Music Group | hiphop
+Rhymesayers Entertainment | hiphop
+Backwoodz Studioz | hiphop
+Brainfeeder | elektronik, hiphop, jazz
+Leaving Records | ambient, elektronik, jazz
+International Anthem Recording Company | jazz
+ECM Records | jazz, klassik
+Edition Records | jazz
+Gondwana Records | jazz
+Brownswood Recordings | jazz, soul
+Pi Recordings | jazz
+Clean Feed Records | jazz
+Smalltown Supersound | elektronik, jazz
+Hubro | jazz, folk
+Rune Grammofon | jazz, experimentell
+We Jazz | jazz
+Intakt Records | jazz
+Aguirre Records | jazz, ambient | Ragnar Grippe; Joanna Brouk; Ariel Kalma
+Astigmatic Records | jazz | EABS; Błoto; Jaubi
+Black Truffle | experimentell
+Drag City | indie, folk, experimentell
+Thrill Jockey | indie, experimentell
+Kranky | ambient, experimentell
+12k | ambient
+Room40 | ambient, experimentell
+Erased Tapes Records | klassik, ambient
+Music From Memory | ambient, elektronik
+Light in the Attic Records | folk, soul, ambient
+RVNG Intl. | experimentell, elektronik, ambient
+Ghostly International | elektronik, ambient
+Constellation Records | rock, experimentell
+Morr Music | indie, elektronik
+Type Records | ambient, experimentell
+Miasmah | ambient, experimentell
+Touch | experimentell, ambient
+Editions Mego | experimentell, elektronik
+PAN | elektronik, experimentell
+Raster-Media | elektronik, experimentell | Grischa Lichtenberger; Dasha Rush; Frank Bretschneider
+Shelter Press | experimentell, ambient
+Hyperdub | elektronik
+Planet Mu | elektronik
+Warp Records | elektronik
+Ninja Tune | elektronik, hiphop
+Rephlex Records | elektronik
+Tri Angle | elektronik
+Modern Love | elektronik
+L.I.E.S. | elektronik
+Livity Sound | elektronik | Peverelist; Forest Drive West; Azu Tiwaline
+Hessle Audio | elektronik | Pangaea; Blawan; Pearson Sound
+Timedance | elektronik | Batu; Metrist; Ploy
+AD 93 | elektronik, experimentell
+Hivern Discs | elektronik | John Talabot; C.P.I.; Pional
+Dekmantel | elektronik
+Rush Hour Recordings | elektronik
+Running Back | elektronik | Tiger & Woods; Krystal Klear; Roman Flügel
+Ostgut Ton | elektronik
+Tresor | elektronik
+Kompakt | elektronik, ambient
+Pampa Records | elektronik | DJ Koze; Isolée; Axel Boman
+Giegling | elektronik
+Smallville Records | elektronik | Moomin; Smallpeople; Christopher Rau
+Dial Records | elektronik
+Innervisions | elektronik
+Perlon | elektronik
+City Slang | indie
+Bureau B | elektronik, rock
+Tapete Records | indie
+Staatsakt | indie
+Italic Recordings | elektronik | Antonelli Electr.; Harmonious Thelonious; Popnoname
+Monkeytown Records | elektronik
+Leisure System | elektronik | Barker & Baumecker; Barker; Jimmy Edgar
+Sacred Bones Records | rock, experimentell, indie
+Dais Records | elektronik, experimentell
+Captured Tracks | indie
+Dead Oceans | indie, folk
+Jagjaguwar | indie, folk
+Secretly Canadian | indie
+Sub Pop | indie, rock
+Merge Records | indie
+Matador Records | indie
+4AD | indie
+Domino | indie
+Rough Trade Records | indie
+Bella Union | indie, folk
+Fire Records | indie, folk
+Fat Possum Records | indie, blues
+Polyvinyl Record Co. | indie
+Saddle Creek | indie, folk
+Carpark Records | indie
+Hardly Art | indie, punk
+Speedy Wunderground | indie, punk | Tiña; Honeyglaze; Heartworms
+Goner Records | punk, rock
+In the Red Records | punk, rock
+Dischord Records | punk
+La Vida Es un Mus | punk
+Deathwish Inc. | punk, metal
+Run for Cover Records | punk, indie
+Upset the Rhythm | punk, indie
+Southern Lord Records | metal
+Relapse Records | metal
+Profound Lore Records | metal
+20 Buck Spin | metal
+The Flenser | metal, rock | Have a Nice Life; Chat Pile; Planning for Burial
+Hydra Head Records | metal
+Neurot Recordings | metal, rock
+Paradise of Bachelors | folk
+Tompkins Square | folk
+No Quarter Records | folk, rock
+Three Lobed Recordings | folk, rock
+Mississippi Records | folk, blues, afro | Abner Jay; Michael Hurley; Marisa Anderson
+Basin Rock | folk | Julie Byrne; Juni Habel; Nadia Reid
+Topic Records | folk
+Smithsonian Folkways Recordings | folk, blues
+New West Records | folk, rock
+On-U Sound Records | reggae
+Greensleeves Records | reggae
+Soul Jazz Records | reggae, soul, elektronik
+Honest Jon's Records | reggae, elektronik, afro
+Jahtari | reggae, elektronik
+Pressure Sounds | reggae
+Studio One | reggae
+ZZK Records | latin, elektronik
+Names You Can Trust | latin, reggae | Combo Lulo; Mr. Bongo; Los Cumpleaños
+Vampisoul | latin, soul | Joe Bataan; Los Destellos; Fruko
+Far Out Recordings | latin, jazz
+Mr Bongo | latin, soul, afro
+Discos Fuentes | latin
+Buh Records | latin, experimentell
+Les Disques Bongo Joe | afro, latin | Yīn Yīn; Derya Yıldırım & Grup Şimşek; Cyril Cyril; Meridian Brothers
+Ostinato Records | afro | Groupe RTD; Noori & His Dorpa Band; Abu Obaida Hassan
+Habibi Funk Records | afro, soul
+Heavenly Sweetness | jazz, afro | Guts; Blundetto; Anthony Joseph
+Principe Discos | elektronik, afro
+Teklife | elektronik | DJ Taye; DJ Rashad; DJ Spinn
+Unseen Worlds | klassik, experimentell
+New Amsterdam Records | klassik
+Another Timbre | klassik, experimentell
+Bedroom Community | klassik, experimentell
+130701 | klassik, ambient | Max Richter; Dustin O’Halloran; Ian William Craig; Hauschka
+Cantaloupe Music | klassik
+Recital | klassik, experimentell
+WRWTFWW Records | ambient, elektronik | Midori Takada; Grauzone; Yutaka Hirose
+Temporary Residence | rock, ambient | Explosions in the Sky; Mono; Eluvium
+Beggars Banquet Records | indie
+Alien Transistor | indie, jazz | The Notwist; Rayon; Ms. John Soda

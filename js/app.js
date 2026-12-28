@@ -22,6 +22,7 @@ import * as O from './home.js';
 import * as K from './press.js';
 import * as G from './concerts.js';
 import { headliner } from './acts.js';
+import * as LT from './labeltipps.js';
 import { ODD } from './odd.js';
 import { bio, cachedBio } from './bio.js';
 import * as Y from './lists.js';
@@ -489,7 +490,7 @@ const quickAlbum = (a, sub) => { if (!lib.byId.has(a.id) && !L.peek(a.id)) L.see
 const listTiles = () => [...L.plainPlaylists().map(p => tile('#/playlist/' + p.id, cover(p.img), p.name, p.ownerName)), ...S.smarts().map(p => tile('#/smart/' + p.id, mosaic(smartAlbums(p)), S.smartName(p), 'Smarte Crate')), ...L.crates().map(p => tile('#/crate/' + p.id, mosaic(L.crateAlbums(p)), L.crateName(p), 'Crate', p.id))].slice(0, 30);
 function homeView() {
   const last = H.recentAlbums(wide.matches ? 8 : 6), news = D.releases('').filter(a => !D.rel.seen[a.id] && a.type !== 'single').slice(0, 14), ann = O.anniversaries(14), old = O.forgotten(wide.matches ? 12 : 8), top = H.most(30).artists.slice(0, 14), live = G.mine().slice(0, 6);
-  O.suggestAlbums(homeTick).catch(e => console.warn(e.message)); genreOfDay().catch(() => {}); H.pull().then(ok => { if (ok) homeTick(); }).catch(() => {}); K.pullPress(homeTick).catch(e => console.warn(e.message)); G.pullGigs(homeTick).catch(e => console.warn(e.message));
+  labelWarm(homeTick); O.suggestAlbums(homeTick).catch(e => console.warn(e.message)); genreOfDay().catch(() => {}); H.pull().then(ok => { if (ok) homeTick(); }).catch(() => {}); K.pullPress(homeTick).catch(e => console.warn(e.message)); G.pullGigs(homeTick).catch(e => console.warn(e.message));
   const said = K.picks(), why = O.home.rows.map(r => row(html`Weil du ${r.name} hörst`, r.items.map(shelfCard), { more: ['#/artist/' + r.id, 'Zum Künstler'] })), g = today.list;
   return html`${head('Start', wide.matches ? '' : gear)}
     ${last.length ? html`<h2 class="rowh first">Zuletzt gehört<a class="link" href="#/history">Verlauf</a></h2><div class="quicks">${last.map(x => quickAlbum(histAlbum(x), `${x.artists[0]?.name || ''} · ${since(x.t)}`))}</div>` : ''}
@@ -502,6 +503,7 @@ function homeView() {
     ${why[0] || ''}
     ${O.home.busy ? html`<p class="hint">Stelle Vorschläge zusammen …</p>` : ''}
     ${row('Neu von deinen Künstlern', news.map(a => seedCard(a.big ? { ...a, img: a.big } : a, html`${artistLinks(a.artists)}<br>${new Date(a.date + (a.date.length === 10 ? 'T12:00' : '')).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}`)), { more: ['#/releases', 'Alle'], cls: 'big' })}
+    ${row('Kennst du diese Labels?', LT.suggest(10).map(tipTile), { more: ['#/labels', 'Alle Labels'] })}
     ${row('Deine Playlists', listTiles(), { more: ['#/playlists', 'Alle'], cls: 'small' })}
     ${g.length ? html`<h2 class="rowh">Genre des Tages: ${pretty(today.g)}<a class="link" href="${exp(today.g)}">Entdecken</a></h2><div class="lead-grid">${g.slice(0, 9).map(shelfCard)}</div>` : ''}
     ${top.length > 3 ? html`<h2>Deine Künstler gerade</h2><div class="shelf faces" data-shelf="kuenstler">${top.map(([a]) => html`<a class="facet" href="${artistUrl(a)}">${face(a.id) ? cover(face(a.id), 'round') : html`<span class="cover round empty">${I.artist}</span>`}<span>${a.name}</span></a>`)}</div>` : ''}
@@ -707,9 +709,11 @@ const VIEWS = {
   },
   shelf: shelfView, doubles: doublesView, alarm: Ke.alarmView, worth: Ke.worthView, unheard: Ke.unheardView, spines: Ke.spinesView,
   labels: () => {
-    const f = B.followed(), my = B.myLabels(), url = n => '#/label/' + encodeURIComponent(n);
-    return html`${head('Labels', '', wide.matches ? '' : 'library')}${f.length ? html`<h2>Du folgst</h2><div class="grid">${f.map(l => { const m = my.find(x => B.key(x.name) === B.key(l.name)); return tile(url(l.name), m ? mosaic(m.albums) : cover(l.img), l.name, m ? `${nAlb(m.albums.length)} in deiner Mediathek` : 'Label'); })}</div>` : html`<p class="hint">Öffne ein Label und tippe auf „Folgen“. Neues von dort erscheint dann unter Neuerscheinungen.</p>`}
-      <h2>In deiner Mediathek</h2>${my.length ? html`<div class="grid">${my.slice(0, 120).map(l => tile(url(l.name), mosaic(l.albums), l.name, nAlb(l.albums.length)))}</div>` : spinner}`;
+    const f = B.followed(), my = B.myLabels(), tick = () => { if (route[0] === 'labels' && idle()) render(true); }; labelWarm(tick);
+    const of = n => my.find(x => B.key(x.name) === B.key(n))?.albums || [], new_ = LT.suggest(wide.matches ? 12 : 8);
+    return html`${head('Labels', '', wide.matches ? '' : 'library')}${f.length ? html`<h2>Du folgst</h2><div class="grid">${f.map(l => labelTile(l.name, of(l.name), { img: l.img }))}</div>` : html`<p class="hint">Öffne ein Label und tippe auf „Folgen“. Neues von dort erscheint dann unter Neuerscheinungen.</p>`}
+      ${new_.length ? html`<h2 class="rowh">Kennst du schon?<button class="link" data-act="label-mix">Andere zeigen</button></h2><p class="hint slim">Unabhängige Labels, die zu deiner Musik passen.</p><div class="grid">${new_.map(tipTile)}</div>` : ''}
+      <h2>In deiner Mediathek</h2>${my.length ? html`<div class="grid">${my.slice(0, 120).map(l => labelTile(l.name, l.albums))}</div>` : spinner}`;
   },
   years: () => html`${head('Jahre', gear, wide.matches ? '' : 'library')}${[...groupBy(L.shelf().sort(SORT.new[1]), decade)].map(([d, as]) => html`<h2><a href="#/decade/${d}">${decName(d)}</a></h2><div class="grid">${[...groupBy(as, a => a.year)].map(([y, v]) => tile('#/year/' + y, mosaic(v), y || 'Unbekannt', nAlb(v.length)))}</div>`)}`,
   year: y => html`${head(+y || 'Unbekannt', '', 'years')}${grid(L.shelf().filter(a => a.year === +y).sort(byArtist))}`,
@@ -717,6 +721,25 @@ const VIEWS = {
   crates: () => html`${head('Crates', plusBtn)}${L.crates().length + S.smarts().length ? html`<div class="grid">${S.smarts().map(p => { const as = smartAlbums(p); return tile('#/smart/' + p.id, mosaic(as), S.smartName(p), `Smart · ${nAlb(as.length)}`); })}${L.crates().map(p => { const as = L.crateAlbums(p); return tile('#/crate/' + p.id, mosaic(as), L.crateName(p), nAlb(as.length), p.id); })}</div>` : empty('Noch keine Crates', 'Eine Crate ist eine Kiste für Alben. In Spotify erscheint sie als private Playlist mit 📦 im Namen.', html`<button class="primary" data-act="new-crate">Crate anlegen</button>`)}`,
   playlists: () => html`${head('Playlists', gear)}<div class="grid">${L.plainPlaylists().map(p => tile('#/playlist/' + p.id, cover(p.img), p.name, p.ownerName))}</div>`,
 };
+/** Zwei, drei Genres, die ein Label am besten beschreiben: aus den eigenen Alben, sonst aus der Vorschlagsliste */
+function labelGenres(name, albums) {
+  const n = new Map(); [...albums, ...B.pageAlbums(name)].slice(0, 80).forEach(a => genres.subs(a).slice(0, 3).forEach((g, i) => n.set(g, (n.get(g) || 0) + 3 - i)));
+  return n.size ? [...n].sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => pretty(x[0])) : LT.tipOf(name)?.g || [];
+}
+/** Logo über den Covern: lädt es nicht, bleiben die Cover stehen */
+const labelArt = (name, imgs, logo = B.logoOf(name)) => html`<span class="lart">${mosaic(imgs.map(img => ({ img })))}${logo && !deadLogo.has(logo) ? html`<img class="llogo" src="${logo}" alt="Logo von ${name}" loading="lazy">` : ''}</span>`;
+const deadLogo = new Set(); document.addEventListener('error', e => { if (e.target.classList?.contains('llogo')) { deadLogo.add(e.target.getAttribute('src')); e.target.remove(); } }, true);
+const withYou = () => wide.matches ? 'in deiner Mediathek' : 'bei dir';
+const labelUrl = n => '#/label/' + encodeURIComponent(n);
+const labelTile = (name, albums, { img = '' } = {}) => tile(labelUrl(name), labelArt(name, albums.length ? albums.map(a => a.img) : [img]), name, html`${labelGenres(name, albums).slice(0, 2).join(', ')}<br>${albums.length ? `${nAlb(albums.length)} ${withYou()}` : ''}`);
+const tipTile = x => tile(labelUrl(x.name), labelArt(x.name, x.img, B.logoOf(x.name) || x.logo), x.name, html`${(x.g.length ? x.g : labelGenres(x.name, x.albums || [])).slice(0, 2).join(', ')}${x.place ? ` · ${x.place}` : ''}<br>${x.own ? `${nAlb(x.own)} ${withYou()}` : x.who.length ? `Mit ${x.who.slice(0, 2).join(' und ')}` : 'Neu für dich'}`);
+let labelsWarm = 0;
+/** Vorschläge, Infos und Logos im Hintergrund, höchstens einmal pro Stunde */
+function labelWarm(tick) {
+  if (Date.now() - labelsWarm < 36e5 || !lib.albums.length) return; labelsWarm = Date.now(); let t = 0;
+  LT.loadTips().then(() => { tick(); return LT.loadNear(); }).then(tick).catch(e => { labelsWarm = 0; console.warn(e.message); });
+  B.warmInfos(() => { clearTimeout(t); t = setTimeout(tick, 700); }).catch(e => console.warn(e.message));
+}
 const smartAlbums = p => S.matching(S.decode(p.desc), kindOf).sort(byArtist);
 function smartView(id) {
   const p = S.smarts().find(x => x.id === id);
@@ -742,8 +765,8 @@ async function labelView(name, put) {
 }
 function labelHead(p) {
   const i = B.cachedInfo(p.name) || B.cachedInfo(route[1]), n = route[1], logo = B.logoOf(n) || B.logoOf(p.name), web = (u, t) => u ? html`<a class="link" href="${u}" target="_blank" rel="noopener">${t}</a>` : '';
-  const facts = [i?.since && (i.until ? `${i.since} bis ${i.until}` : `Seit ${i.since}`), i?.place, `${nAlb(p.albums.length)}${p.busy ? ', Katalog wird geladen …' : ''}`].filter(Boolean).join(' · ');
-  return html`<div class="lhead"><button class="logo ${logo ? '' : 'none'}" data-act="logo-menu" data-name="${n}" title="Logo ändern" aria-label="Logo ändern">${logo ? html`<img src="${logo}" alt="Logo von ${p.name}">` : mosaic(p.albums)}</button>
+  const facts = [labelGenres(n, p.albums).join(', '), i?.since && (i.until ? `${i.since} bis ${i.until}` : `Seit ${i.since}`), i?.place || (i?.cc ? land(i.cc) : ''), `${nAlb(p.albums.length)}${p.busy ? ', Katalog wird geladen …' : ''}`].filter(Boolean).join(' · ');
+  return html`<div class="lhead"><button class="logo ${logo ? '' : 'none'}" data-act="logo-menu" data-name="${n}" title="Logo ändern" aria-label="Logo ändern">${logo ? labelArt(p.name, p.albums.map(a => a.img), logo) : mosaic(p.albums)}</button>
     <div><p class="sub">${facts}</p>${i?.text ? html`<p class="lead">${i.text}</p>` : ''}<p class="links">${web(i?.site, 'Website')}${web(i?.bandcamp, 'Bandcamp')}${web(i?.link, i?.link?.includes('discogs') ? 'Discogs' : 'Wikipedia')}</p></div></div>`;
 }
 async function crateView(id, put) {
@@ -1308,7 +1331,7 @@ const ACT = {
     } finally { b.classList.remove('wait'); }
   },
   'best-new': () => { prefs.bestNew = !prefs.bestNew; savePrefs(); render(true); }, 'best-more': () => { bestMax += 40; render(true); },
-  'press-set': b => { prefs[b.dataset.k] = b.dataset.v; pressMax = 40; savePrefs(); render(); }, 'press-more': () => { pressMax += 40; render(true); }, 'gig-more': () => { gigMax += 60; render(true); },
+  'press-set': b => { prefs[b.dataset.k] = b.dataset.v; pressMax = 40; savePrefs(); render(); }, 'press-more': () => { pressMax += 40; render(true); }, 'label-mix': () => { LT.another(); render(true); }, 'gig-more': () => { gigMax += 60; render(true); },
   'gig-info': async b => {
     const row = b.closest('.gig'), k = row.dataset.gig, show = () => { document.querySelectorAll('.gig').forEach(r => { if (r.dataset.gig === k) { r.querySelector('.gi')?.remove(); const g = G.gigs.list.find(x => gigKey(x) === k); if (g && gigOpen.has(k)) r.insertAdjacentHTML('beforeend', String(gigInfo(g))); r.querySelector('[data-act=gig-info]')?.setAttribute('aria-expanded', gigOpen.has(k)); } }); };
     if (gigOpen.has(k)) { gigOpen.delete(k); return show(); }
