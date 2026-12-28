@@ -43,6 +43,7 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/leute.js`: Produzenten und Musikern folgen, ihre neuen Alben erscheinen unter „Neuerscheinungen“
 - `js/merk.js`: kleine Listen, die über Spotify abgeglichen werden (private leere Playlists `⭐ Leute` und `⭐ Preisalarm`, der Inhalt steht in der Beschreibung)
 - Seitenmenü: `NAV` und `DIG` in `js/app.js`, verwandte Seiten sind Reiter (`GROUPS`)
+- `js/grob.js`: grobe Genres (Ambient, Folk, Indie …) für den Filter oben rechts bei Künstlern, Alben und im Plattenregal
 - Lautstärke: `volume()` in `js/player.js` regelt dieses Gerät oder das gewählte Spotify-Connect-Gerät
 - `js/concerts.js`, `data/gigs.json`: Konzerte in Berlin aus MusicBrainz (`node tools/build-gigs.mjs`), mit eigenem Schlüssel auch aus Ticketmaster. Der Vergleich mit den eigenen Künstlern läuft nur auf dem Gerät
 - `.github/workflows/taeglich.yml`: holt Kritiken, Bestenlisten und Konzerte zweimal am Tag neu

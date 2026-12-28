@@ -1,0 +1,44 @@
+// Grobe Genres für den Filter bei Künstlern, Alben und im Plattenregal. Ein Album kann in mehreren stehen: Indie Folk ist Indie und Folk.
+import { genres, NONE } from './genres.js';
+
+const MAP = [
+  ['Ambient', /ambient|\bdrone\b|new age/],
+  ['Folk', /folk(?!lore)|singer.?songwriter|americana/],
+  ['Indie', /indie|shoegaze|dream pop|\balternative|lo-?fi|slowcore|post-punk|new wave|post-rock|grunge/],
+  ['Electronic', /electro|techno|house|trance|\bedm\b|\bidm\b|drum and bass|dubstep|downtempo|trip.?hop|(uk|future|speed) garage|2-step|synth|breakbeat|jungle|\bbass\b|ambient/],
+  ['House & Techno', /house|techno|trance|\bacid\b|(uk|future|speed) garage/],
+  ['Hip-Hop', /hip.?hop|\brap\b|trap\b|boom bap|grime|drill|g-funk/],
+  ['R&B & Soul', /r&b|rnb|soul|motown|rhythm and blues/],
+  ['Funk & Disco', /(?<!g-)funk|disco|boogie/],
+  ['Jazz', /jazz|\w*bop\b|big band|swing/],
+  ['Klassik', /classical|baroque|opera|orchestra|romantic|chamber|minimalism/],
+  ['Rock', /(?<!indie |alternative |post-|punk |folk )rock(?!steady)|psychedelic|krautrock/],
+  ['Punk', /(?<!post.)punk|hardcore|\bemo\b/],
+  ['Metal', /metal|grindcore|djent/],
+  ['Pop', /(?<!indie |dream |k-|j-|hip |afro)pop\b|schlager|chanson/],
+  ['Reggae & Dub', /reggae(?!ton)|\bdub\b|\bska\b|dancehall|rocksteady/],
+  ['Karibik', /kompa|zouk|\bsoca\b|calypso|cadence|haiti|caribbean|biguine|gwo ka|mento\b|méringue|\brara\b/],
+  ['Latin', /latin|salsa|reggaeton|bossa|samba|cumbia|\bmpb\b|tango/],
+  ['Afro & Global', /afro|africa|highlife|kizomba|kuduro|amapiano|singeli|gqom|soukous|mbalax|semba|\bworld\b|\braï\b|k-pop|j-pop|ethio/],
+  ['Country', /country|bluegrass/],
+  ['Blues', /(?<!rhythm and )blues/],
+  ['Experimental', /experimental|avant|noise|industrial|musique concrète|free improvisation/],
+  ['Soundtrack', /soundtrack|\bscore\b|musical/],
+];
+const FROM = { 'Country & Folk': ['Folk', 'Country'], 'Indie & Alternative': ['Indie'], Reggae: ['Reggae & Dub'] }, NAMES = new Set(MAP.map(m => m[0]));
+const seen = new Map(), ofTag = t => { let l = seen.get(t); if (!l) seen.set(t, l = MAP.filter(m => m[1].test(t)).map(m => m[0])); return l; };
+const ofMain = m => FROM[m] || (NAMES.has(m) ? [m] : []);
+
+/** Nur die fünf stärksten Schlagworte zählen, sonst wäre am Ende alles auch „Rock“ */
+export function grobOf(a) {
+  const o = genres.overrides[a.id]; if (o) return new Set(ofMain(o));
+  const mine = genres.mine[a.artists[0]?.id]?.add?.length || 0, s = new Set(genres.subs(a).slice(0, 5 + mine).flatMap(ofTag)), m = genres.of(a);
+  if (m !== NONE && !(FROM[m]?.length > 1 && FROM[m].some(x => s.has(x)))) ofMain(m).forEach(x => s.add(x)); return s;
+}
+/** Künstler: was mindestens ein Drittel der eigenen Alben ausmacht, ohne Alben sein eigenes Genre */
+export function grobOfArtist(id, albums) {
+  if (!albums.length) return grobOf({ id: '', artists: [{ id }] });
+  const n = new Map(); albums.forEach(a => grobOf(a).forEach(g => n.set(g, (n.get(g) || 0) + 1))); return new Set([...n].filter(x => x[1] * 3 >= albums.length).map(x => x[0]));
+}
+export const fits = (set, want) => !want.length || want.some(g => set.has(g));
+export const countGrob = sets => { const n = new Map(); sets.forEach(s => s.forEach(g => n.set(g, (n.get(g) || 0) + 1))); return [...n].sort((a, b) => b[1] - a[1]); };

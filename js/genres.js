@@ -13,7 +13,7 @@ const MAP = [
   ['Ambient', /ambient|drone|new age/],
   ['Electronic', /electro|techno|house|trance|edm|\bidm\b|drum and bass|dubstep|downtempo|trip.?hop|(uk|future|speed) garage|2-step|synthwave|breakbeat|jungle|\bdance\b|\bbass\b/],
   ['Karibik', /kompa|konpa|compas|zouk|soca\b|calypso|cadence|haiti|caribbean|biguine|gwo ka|mento|méringue|\brara\b/],
-  ['Reggae', /reggae|\bdub\b|\bska\b|dancehall/],
+  ['Reggae', /reggae(?!ton)|\bdub\b|\bska\b|dancehall/],
   ['Latin', /latin|salsa|reggaeton|bossa|samba|cumbia|\bmpb\b|tango/],
   ['Afro & Global', /afro|african|highlife|kizomba|kuduro|amapiano|singeli|gqom|soukous|mbalax|semba|world|\braï\b|k-pop|j-pop/],
   ['Country & Folk', /country|folk|americana|bluegrass|singer.?songwriter/],
