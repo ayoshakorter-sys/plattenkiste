@@ -19,3 +19,8 @@ export const twin = title => {
   for (let k; (k = w.replace(TAIL, '')) !== w && k;) w = k;
   return w || words(title) || norm(title);
 };
+const VARIOUS = /^(various( artists)?|verschiedene interpreten|va)$/i;
+/** Künstlername zum Vergleichen: „Beatles, The“, „The Beatles“ und „Nena (2)“ von Discogs meinen dasselbe */
+export const who = s => { s = String(s || '').replace(/\s\(\d+\)$/, '').replace(/^(.*), (the|die|der|das)$/i, '$1'); return VARIOUS.test(s.trim()) ? 'various artists' : (bare(s.replace(/^the /i, '')) || norm(s)).replace(/ (and|und) /g, ' '); };
+/** Einzelne Namen aus „A, B & C“, der ganze zuerst */
+export const parts = s => [...new Set([s, ...String(s || '').split(/\s*(?:,|&|\+|\/| feat\.? | x | und | and | with )\s*/i)])].filter(Boolean);
