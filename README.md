@@ -28,6 +28,9 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/home.js`, `js/history.js`: Startseite mit Vorschlägen (ListenBrainz, Albumkatalog) und Wiedergabeverlauf (lokal, ergänzt um die letzten 50 Titel von Spotify)
 - `js/swipe.js`: Wischgesten auf dem iPhone (zurück, Warteschlange, Player)
 - `js/discover.js`: Neuerscheinungen und Playlist-Vorschläge (ListenBrainz)
+- `js/press.js`, `data/reviews.json`: besprochene Alben mit Bewertung, kurzem Anreißer und Link (Pitchfork, Musikexpress, Resident Advisor, Bandcamp Daily, ByteFM), gebaut mit `node tools/build-reviews.mjs`
+- `js/concerts.js`, `data/gigs.json`: Konzerte in Berlin aus MusicBrainz (`node tools/build-gigs.mjs`), mit eigenem Schlüssel auch aus Ticketmaster. Der Vergleich mit den eigenen Künstlern läuft nur auf dem Gerät
+- `.github/workflows/taeglich.yml`: holt Kritiken und Konzerte zweimal am Tag neu
 - `js/notes.js`: Notizen, nur lokal
 - `js/app.js`: Oberfläche
 - `native/main.swift`: Fenster, lokaler Server, Zugriff auf Apple Musik
