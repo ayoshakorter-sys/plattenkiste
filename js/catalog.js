@@ -5,11 +5,12 @@ import { api, preview } from './spotify.js';
 import { bare, shardOf, twin } from './shard.js';
 import * as N from './nummern.js';
 import { canon, allGenres } from './genres.js';
+import { mb } from './mbrainz.js';
 import { norm, sleep } from './util.js';
 
 const json = async (u, o) => { const r = await fetch(u, { signal: AbortSignal.timeout(20000), ...o }).catch(() => null); return r?.ok ? r.json().catch(() => null) : null; };
 const post = b => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
-export const mb = async (path, tries = 5) => { for (let i = 0; i < tries; i++) { const d = await json('https://musicbrainz.org/ws/2/' + path + '&fmt=json'); if (d) return d; await sleep(1100 + i * 400); } return null; };
+export { mb };
 /** Nummern: Spotify hat 22 Zeichen, „ap…“ ist ein Album bei Apple, „rg…“ eins bei MusicBrainz */
 export const isOpen = id => /^(ap\d+|rg[\w-]{22})$/.test(id || '');
 export const uuid = s => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/')); return [...b].map(c => c.charCodeAt(0).toString(16).padStart(2, '0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5'); };

@@ -2,7 +2,7 @@
 import { mb, uuid, artistEntry } from './catalog.js';
 import { canon, allGenres } from './genres.js';
 import { bare } from './shard.js';
-import { db, sleep } from './util.js';
+import { db } from './util.js';
 
 const DAY = 864e5, json = async u => { const r = await fetch(u, { signal: AbortSignal.timeout(15000) }).catch(() => null); return r?.ok ? r.json().catch(() => null) : null; };
 let store, known; const jobs = new Map();
@@ -25,7 +25,7 @@ async function byTitles(name, titles) {
   const same = x => bare(x) === bare(name) || x.trim().toLowerCase() === name.trim().toLowerCase();
   for (const t of titles.slice(0, 2)) {
     const d = await mb('release-group?' + new URLSearchParams({ query: `releasegroup:"${quote(t.replace(/\s*[([].*$/, '') || t)}" AND artist:"${quote(name)}"`, limit: 5 }), 3); if (!d) return null;
-    const hit = (d['release-groups'] || []).filter(r => bare(r.title) === bare(t)).flatMap(r => r['artist-credit'] || []).find(c => same(c.name) || same(c.artist.name)); if (hit) return hit.artist.id; await sleep(900);
+    const hit = (d['release-groups'] || []).filter(r => bare(r.title) === bare(t)).flatMap(r => r['artist-credit'] || []).find(c => same(c.name) || same(c.artist.name)); if (hit) return hit.artist.id;
   }
   const d = await mb('artist?' + new URLSearchParams({ query: `artist:"${quote(name)}"`, limit: 10 }), 3); if (!d) return null;
   const l = (d.artists || []).filter(a => same(a.name)); return l.length === 1 ? l[0].id : '';
@@ -54,7 +54,7 @@ async function build(id, name, titles) {
   const span = a?.['life-span'] || {}, person = a ? a.type === 'Person' || a.type === 'Character' : null, area = a?.['begin-area']?.name || a?.area?.name || '';
   const rel = f => [...new Set((a?.relations || []).filter(r => r.artist && f(r)).map(r => r.artist.name))].slice(0, 10), real = (a?.relations || []).find(r => r.artist && r.type === 'is person' && r.direction === 'backward')?.artist;
   let also = rel(r => r.type === 'is person' && r.direction === 'forward');
-  if (real) { await sleep(900); const p = await mb(`artist/${real.id}?inc=artist-rels`, 3); also = [...new Set((p?.relations || []).filter(r => r.artist && r.type === 'is person' && r.direction === 'forward' && r.artist.id !== a.id).map(r => r.artist.name))].slice(0, 10); }
+  if (real) { const p = await mb(`artist/${real.id}?inc=artist-rels`, 3); also = [...new Set((p?.relations || []).filter(r => r.artist && r.type === 'is person' && r.direction === 'forward' && r.artist.id !== a.id).map(r => r.artist.name))].slice(0, 10); }
   return { ok: 1, sure, ...(m !== null && { mbid: m || '' }), text: w?.text || '', kurz: e?.descriptions?.de?.value || '', place: area, cc: a?.country || '', person, from: (span.begin || '').slice(0, 4), to: (span.end || '').slice(0, 4), links, g, real: real?.name || '', also, with: rel(r => r.type === 'member of band' && r.direction === 'backward'), bands: rel(r => r.type === 'member of band' && r.direction === 'forward') };
 }
 /** Angaben zu einem Künstler, zwei Monate zwischengespeichert. null, wenn gerade niemand antwortet. */

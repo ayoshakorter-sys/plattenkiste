@@ -1,4 +1,5 @@
 // Spotify liefert privaten Apps keine Genres mehr. Quelle ist deshalb MusicBrainz (max. 1 Anfrage/Sekunde).
+import { mb, searchDown } from './mbrainz.js';
 import { db, norm, sleep } from './util.js';
 import { KNOWN } from './genrelist.js';
 
@@ -129,12 +130,11 @@ export function genreNow(a) {
   return looking.get(a.id);
 }
 
-async function lookup(name) {
+async function lookup(name, bg) {
   const q = `artist:"${name.replace(/["\\]/g, '\\$&')}"`;
-  const r = await fetch('https://musicbrainz.org/ws/2/artist?' + new URLSearchParams({ query: q, limit: 8, fmt: 'json' }));
-  if (!r.ok) throw new Error('MusicBrainz ' + r.status);
+  const d = await mb('artist?' + new URLSearchParams({ query: q, limit: 8 }), 1, bg); if (!d) throw new Error('MusicBrainz antwortet nicht');
   const n = norm(name), sum = a => (a.tags || []).reduce((s, t) => s + Math.max(0, t.count), 0);
-  const hit = ((await r.json()).artists || [])
+  const hit = (d.artists || [])
     .filter(a => norm(a.name) === n || (a.aliases || []).some(x => norm(x.name) === n))
     .sort((a, b) => sum(b) - sum(a))[0];
   const tags = (hit?.tags || []).filter(t => t.count > 0).sort((a, b) => b.count - a.count).slice(0, 12).map(t => [t.name.toLowerCase(), t.count]);
@@ -146,7 +146,7 @@ export async function artistMbid(a) {
   if (known?.mbid !== undefined) return known.mbid;
   for (let i = 0; i < 6; i++) {
     try { const r = await lookup(a.name); genres.artists[a.id] = merge({ ...known, ...r, cc: known?.cc || r.mcc || '' }); await db.set('genres', genres.artists); return r.mbid; }
-    catch { await sleep(1800); }
+    catch { if (searchDown()) return ''; await sleep(1800); }
   }
   return '';
 }
@@ -172,10 +172,9 @@ export async function fillGenres(albums, onUpdate) {
     let fails = 0;
     for (let i = 0; i < todo.length; i++) {
       genres.pending = todo.length - i;
-      try { const id = todo[i].id, r = await lookup(todo[i].name), e = genres.artists[id]; genres.artists[id] = merge({ ...e, ...r, cc: e?.cc || r.mcc || '' }); fails = 0; }
+      try { const id = todo[i].id, r = await lookup(todo[i].name, true), e = genres.artists[id]; genres.artists[id] = merge({ ...e, ...r, cc: e?.cc || r.mcc || '' }); fails = 0; }
       catch { if (++fails >= 20) break; await sleep(fails < 8 ? 2000 : 15000); i--; continue; }
       if (i % 5 === 4) { await db.set('genres', genres.artists); onUpdate(); }
-      await sleep(1100);
     }
     // Was jetzt noch ohne Genre ist, bei Apple nachsehen (erlaubt etwa 20 Anfragen pro Minute)
     const rest = open.filter(a => bare(a.id) && !genres.artists[a.id]?.apDone);

@@ -1,5 +1,5 @@
 import { IS_IOS, IS_APP } from './config.js';
-import { html, $, norm, cmp, sortName, time, toast, db, morph } from './util.js';
+import { html, $, norm, cmp, sortName, time, toast, db, morph, sleep } from './util.js';
 import { I } from './icons.js';
 import * as sp from './spotify.js';
 import * as L from './library.js';
@@ -69,11 +69,29 @@ const card = (a, sub, crate) => html`<div class="card ${sel?.has(a.id) ? 'sel' :
   <button class="fab more" data-act="album-menu" aria-label="Mehr zu ${a.name}">${I.more}</button>
   <span class="tick">${I.check}</span><a class="t" href="#/album/${a.id}" draggable="false">${favB.has(a.id) ? html`<i class="fv" title="Favorit">${I.starOn}</i>` : ''}${a.name}</a><div class="s">${sub ?? artistLinks(a.artists)}</div></div>`;
 // Große Raster: der sichtbare Anfang sofort, der Rest in Portionen gleich danach. Beim Zurückspringen (keep) alles auf einmal.
-let rests = [], whole = false;
-const grid = (as, sub, crate) => { L.seed(as); const cut = whole || as.length < 260 ? as.length : 160; if (cut < as.length) rests.push([as.slice(cut), sub, crate]); return html`<div class="grid" ${cut < as.length ? html`data-rest="${rests.length - 1}"` : ''}>${as.slice(0, cut).map(a => card(a, sub?.(a), crate))}</div>`; };
+// Der Rest steckt in Blöcken aus vollen Reihen (.blk): was weit weg ist, überspringt der Browser so am Stück, sonst ruckelt Rollen bei tausenden Alben.
+let rests = [], whole = false, colsAt = '';
+const cols = () => { // Spalten, die gerade nebeneinander passen
+  const v = $('#view'), w = v?.clientWidth || 0; if (cols.w === w && cols.n) return cols.n; if (!w) return 4;
+  const g = document.createElement('div'); g.className = 'grid'; g.style.cssText = 'visibility:hidden;height:0;overflow:hidden'; v.append(g); cols.n = getComputedStyle(g).gridTemplateColumns.split(' ').length; cols.w = w; g.remove(); return cols.n;
+};
+const cards = (as, sub, crate) => html`${as.map(a => card(a, sub?.(a), crate))}`, blk = (as, sub, crate) => html`<div class="blk">${cards(as, sub, crate)}</div>`;
+const grid = (as, sub, crate) => {
+  L.seed(as); if (as.length < 260) return html`<div class="grid">${cards(as, sub, crate)}</div>`;
+  const n = cols(), first = n * Math.ceil(120 / n), size = n * Math.ceil(48 / n), rest = as.slice(first), parts = []; colsAt = n;
+  if (!whole) { rests.push([rest, sub, crate, size]); return html`<div class="grid" data-rest="${rests.length - 1}">${cards(as.slice(0, first), sub, crate)}</div>`; }
+  for (let i = 0; i < rest.length; i += size) parts.push(blk(rest.slice(i, i + size), sub, crate));
+  return html`<div class="grid">${cards(as.slice(0, first), sub, crate)}${parts}</div>`;
+};
+/** Wie hoch ein Block ist, damit der Rollbalken stimmt, bevor er gezeichnet wurde */
+const blkHeight = g => { const c = g?.querySelectorAll(':scope>.card'); if (!c?.length || !cols.n) return; const h = (g.firstElementChild.offsetHeight + parseFloat(getComputedStyle(g).rowGap || 0)) * Math.ceil(48 / cols.n); if (h > 100) document.documentElement.style.setProperty('--blk', Math.round(h) + 'px'); };
+let widthT; addEventListener('resize', () => { clearTimeout(widthT); widthT = setTimeout(() => { if ($('#view .blk') && cols() !== colsAt) render(true); }, 250); });
+let rolled = 0; document.addEventListener('scroll', () => { rolled = performance.now(); }, { capture: true, passive: true });
 function fillRests(me) {
-  const b = $('#view .grid[data-rest]'); if (!b || me !== seq) return; const [as, sub, crate] = rests[+b.dataset.rest], part = as.splice(0, 240);
-  b.insertAdjacentHTML('beforeend', html`${part.map(a => card(a, sub?.(a), crate))}`); if (!as.length) { b.removeAttribute('data-rest'); paint(); } setTimeout(() => fillRests(me), 24);
+  // Beim Rollen Pause, außer das Ende kommt in Sicht
+  if (me !== seq) return; const v = $('#view'), near = v.scrollHeight - v.scrollTop < v.clientHeight * 5; if (!near && performance.now() - rolled < 160) return setTimeout(() => fillRests(me), 120);
+  const b = $('.grid[data-rest]', v); if (!b) return; const [as, sub, crate, size] = rests[+b.dataset.rest]; if (!$('.blk', b)) blkHeight(b);
+  for (let i = 0; i < (near ? 3 : 1) && as.length; i++) b.insertAdjacentHTML('beforeend', blk(as.splice(0, size), sub, crate)); if (!as.length) { b.removeAttribute('data-rest'); paint(); } setTimeout(() => fillRests(me), 24);
 }
 const empty = (t, s, btn) => html`<div class="empty-state"><h3>${t}</h3><p>${s}</p>${btn}</div>`;
 const spinner = html`<div class="spinner" role="status" aria-label="Lädt"></div>`;
@@ -83,9 +101,9 @@ const backBar = html`<header class="head"><button class="back" data-act="back">$
 const gear = html`<button class="icon" data-act="settings" aria-label="Einstellungen">${I.gear}</button>`;
 
 // Seitenmenü: nur das Wichtigste, Verwandtes liegt als Reiter auf derselben Seite (GROUPS)
-const NAV = [['artists', 'Künstler', I.artist], ['albums', 'Alben', I.album], ['labels', 'Labels', I.label], ['shelf', 'Sammlung', I.disc], ['history', 'Verlauf', I.clock]];
+const NAV = [['recent', 'Zuletzt hinzugefügt', I.added], ['artists', 'Künstler', I.artist], ['albums', 'Alben', I.album], ['labels', 'Labels', I.label], ['shelf', 'Sammlung', I.disc], ['history', 'Verlauf', I.clock]];
 const DIG = [['dig', 'Entdecken', I.compass], ['genres', 'Genres', I.genre], ['releases', 'Neuerscheinungen', I.fresh], ['press', 'Kritiken', I.press], ['gigs', 'Konzerte in Berlin', I.gig]];
-const GROUPS = [[['albums', 'Alben'], ['spines', 'Plattenregal']], [['shelf', 'Sammlung'], ['scan', 'Plattenladen'], ['alarm', 'Preisalarm'], ['worth', 'Wert']], [['history', 'Verlauf'], ['review', 'Rückblick'], ['unheard', 'Ungehört']], [['dig', 'Kiste'], ['time', 'Zeitmaschine'], ['kexp', 'Im Radio'], ['gaps', 'Dir fehlt']], [['press', 'Kritiken'], ['best', 'Best of']]];
+const GROUPS = [[['shelf', 'Sammlung'], ['scan', 'Plattenladen'], ['alarm', 'Preisalarm'], ['worth', 'Wert']], [['history', 'Verlauf'], ['review', 'Rückblick'], ['unheard', 'Ungehört']], [['dig', 'Kiste'], ['time', 'Zeitmaschine'], ['kexp', 'Im Radio'], ['gaps', 'Dir fehlt']], [['press', 'Kritiken'], ['best', 'Best of']]];
 const groupOf = r => GROUPS.find(g => g.some(x => x[0] === r)), PARENT = { artist: 'artists', label: 'labels', genre: 'genres', explore: 'genres' };
 const reiter = () => { const g = groupOf(route[0])?.filter(x => x[0] !== 'best' || Y.open()); return g?.length > 1 ? html`<div class="seg reiter">${g.map(([r, t]) => html`<a href="#/${r}" class="${route[0] === r ? 'on' : ''}">${t}</a>`)}</div>` : ''; };
 const SELECTABLE = ['recent', 'albums', 'genre', 'year', 'decade', 'crate', 'smart', 'favorites', 'releases', 'label'];
@@ -173,7 +191,7 @@ function editSubs(albums) {
   draw(); dlg.showModal(); dlg.addEventListener('close', () => render(true), { once: true });
 }
 
-// ---------- Grober Genre-Filter, gilt für Künstler, Alben und Plattenregal zusammen ----------
+// ---------- Grober Genre-Filter, gilt für Künstler und Alben zusammen ----------
 const grobBtn = kurz => html`<button class="chip grob ${prefs.grob.length ? 'on' : ''}" data-act="grob" aria-label="Nach Genre filtern" title="Nach Genre filtern">${I.filt}${kurz ? '' : 'Genre'}${prefs.grob.length ? html`<b>${prefs.grob.length}</b>` : ''}</button>`;
 const grobChips = () => prefs.grob.length ? html`<div class="chips subs small gchips">${prefs.grob.map(g => html`<button class="yes" data-act="grob-off" data-g="${g}" aria-label="Filter ${g} entfernen">${g} ${I.close}</button>`)}</div>` : '';
 function grobBy() { const m = new Map(); L.shelf().forEach(a => { const k = a.artists[0]?.id || '~' + a.artists[0]?.name; (m.get(k) || m.set(k, []).get(k)).push(a); }); return a => grobOfArtist(a.id, [...new Set([a.id, ...(a.ids || [])])].flatMap(i => m.get(i) || [])); }
@@ -396,6 +414,17 @@ const tile = (href, art, t, s, drop) => html`<a class="card tile" href="${href}"
 const nAlb = n => `${n} ${n === 1 ? 'Album' : 'Alben'}`;
 const plusBtn = html`<button class="icon tint" data-act="new-crate" aria-label="Neue Crate">${I.plus}</button>`;
 const recent = n => L.shelf().sort(SORT.added[1]).slice(0, n);
+let recentMax = 200;
+/** Neu in der Mediathek, nach Zeit gegliedert */
+function recentView() {
+  const all = recent(1e5), l = all.slice(0, recentMax), parts = new Map(), now = new Date(), start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (!all.length) return html`${head('Zuletzt hinzugefügt', gear, wide.matches ? '' : 'library')}${lib.progress || !lib.me ? spinner : empty('Noch nichts da', 'Alben, die du mit + zu deiner Mediathek hinzufügst, stehen hier oben.')}`;
+  for (const a of l) {
+    const d = new Date(a.added || 0), t = d.getTime(), k = !a.added ? 'Früher' : t >= start ? 'Heute' : t >= start - 6 * 864e5 ? 'In den letzten 7 Tagen' : t >= start - 29 * 864e5 ? 'In den letzten 30 Tagen' : d.toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+    parts.has(k) ? parts.get(k).push(a) : parts.set(k, [a]);
+  }
+  return html`${head('Zuletzt hinzugefügt', gear, wide.matches ? '' : 'library')}${[...parts].map(([k, x], i) => html`<h2 class="${i ? '' : 'first'}">${k}</h2>${grid(x)}`)}${all.length > l.length ? html`<button class="pill" data-act="recent-more">Ältere anzeigen</button>` : ''}`;
+}
 
 const exp = g => '#/explore/' + encodeURIComponent(canon(g));
 const genreChips = () => { const c = subCounts(L.shelf()).slice(0, 40); return c.length ? html`<h2>Deine Subgenres</h2><div class="chips subs nav">${c.map(([s, n]) => html`<a href="${exp(s)}">${pretty(s)} <small>${n}</small></a>`)}</div>` : ''; };
@@ -582,10 +611,13 @@ const gigRow = (g, here) => {
   return html`<div class="gig" data-gig="${k}">${cal(g.d)}<span class="tt"><span>${who.length ? artistLinks(who.slice(0, 3)) : html`<a href="${artistUrl({ name: headliner(g) })}">${g.n}</a>`}${who[0]?.w > 1 ? html` <i class="fv" title="${who[0].w === 3 ? 'Favorit' : 'Du folgst'}">${I.starOn}</i>` : ''}</span>${more ? html`<small class="gx">${more}</small>` : ''}<small>${[g.p, gigWhen(g)].filter(Boolean).join(' · ')}</small></span>${here === true ? '' : html`<button class="icon tint" data-act="gig-info" aria-expanded="${gigOpen.has(k) ? 'true' : 'false'}" aria-label="Wer ist das?" title="Wer ist das?">${I.down}</button>`}${/^https:/.test(g.u) ? web(g.u, g.s === 'tm' || g.s === 'so36' ? 'Tickets' : 'Infos', 'link') : ''}${here !== true && gigOpen.has(k) ? gigInfo(g) : ''}</div>`;
 };
 let gigMax = 60;
+// Ein Club zeigt immer sein ganzes Programm, eigene Künstler tragen darin den Stern
+function showClub(p) { prefs.gigP = p; gigMax = 60; savePrefs(); if (route[1] === 'all') render(); else location.hash = '#/gigs/all'; setTimeout(() => $('.srcs .yes')?.scrollIntoView({ inline: 'center', block: 'nearest' }), 150); }
 function gigsView(tab) {
   const tick = () => { if (route[0] === 'gigs' && idle()) render(true); }; G.pullGigs(tick).catch(e => console.warn(e.message));
-  const all = tab === 'all', places = G.places(), at = places.some(x => x[0] === prefs.gigP) ? prefs.gigP : '', l = (all ? G.upcoming() : G.mine()).filter(g => !at || g.p === at), months = groupBy(l.slice(0, gigMax), g => g.d.slice(0, 7));
-  return html`${head('Konzerte in Berlin', '', wide.matches ? '' : 'library')}<div class="filters"><div class="seg"><a href="#/gigs" class="${all ? '' : 'on'}">Deine Künstler</a><a href="#/gigs/all" class="${all ? 'on' : ''}">Alle</a></div>${places.length ? html`<select data-pref="gigP" aria-label="Ort" class="${at ? 'set' : ''}"><option value="">Alle Orte</option>${places.map(([p, n]) => html`<option value="${p}" ${at === p ? html`selected` : ''}>${p} (${n})</option>`)}</select>` : ''}</div>
+  const all = tab === 'all', places = G.places(), at = all && places.some(x => x[0] === prefs.gigP) ? prefs.gigP : '', big = new Set([...places].sort((a, b) => b[1] - a[1]).slice(0, 18).map(x => x[0])), rest = places.filter(x => !big.has(x[0])), l = (all ? G.upcoming() : G.mine()).filter(g => !at || g.p === at), months = groupBy(l.slice(0, gigMax), g => g.d.slice(0, 7));
+  return html`${head('Konzerte in Berlin', '', wide.matches ? '' : 'library')}<div class="filters"><div class="seg"><a href="#/gigs" class="${all ? '' : 'on'}">Deine Künstler</a><a href="#/gigs/all" class="${all ? 'on' : ''}">Alle</a></div></div>
+    ${places.length ? html`<div class="chips subs nav srcs"><button data-act="gig-p" data-p="" class="${all && !at ? 'yes' : ''}">Alle Clubs</button>${places.filter(x => big.has(x[0])).map(([p, n]) => html`<button data-act="gig-p" data-p="${p}" class="${at === p ? 'yes' : ''}">${p} <small>${n}</small></button>`)}${rest.length ? html`<select data-pref="gigP" aria-label="Weitere Orte" class="${rest.some(x => x[0] === at) ? 'set' : ''}"><option value="">Weitere Orte</option>${rest.map(([p, n]) => html`<option value="${p}" ${at === p ? html`selected` : ''}>${p} (${n})</option>`)}</select>` : ''}</div>` : ''}
     ${G.gigs.error ? html`<p class="hint">${G.gigs.error}</p>` : ''}
     ${[...months].map(([m, x]) => html`<h2>${new Date(m + '-15').toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</h2><div class="gigs">${x.map(g => gigRow(g))}</div>`)}${l.length > gigMax ? html`<button class="pill wide" data-act="gig-more">Mehr anzeigen</button>` : ''}
     ${l.length ? '' : G.gigs.busy ? spinner : empty('Gerade kein Termin', all ? 'Ich habe keine kommenden Konzerte gefunden.' : `Von Künstlern, denen du folgst oder die in deiner Mediathek sind, kenne ich gerade keinen Termin${at ? ' an diesem Ort' : ' in Berlin'}.`)}
@@ -687,14 +719,14 @@ async function bandcamp(a) {
   const win = IS_APP ? null : window.open('about:blank', '_blank'), go = u => { if (win) { win.opener = null; win.location = u; } else location.href = u; };
   let url = 'https://bandcamp.com/search?' + new URLSearchParams({ q: `${artistNames(a)} ${a.name}` });
   try {
-    const id = genres.artists[a.artists[0].id]?.mbid; if (id) { const r = await fetch(`https://musicbrainz.org/ws/2/artist/${id}?inc=url-rels&fmt=json`, { signal: AbortSignal.timeout(4000) }); const u = r.ok && (await r.json()).relations?.find(k => /^https:\/\/[\w-]+\.bandcamp\.com\/?$/.test(k.url?.resource)); if (u) url = u.url.resource; }
+    const id = genres.artists[a.artists[0].id]?.mbid; if (id) { const u = (await Promise.race([C.mb(`artist/${id}?inc=url-rels`, 1), sleep(4000)]))?.relations?.find(k => /^https:\/\/[\w-]+\.bandcamp\.com\/?$/.test(k.url?.resource)); if (u) url = u.url.resource; }
   } catch { /* dann eben die Suche */ }
   go(url);
 }
 
 const VIEWS = {
   library: () => html`${head('Mediathek', gear)}<div class="rows">${[...NAV, ['favorites', 'Favoriten', I.star]].map(([r, t, ic]) => html`<a href="#/${r}">${ic}<span>${t}</span></a>`)}</div><h2>Stöbern</h2><div class="rows">${DIG.map(([r, t, ic]) => html`<a href="#/${r}">${ic}<span>${t}</span></a>`)}</div>${lib.progress ? html`<p class="hint">Lade Alben: ${lib.progress[0]} von ${lib.progress[1]}</p>` : ''}<h2>Zuletzt hinzugefügt</h2>${lib.albums.length ? grid(recent(40)) : spinner}`,
-  recent: () => html`${head('Zuletzt hinzugefügt', gear)}${lib.albums.length ? grid(recent(120)) : spinner}`,
+  recent: recentView,
   albums: albumsView,
   favorites: () => {
     const as = favArtists().sort((a, b) => cmp(sortName(a.name), sortName(b.name))), al = L.favAlbums().map(a => lib.byId.get(a.id) || a).sort(byArtist), ts = L.favTracks(), n = favMax;
@@ -707,7 +739,7 @@ const VIEWS = {
     const cs = subCounts(all).filter(([s, c]) => s === sub || (c < all.length && s !== canon(g)));
     return html`${head(sub ? pretty(sub) : g, html`<a class="pill follow" href="${exp(sub || g)}">${I.compass}Entdecken</a><span class="count">${nAlb(as.length)}</span>`, 'genres')}${cs.length ? html`<div class="chips subs nav"><a href="${u}" class="${sub ? '' : 'yes'}">Alle</a>${cs.slice(0, 60).map(([s, c]) => html`<a href="${u}/${encodeURIComponent(s)}" class="${s === sub ? 'yes' : ''}">${pretty(s)} <small>${c}</small></a>`)}</div>` : ''}${grid(as)}`;
   },
-  shelf: shelfView, doubles: doublesView, alarm: Ke.alarmView, worth: Ke.worthView, unheard: Ke.unheardView, spines: Ke.spinesView,
+  shelf: shelfView, doubles: doublesView, alarm: Ke.alarmView, worth: Ke.worthView, unheard: Ke.unheardView,
   labels: () => {
     const f = B.followed(), my = B.myLabels(), tick = () => { if (route[0] === 'labels' && idle()) render(true); }; labelWarm(tick);
     const of = n => my.find(x => B.key(x.name) === B.key(n))?.albums || [], new_ = LT.suggest(wide.matches ? 12 : 8);
@@ -793,7 +825,7 @@ function suggestBox(p) {
 }
 // ---------- Neuerscheinungen und Warteschlange ----------
 function releasesView() {
-  Le.pullLeute(() => { if (route[0] === 'releases' && idle()) render(true); }).catch(e => console.warn(e.message));
+  Le.pullLeute(() => { if (route[0] === 'releases' && idle()) render(true); }, false).catch(e => console.warn(e.message));
   const { rel } = D, day = d => new Date(Date.now() - d * 864e5).toISOString().slice(0, 10), as = D.releases(prefs.relFav).filter(a => !rel.seen[a.id] && (!prefs.relKind || (prefs.relKind === 'album') === (a.type === 'album')));
   const g = [['Diese Woche', a => a.date > day(7)], ['Letzte 30 Tage', a => a.date <= day(7) && a.date > day(30)], ['Davor', a => a.date <= day(30)]];
   const seg = (k, o) => html`<div class="seg">${o.map(([v, t]) => html`<button data-act="rel-set" data-k="${k}" data-v="${v}" class="${String(prefs[k] || '') === v ? 'on' : ''}">${t}</button>`)}</div>`;
@@ -1243,6 +1275,7 @@ const ACT = {
   random: () => { const links = [...document.querySelectorAll('#view .card[data-album]')]; if (links.length) location.hash = '#/album/' + links[Math.floor(Math.random() * links.length)].dataset.album; },
   fav: async b => { b.disabled = true; b.innerHTML = b.getAttribute('aria-pressed') === 'true' ? I.star : I.starOn; try { await fav(b.dataset.kind, b.dataset.id, b.dataset.name); } catch (e) { render(true); throw e; } },
   'fav-track': b => favTrack(ST.get(b.dataset.k)),
+  'recent-more': () => { recentMax += 300; render(true); },
   'fav-more': () => { favMax = 1e4; render(true); },
   'fav-play': () => P.playList(L.favTracks().map(t => t.uri).filter(Boolean)),
   'track-menu': (b, x, y) => { const r = b.closest('.track'); trackMenu(TR.get(r.dataset.uri), x, y, r.dataset.list); },
@@ -1331,7 +1364,7 @@ const ACT = {
     } finally { b.classList.remove('wait'); }
   },
   'best-new': () => { prefs.bestNew = !prefs.bestNew; savePrefs(); render(true); }, 'best-more': () => { bestMax += 40; render(true); },
-  'press-set': b => { prefs[b.dataset.k] = b.dataset.v; pressMax = 40; savePrefs(); render(); }, 'press-more': () => { pressMax += 40; render(true); }, 'label-mix': () => { LT.another(); render(true); }, 'gig-more': () => { gigMax += 60; render(true); },
+  'press-set': b => { prefs[b.dataset.k] = b.dataset.v; pressMax = 40; savePrefs(); render(); }, 'press-more': () => { pressMax += 40; render(true); }, 'label-mix': () => { LT.another(); render(true); }, 'gig-p': b => showClub(b.dataset.p), 'gig-more': () => { gigMax += 60; render(true); },
   'gig-info': async b => {
     const row = b.closest('.gig'), k = row.dataset.gig, show = () => { document.querySelectorAll('.gig').forEach(r => { if (r.dataset.gig === k) { r.querySelector('.gi')?.remove(); const g = G.gigs.list.find(x => gigKey(x) === k); if (g && gigOpen.has(k)) r.insertAdjacentHTML('beforeend', String(gigInfo(g))); r.querySelector('[data-act=gig-info]')?.setAttribute('aria-expanded', gigOpen.has(k)); } }); };
     if (gigOpen.has(k)) { gigOpen.delete(k); return show(); }
@@ -1410,6 +1443,7 @@ document.addEventListener('change', e => {
   if (t.dataset.imp) guard(() => { const p = M.toggleRow(+t.dataset.imp), b = $('[data-act=imp-save]'); if (b) { b.textContent = saveLabel(); b.disabled = M.imp.running || !selected().length; } return p; });
   if (t.id === 'imp-min') guard(async () => { await M.setMin(+t.value); render(true); });
   if (t.dataset.note) guard(() => notes.set(t.dataset.note, t.value));
+  if (t.dataset.pref === 'gigP') return showClub(t.value);
   if (t.dataset.pref) { prefs[t.dataset.pref] = t.value; savePrefs(); render(); }
   if (t.matches('.seek')) { t.classList.remove('dragging'); t.blur(); guard(() => P.seek(+t.value)); }
   if (t.matches('.vol')) { t.classList.remove('dragging'); t.blur(); if (+t.value !== player.vol) guard(() => P.volume(+t.value)); }
@@ -1434,7 +1468,7 @@ const ownTick = () => { if (['shelf', 'albums'].includes(route[0]) && idle()) re
 const relTick = () => { if (route[0] === 'releases' && idle()) render(true); else if ($('#side')) drawSide(); };
 const idle = () => menu.hidden && !dlg.open && !sel && !$('.moving') && !document.activeElement?.matches('textarea,#gq') && !document.activeElement?.matches('select');
 function onSync(onlySide) { if (!$('#side')) return; if (onlySide === true && lib.albums.length) drawSide(); else if (LISTY.includes(route[0]) && idle()) render(true); else drawSide(); }
-function genreTick() { if (!$('#side')) return; if (idle() && (['genres', 'genre', 'smart', 'crates'].includes(route[0]) || (route[0] === 'albums' && (prefs.grob.length || prefs.cc || Object.keys(prefs.subs).length || prefs.sort === 'genre')) || (['artists', 'spines'].includes(route[0]) && prefs.grob.length))) render(true); else drawSide(); }
+function genreTick() { if (!$('#side')) return; if (idle() && (['genres', 'genre', 'smart', 'crates'].includes(route[0]) || (route[0] === 'albums' && (prefs.grob.length || prefs.cc || Object.keys(prefs.subs).length || prefs.sort === 'genre')) || (route[0] === 'artists' && prefs.grob.length))) render(true); else drawSide(); }
 const FRESH = 3 * 60000;
 async function syncNow(force) {
   // Mit gespeichertem Stand ist ein misslungener Abgleich kein Drama: weiter anzeigen, später erneut

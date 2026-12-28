@@ -27,6 +27,7 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/radio.js`: Titel- und Künstler-Radio über ListenBrainz, ohne Spotify-Anfragen
 - `js/explore.js`: Genre-Seiten zum Reinhören, Stammbaum, ähnliche Genres
 - `js/odd.js`: schräge Genres mit je einem Satz, für die Seite „Genres“
+- `js/mbrainz.js`: eine Schlange für alle Anfragen an MusicBrainz (höchstens eine pro Sekunde, Sichtbares zuerst, bei überlasteter Suche kurz Pause)
 - `js/bio.js`: Infoblock auf Künstlerseiten (Wikidata, Wikipedia, MusicBrainz), zwei Monate zwischengespeichert
 - `data/genres.json`: fertiger Genre-Katalog, gebaut mit `node tools/build-genres.mjs` (Daten: Wikidata, CC0; Texte: Wikipedia, CC BY-SA 4.0, Quelle je Genre verlinkt)
 - `data/albums.json`: wichtige Alben je Genre, gebaut mit `tools/build-albums.mjs` (Aufruf steht oben in der Datei). Genre-Stimmen: MusicBrainz (CC BY-NC-SA 3.0), Hörerzahlen: ListenBrainz, Bekanntheit: Wikidata (CC0)
@@ -40,13 +41,13 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/credits.js` (Mitwirkende und Samples, MusicBrainz), `js/lyrics.js` (Songtexte, LRCLIB), `js/kexp.js` (Radio-Playlist, KEXP), `js/needle.js` (Reinhören)
 - `js/vinyl.js`: Vinyl-Pressungen und Preise von Discogs, nur mit eigenem Discogs-Schlüssel, nicht dauerhaft gespeichert
 - Künstler: gleicher Name in der Mediathek gilt als ein Künstler, auch wenn Spotify zwei Nummern führt (`folk()` in `js/library.js`). „Aus Mediathek entfernen“ nimmt alle Alben, das Folgen und den Stern weg; zum Entfolgen braucht die Anmeldung `user-follow-modify`
-- `js/keller.js`: Seiten Plattenladen, Preisalarm, Wert, Ungehört, Plattenregal und Künstler-Netz. Dazu gehören `js/barcode.js` (eigener Strichcode-Leser, Kamera nur im Browser und auf dem iPhone), `js/alarm.js` (Preisalarm und Wert), `js/regal.js` (Farben der Plattenrücken) und `js/netz.js` (Verbindungen aus MusicBrainz)
+- `js/keller.js`: Seiten Plattenladen, Preisalarm, Wert, Ungehört und Künstler-Netz. Dazu gehören `js/barcode.js` (eigener Strichcode-Leser, Kamera nur im Browser und auf dem iPhone), `js/alarm.js` (Preisalarm und Wert) und `js/netz.js` (Verbindungen aus MusicBrainz)
 - `js/labels.js`, `data/l/`: Label-Seiten. Nummer, Logo, Gründung und Links stehen im eigenen Verzeichnis (Wikidata, `node tools/build-labels.mjs`, jeden Montag neu), deshalb braucht die App die Suche von MusicBrainz kaum noch
 - `js/labeltipps.js`, `data/labeltipps.json`: „Kennst du schon?“, unabhängige Labels passend zur eigenen Musik. Die Auswahl steht in `tools/labeltipps.txt`, gerechnet wird nur auf dem Gerät
 - `js/leute.js`: Produzenten und Musikern folgen, ihre neuen Alben erscheinen unter „Neuerscheinungen“
 - `js/merk.js`: kleine Listen, die über Spotify abgeglichen werden (private leere Playlists `⭐ Leute` und `⭐ Preisalarm`, der Inhalt steht in der Beschreibung)
 - Seitenmenü: `NAV` und `DIG` in `js/app.js`, verwandte Seiten sind Reiter (`GROUPS`)
-- `js/grob.js`: grobe Genres (Ambient, Folk, Indie …) für den Filter oben rechts bei Künstlern, Alben und im Plattenregal
+- `js/grob.js`: grobe Genres (Ambient, Folk, Indie …) für den Filter oben rechts bei Künstlern und Alben
 - Lautstärke: `volume()` in `js/player.js` regelt dieses Gerät oder das gewählte Spotify-Connect-Gerät
 - `js/concerts.js`, `js/acts.js`, `data/gigs.json`: Konzerte in Berlin aus den Programmen der Clubs (`tools/klubs.mjs`), von Digital in Berlin und MusicBrainz (`node tools/build-gigs.mjs`), mit eigenem Schlüssel auch aus Ticketmaster. Fällt eine Quelle aus, bleibt ihr letzter Stand. Der Vergleich mit den eigenen Künstlern läuft nur auf dem Gerät
 - `.github/workflows/taeglich.yml`: holt Kritiken, Bestenlisten und Konzerte zweimal am Tag neu

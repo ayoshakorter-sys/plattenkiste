@@ -29,4 +29,4 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add data/reviews.json data/gigs.json data/listen.json data/l data/labeltipps.json
-          git diff --cached --quiet || { git commit -m 'Kritiken und Konzerte aktualisiert'; git pull --rebase; git push; }
+          git diff --cached --quiet || { git commit -m 'Kritiken und Konzerte aktualisiert'; git pull --rebase -X theirs; git push; }

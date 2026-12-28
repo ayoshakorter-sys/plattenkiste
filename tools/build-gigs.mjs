@@ -3,7 +3,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { KLUBS, read } from './klubs.mjs';
 import { acts } from '../js/acts.js';
-const FILE = new URL('../data/gigs.json', import.meta.url), UA = 'Plattenkiste/2.4 (private music library app)', sleep = ms => new Promise(r => setTimeout(r, ms)), day = plus => new Date(Date.now() + plus * 864e5).toISOString().slice(0, 10);
+const FILE = new URL('../data/gigs.json', import.meta.url), UA = 'Plattenkiste/2.6 (private music library app)', sleep = ms => new Promise(r => setTimeout(r, ms)), day = plus => new Date(Date.now() + plus * 864e5).toISOString().slice(0, 10);
 const old = JSON.parse(await readFile(FILE, 'utf8').catch(() => '[]'));
 async function page(u, optional) {
   let why; for (let i = 0; i < 3; i++) { if (i) await sleep(4000 * i); const r = await fetch(u, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(30000) }).catch(e => ({ ok: false, status: e.message })); if (r.ok) return r.text(); why = r.status; if ([401, 403, 404, 410].includes(why)) break; }
@@ -27,8 +27,10 @@ async function source(s, f) {
 const lists = await Promise.all([...Object.keys(KLUBS).map(k => source(k, () => read(k, page))), source('mb', musicbrainz)]);
 // Derselbe Abend aus zwei Quellen: der erste (das Haus selbst) bleibt und übernimmt, was der zweite mehr weiß
 const days = new Map(), out = [], hall = s => (s || '').toLowerCase().replace(/[^a-zäöüß0-9]/g, '').slice(0, 6);
+// Sammelstellen nennen denselben Abend oft anders („Dustown XVIII“ statt „Dustown Fest“): hat das Haus an dem Tag genau ein Konzert, ist es das
+const only = (l, g) => { const h = g.s === 'mb' && g.p ? l.filter(x => x.s !== 'mb' && x.s !== 'dib' && hall(x.p) === hall(g.p)) : []; return h.length === 1 ? h[0] : null; };
 for (const g of lists.flat()) {
-  const l = days.get(g.d) || days.set(g.d, []).get(g.d), mine = acts(g), twin = l.find(x => x.s !== g.s && (!x.p || !g.p || hall(x.p) === hall(g.p) || g.s === 'dib') && acts(x).some(k => mine.includes(k)));
+  const l = days.get(g.d) || days.set(g.d, []).get(g.d), mine = acts(g), twin = l.find(x => x.s !== g.s && (!x.p || !g.p || hall(x.p) === hall(g.p) || g.s === 'dib') && acts(x).some(k => mine.includes(k))) || only(l, g);
   if (!twin) { l.push(g); out.push(g); continue; }
   if (!twin.a.length && g.a.length) twin.a = g.a; if (g.t) Object.assign(twin, { t: g.t, tu: g.u }); twin.h ||= g.h; twin.p ||= g.p;
 }

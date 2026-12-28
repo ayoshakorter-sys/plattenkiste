@@ -5,6 +5,7 @@ import { api, paused } from './spotify.js';
 import { lib, shelf, slimAlbum, favItems, setRef, onRef, queueRef, pending, strictTracks } from './library.js';
 import { fromGroup, number, artistEntry, uuid } from './catalog.js';
 import { labelKey, labelShard, bare } from './shard.js';
+import { mb } from './mbrainz.js';
 import { connected, discogsLabel } from './own.js';
 import { loadTips, tipOf } from './labeltipps.js';
 import { db, norm, sleep } from './util.js';
@@ -42,30 +43,22 @@ async function viaSpotify(name, years, max, bg, onPart) {
   }
   return out;
 }
-async function mb(path, tries = 8) {
-  for (let i = 0; i < tries; i++) {
-    const r = await fetch('https://musicbrainz.org/ws/2/' + path + '&fmt=json').catch(() => null);
-    if (r?.ok) return r.json();
-    await sleep(i < 4 ? 1500 : 4000);
-  }
-  return null;
-}
 /** Eigenes Label-Verzeichnis (tools/build-labels.mjs): [Name, MusicBrainz-Nummer, Logo, von, bis, Land, Website, Discogs, Wikipedia de, en, Bandcamp, Konzern] */
 const dir = new Map();
 export async function entryOf(name) { const k = key(name), s = labelShard(k); if (!dir.has(s)) dir.set(s, fetch(`data/l/${s}.json`).then(r => r.ok ? r.json() : {}).catch(() => { dir.delete(s); return {}; })); return (await dir.get(s))[k] || null; }
 const wikimedia = s => { const n = s.split('/').pop(), base = 'https://upload.wikimedia.org/wikipedia/commons/'; return /\.svg$/i.test(n) ? `${base}thumb/${s}/500px-${n}.png` : base + s; };
 /** Über ein eigenes Album dieses Labels: der direkte Weg geht auch, wenn die Suche von MusicBrainz überlastet ist */
-async function byAlbum(name) {
+async function byAlbum(name, bg) {
   const k = key(name);
   for (const a of shelf().filter(x => key(x.label) === k).slice(0, 3)) {
     const rg = (await artistEntry(a.artists[0]?.name).catch(() => null))?.albums.find(x => x.rg && bare(x.name) === bare(a.name))?.rg; if (!rg) continue;
-    const d = await mb(`release?release-group=${uuid(rg)}&inc=labels&limit=50`, 3), hit = (d?.releases || []).flatMap(r => r['label-info'] || []).find(x => x.label && key(x.label.name) === k)?.label; if (hit) return hit; await sleep(1100);
+    const d = await mb(`release?release-group=${uuid(rg)}&inc=labels&limit=50`, 3, bg), hit = (d?.releases || []).flatMap(r => r['label-info'] || []).find(x => x.label && key(x.label.name) === k)?.label; if (hit) return hit;
   }
 }
-async function mbLabel(name) {
+async function mbLabel(name, bg) {
   const e = await entryOf(name); if (e) return { id: e[1], name: e[0] };
-  const t = await loadTips().then(() => tipOf(name)).catch(() => null) || await byAlbum(name); if (t) return { id: t.id, name: t.n || t.name };
-  const f = await mb('label?' + new URLSearchParams({ query: `label:"${quote(name)}" OR alias:"${quote(name)}" OR label:"${key(name)}"`, limit: 25 }), 4), l = (f?.labels || []).filter(x => key(x.name) === key(name) || (x.aliases || []).some(y => key(y.name) === key(name)));
+  const t = await loadTips().then(() => tipOf(name)).catch(() => null) || await byAlbum(name, bg); if (t) return { id: t.id, name: t.n || t.name };
+  const f = await mb('label?' + new URLSearchParams({ query: `label:"${quote(name)}" OR alias:"${quote(name)}" OR label:"${key(name)}"`, limit: 25 }), 4, bg), l = (f?.labels || []).filter(x => key(x.name) === key(name) || (x.aliases || []).some(y => key(y.name) === key(name)));
   // Oft gibt es leere Namensvettern: der am besten gepflegte Eintrag ist das bekannte Label
   const full = x => (x['life-span']?.begin ? 2 : 0) + (x['label-code'] ? 2 : 0) + (x.area ? 1 : 0) + (x.aliases?.length ? 1 : 0) + (x.tags?.length ? 2 : 0) + (norm(x.name) === norm(name) ? 1 : 0) - (x.type === 'Holding' ? 4 : 0);
   return l.sort((a, b) => full(b) - full(a))[0];
@@ -73,14 +66,13 @@ async function mbLabel(name) {
 const get = async u => { const r = await fetch(u).catch(() => null); return r?.ok ? r.json().catch(() => null) : null; };
 const wiki = async s => { if (!s?.url) return null; const u = new URL(s.url), r = await get(`${u.origin}/api/rest_v1/page/summary/${u.pathname.replace('/wiki/', '')}`); return r?.extract ? { text: r.extract, url: s.url, img: r.thumbnail?.source || '' } : null; };
 /** Logo, Beschreibung, Gründung und Links eines Labels: erst das eigene Verzeichnis, dann MusicBrainz, Wikidata, Wikipedia und Discogs. Bleibt zwei Monate auf dem Gerät. */
-export async function labelInfo(name) {
+export async function labelInfo(name, bg) {
   const k = key(name), old = store.info[k], full = connected();
   if (old?.v === 2 && old.t > Date.now() - 60 * DAY && (old.full || !full)) return old;
   const e = await entryOf(name), tip = await loadTips().then(() => tipOf(name)).catch(() => null); if (e) return fromDirectory(k, e, tip, full);
-  const l = await mbLabel(name); if (!l) return old || null;
-  await sleep(1100);
-  const d = await mb(`label/${l.id}?inc=url-rels`); if (!d) return old || null;
-  const urls = d.relations.filter(r => !r.ended), url = t => urls.find(r => r.type === t)?.url.resource || '', dcs = urls.filter(r => r.type === 'discogs').map(r => r.url.resource.match(/label\/(\d+)/)?.[1]).filter(Boolean);
+  const l = await mbLabel(name, bg); if (!l) return old || null;
+  const d = await mb(`label/${l.id}?inc=url-rels`, 5, bg); if (!d) return old || null;
+  const urls = (d.relations || []).filter(r => !r.ended), url = t => urls.find(r => r.type === t)?.url.resource || '', dcs = urls.filter(r => r.type === 'discogs').map(r => r.url.resource.match(/label\/(\d+)/)?.[1]).filter(Boolean);
   const i = { v: 2, t: Date.now(), full, name: l.name, since: d['life-span']?.begin?.slice(0, 4) || '', until: d['life-span']?.end?.slice(0, 4) || '', place: d.area?.name || '', site: url('official site').replace(/^http:/, 'https:'), bandcamp: url('bandcamp'), text: '', link: '', logo: tip?.l || '' };
   const q = url('wikidata').match(/Q\d+/)?.[0];
   if (q) {
@@ -117,13 +109,12 @@ export async function setLogo(name, file) {
   await persist();
 }
 export const hasOwnLogo = name => !!store.logos[key(name)];
-async function viaMusicBrainz(name, onPart) {
-  const l = await mbLabel(name);
+async function viaMusicBrainz(name, onPart, bg) {
+  const l = await mbLabel(name, bg);
   if (!l) return [];
   const m = new Map();
   for (let off = 0; off < 500; off += 100) {
-    await sleep(1100);
-    const d = await mb(`release?label=${l.id}&inc=artist-credits+release-groups&limit=100&offset=${off}`); if (!d) break;
+    const d = await mb(`release?label=${l.id}&inc=artist-credits+release-groups&limit=100&offset=${off}`, 6, bg); if (!d) break;
     (d.releases || []).forEach(r => {
       const id = r['release-group'].id, o = m.get(id), front = r['cover-art-archive']?.front, img = (front ? `https://coverartarchive.org/release/${r.id}/front-250` : '');
       m.set(id, { ...fromGroup({ ...r['release-group'], id, title: r.title, 'artist-credit': r['artist-credit'], date: [o?.date, r.date].filter(Boolean).sort()[0] || '', 'first-release-date': '', label: l.name }), img: o?.img || img, front: o?.front || !!front });
@@ -145,7 +136,7 @@ export async function warmInfos(onEach) {
   if (warming) return; warming = true;
   try {
     const f = followed().map(l => l.name), want = [...f, ...myLabels().slice(0, 40).map(l => l.name)].filter((n, i, l) => l.findIndex(x => key(x) === key(n)) === i && store.info[key(n)]?.v !== 2);
-    for (const n of want) { if (!f.includes(n) && !await entryOf(n)) continue; await labelInfo(n).catch(() => null); onEach?.(); await sleep(300); }
+    for (const n of want) { if (!f.includes(n) && !await entryOf(n)) continue; await labelInfo(n, true).catch(() => null); onEach?.(); await sleep(300); }
   } finally { warming = false; }
 }
 /** Seiten gefolgter Labels vorab laden, höchstens eine pro Tag */
@@ -157,7 +148,7 @@ async function load(name, k, onStep, bg) {
   const mine = shelf().filter(a => key(a.label) === k).map(a => ({ ...a, tracks: null })), old = store.pages[k];
   const join = l => { const seen = new Map(); [...mine, ...l].forEach(a => { const t = tkey(a.artists[0]?.name || '', a.name); if (!seen.has(t)) seen.set(t, a); }); return [...seen.values()].sort((a, b) => b.date.localeCompare(a.date)); };
   onStep({ name, albums: mine, more: [], busy: true });
-  let l = await viaMusicBrainz(name, x => onStep({ name, albums: join(x), more: [], busy: true })), err;
+  let l = await viaMusicBrainz(name, x => onStep({ name, albums: join(x), more: [], busy: true }), bg), err;
   if (!l.length) try { l = await viaSpotify(name, '', 60, bg, x => onStep({ name, albums: join(x), more: [], busy: true })); } catch (e) { err = e; }
   if (err && old) return old; if (err && !mine.length) throw err;
   const page = { name: mine[0]?.label || l[0]?.label || name, albums: join(l), more: [], t: err ? 0 : Date.now() };
@@ -173,7 +164,7 @@ export async function findOnSpotify(artist, title, bg) {
   return r.albums.items.filter(Boolean).find(a => strip(a.name) === strip(title) || tkey('', a.name) === tkey('', title))?.id;
 }
 /** Neues eines Labels seit einem Datum */
-export const labelRecent = async (name, since) => (await viaMusicBrainz(name)).filter(a => a.date >= since);
+export const labelRecent = async (name, since) => (await viaMusicBrainz(name, null, true)).filter(a => a.date >= since);
 
 /** Label-Namen zu den Stellvertreter-Titeln auflösen (nötig auf einem neuen Gerät) */
 export async function resolveLabels() {

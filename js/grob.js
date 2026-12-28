@@ -1,4 +1,4 @@
-// Grobe Genres für den Filter bei Künstlern, Alben und im Plattenregal. Ein Album kann in mehreren stehen: Indie Folk ist Indie und Folk.
+// Grobe Genres für den Filter bei Künstlern und Alben. Ein Album kann in mehreren stehen: Indie Folk ist Indie und Folk.
 import { genres, NONE } from './genres.js';
 
 const MAP = [

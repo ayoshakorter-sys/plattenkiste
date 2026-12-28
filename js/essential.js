@@ -4,7 +4,7 @@ import { mb, rgId, rgCover, uuid } from './catalog.js';
 import { mbidOf } from './bio.js';
 import { askMB, POP, rank } from './rank.js';
 import { bare, numShard, twin } from './shard.js';
-import { db, sleep } from './util.js';
+import { db } from './util.js';
 
 let store; const jobs = new Map(), files = new Map(), load = async () => store ||= await db.get('wichtig').catch(() => null) || {}; load();
 export const cachedEssentials = id => store?.[id] || null;
@@ -23,7 +23,7 @@ async function build(id, name, titles) {
   const pop = fetch(POP + m, { signal: AbortSignal.timeout(20000) }).then(r => r.ok ? r.json() : null).catch(() => null), all = [];
   for (let off = 0; off < 300; off += 100) {
     const d = await mb(askMB(m, off), 5); if (!d) return null;
-    all.push(...d['release-groups']); if (all.length >= d['release-group-count'] || !d['release-groups'].length) break; await sleep(1000);
+    all.push(...d['release-groups']); if (all.length >= d['release-group-count'] || !d['release-groups'].length) break;
   }
   const r = rank(all, new Map((await pop || []).map(x => [x.release_group_mbid, x.total_user_count || 0]))); return { ...r, top: full(r.top) };
 }

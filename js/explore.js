@@ -1,4 +1,5 @@
 // Genre-Seiten: Beschreibung und Verwandtes (Wikidata, Wikipedia), Künstler und Titel zum Hören (Spotify, ListenBrainz)
+import { mb } from './mbrainz.js';
 import { api } from './spotify.js';
 import { lib, slimAlbum, slimTrack } from './library.js';
 import { canon, variants, addSpotifyGenre } from './genres.js';
@@ -45,11 +46,11 @@ export async function landmarks(raw) {
 let artistsOf;
 /** Alle Alben des Katalogs nach Künstler, noch in Rohform (siehe mark) */
 export const marksByArtist = async () => artistsOf ||= (await marksFile()).a.reduce((m, x) => { const k = bare(x[1]); m.has(k) ? m.get(k).push(x) : m.set(k, [x]); return m; }, new Map());
-async function mb(q) { for (let i = 0; i < 6; i++) { const d = await json('https://musicbrainz.org/ws/2/release-group?' + new URLSearchParams({ query: q, fmt: 'json', limit: 100 })); if (d) return d['release-groups'] || []; await sleep(1500); } return null; }
+const groups = async q => (await mb('release-group?' + new URLSearchParams({ query: q, limit: 100 })))?.['release-groups'] || null;
 /** Neue Alben des Genres, die schon viele hören (MusicBrainz, ListenBrainz). Kostet bei Spotify nichts. */
 async function recent(name) {
   const y = new Date().getFullYear(), tags = variants(name).slice(0, 3).map(v => `tag:"${v.replace(/"/g, '')}"`).join(' OR ');
-  const l = (await mb(`(${tags}) AND primarytype:album AND firstreleasedate:[${y - 1} TO ${y}]`) || []).filter(x => !x['secondary-types']?.length); if (!l.length) return [];
+  const l = (await groups(`(${tags}) AND primarytype:album AND firstreleasedate:[${y - 1} TO ${y}]`) || []).filter(x => !x['secondary-types']?.length); if (!l.length) return [];
   const pop = await json('https://api.listenbrainz.org/1/popularity/release-group', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ release_group_mbids: l.map(x => x.id) }) }), of = new Map((pop || []).map(x => [x.release_group_mbid, x.total_user_count || 0]));
   return l.sort((a, b) => (of.get(b.id) || 0) - (of.get(a.id) || 0)).slice(0, 14).map(x => ({ title: x.title, artist: (x['artist-credit'] || []).map(c => c.name + (c.joinphrase || '')).join(''), year: +(x['first-release-date'] || '').slice(0, 4) || y, sp: '', rg: rgId(x.id).slice(2), main: x['artist-credit']?.[0]?.name, img: `https://coverartarchive.org/release-group/${x.id}/front-250` }));
 }

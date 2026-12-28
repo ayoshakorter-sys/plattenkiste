@@ -1,9 +1,8 @@
-// Seiten für Plattensammler: Plattenladen (Strichcode), Preisalarm, Wert, Ungehört, Plattenregal und Künstler-Netz.
+// Seiten für Plattensammler: Plattenladen (Strichcode), Preisalarm, Wert, Ungehört und Künstler-Netz.
 import * as L from './library.js';
 import * as W from './own.js';
 import * as A from './alarm.js';
 import * as N from './netz.js';
-import * as R from './regal.js';
 import * as H from './history.js';
 import * as C from './catalog.js';
 import { scanImage, valid } from './barcode.js';
@@ -134,17 +133,6 @@ export function keller(ui) {
   async function know(ids) { ids.forEach(id => known.add(id)); if (ids.includes(pick.id)) pick = { w: week(), id: '', skip: Date.now() }; await db.set('known', [...known]); toast(ids.length > 1 ? `${nAlb(ids.length)} abgehakt` : 'Abgehakt'); render(true); }
   const weekHome = () => { const l = unheard(), w = l.length > 3 ? weekly(l) : null; return w ? html`<h2 class="rowh">Gespeichert, aber nie gehört<a class="link" href="#/unheard">Alle ${num(l.length)}</a></h2>${weekBlock(w)}` : ''; };
 
-  // ---------- 10 Plattenregal ----------
-  const width = a => a.type === 'single' || a.total < 7 ? 15 : a.total > 40 ? 40 : a.total > 22 ? 31 : 21;
-  function spinesView(by) {
-    const all = ui.grobFilter(L.shelf()), S = [['', 'Genre'], ['artist', 'Künstler'], ['year', 'Jahr'], ['farbe', 'Farbe']], cur = S.some(x => x[0] === by) ? by : '', nm = a => sortName(a.artists[0]?.name || ''), hue = a => { const t = R.toneOf(a.id); if (!t) return 999; const c = R.hsl(t); return c.s < 0.16 || c.l < 0.12 || c.l > 0.92 ? 500 + (1 - c.l) * 100 : c.h; };
-    const box = f => { const m = new Map(); all.forEach(a => { const k = f(a); (m.get(k) || m.set(k, []).get(k)).push(a); }); return [...m]; }, az = (a, b) => cmp(nm(a), nm(b)) || cmp(a.date, b.date);
-    const g = cur === 'farbe' ? [['', [...all].sort((a, b) => hue(a) - hue(b))]] : cur === 'year' ? box(a => a.year ? Math.floor(a.year / 10) * 10 : 0).sort((a, b) => a[0] - b[0]).map(([d, l]) => [d ? `${d >= 2000 ? d : d % 100}er` : 'Ohne Jahr', l.sort((a, b) => cmp(a.date, b.date))]) : cur === 'artist' ? [['', [...all].sort(az)]] : box(a => genres.of(a)).sort((a, b) => b[1].length - a[1].length).map(([k, l]) => [k, l.sort(az)]);
-    const sp = a => { const t = R.toneOf(a.id); return html`<a class="sp" href="#/album/${a.id}" data-sp="${a.id}" data-album="${a.id}" title="${artistNames(a)}: ${a.name}" style="width:${width(a)}px;--h:${(92 + (a.name.length * 7 + a.total) % 9) / 100}${t ? `;background:${t};color:${R.ink(t)}` : ''}"><span><b>${artistNames(a)}</b> ${a.name}</span></a>`; };
-    setTimeout(() => { R.loadTones().then(() => R.paintTones(all, (id, t) => { const e = document.querySelector(`[data-sp="${CSS.escape(id)}"]`); if (e) { e.style.background = t; e.style.color = R.ink(t); } })).then(n => { if (n && here('spines')) render(true); }).catch(() => {}); }, 300);
-    return html`${head('Plattenregal', html`<span class="count">${nAlb(all.length)}</span>${ui.grobBtn()}`, back())}${ui.grobChips()}<div class="chips subs nav srcs">${S.map(([k, t]) => html`<a href="#/spines${k ? '/' + k : ''}" class="${k === cur ? 'yes' : ''}">${t}</a>`)}</div>${all.length ? g.map(([t, l]) => html`${t ? html`<h2>${t}</h2>` : ''}<div class="brett">${l.map(sp)}</div>`) : L.shelf().length ? html`<p class="hint">Nichts passt zu diesem Genre.</p>` : spinner}`;
-  }
-
   // ---------- 5 Künstler-Netz ----------
   const net = { key: '', name: '', id: '', l: [], kids: [], err: '', busy: false, pics: new Map() }, netUrl = (id, name) => `#/net/${encodeURIComponent(id ? 'm' + id : '~')}/${encodeURIComponent(name)}`;
   const same = (a, b) => who(a) === who(b);
@@ -174,7 +162,7 @@ export function keller(ui) {
   }
 
   return {
-    scanView, alarmView, worthView, unheardView, spinesView, netView, netUrl, alarmHome, weekHome, setAlarm, load: () => Promise.all([loadKnown(), loadPick(), A.loadAlarm(), A.loadWorth(), R.loadTones()]),
+    scanView, alarmView, worthView, unheardView, netView, netUrl, alarmHome, weekHome, setAlarm, load: () => Promise.all([loadKnown(), loadPick(), A.loadAlarm(), A.loadWorth()]),
     leave: r => { if (r !== 'scan') stopCam(); if (r !== 'unheard') unMax = 40; if (r !== 'worth') sumOnce = false; }, submit: q => find(q),
     check: () => A.checkAlarms(() => { if (['home', 'alarm'].includes(route()[0]) && idle()) render(true); }),
     ACT: {
