@@ -1,0 +1,26 @@
+name: Kritiken und Konzerte
+on:
+  schedule:
+    - cron: '20 5,15 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: taeglich
+jobs:
+  holen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/build-reviews.mjs
+        continue-on-error: true
+      - run: node tools/build-gigs.mjs
+        continue-on-error: true
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/reviews.json data/gigs.json
+          git diff --cached --quiet || { git commit -m 'Kritiken und Konzerte aktualisiert'; git pull --rebase; git push; }
