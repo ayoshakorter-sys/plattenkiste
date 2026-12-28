@@ -17,6 +17,8 @@ import { radio } from './radio.js';
 import * as AP from './apple.js';
 import * as C from './catalog.js';
 import { swipes } from './swipe.js';
+import { finger } from './finger.js';
+import { farbe, streifen, GRAU } from './farbe.js';
 import * as H from './history.js';
 import * as O from './home.js';
 import * as K from './press.js';
@@ -83,6 +85,7 @@ const grid = (as, sub, crate) => {
 };
 /** Wie hoch ein Block ist, damit der Rollbalken stimmt, bevor er gezeichnet wurde */
 const blkHeight = g => { const c = g?.querySelectorAll(':scope>.card'); if (!c?.length || !cols.n) return; const h = (g.firstElementChild.offsetHeight + parseFloat(getComputedStyle(g).rowGap || 0)) * Math.ceil(48 / cols.n); if (h > 100) document.documentElement.style.setProperty('--blk', Math.round(h) + 'px'); };
+document.addEventListener('scroll', e => { const v = e.target; if (v.id !== 'view' || wide.matches) return; const h = $('h1', v), y = v.scrollTop; v.classList.toggle('moved', y > 6); v.classList.toggle('rolled', y > 6 && !!h && h.offsetTop + h.offsetHeight - 44 < y); }, { capture: true, passive: true });
 let widthT; addEventListener('resize', () => { clearTimeout(widthT); widthT = setTimeout(() => { if ($('#view .blk') && cols() !== colsAt) render(true); }, 250); });
 let rolled = 0; document.addEventListener('scroll', () => { rolled = performance.now(); }, { capture: true, passive: true });
 function fillRests(me) {
@@ -91,11 +94,19 @@ function fillRests(me) {
   const b = $('.grid[data-rest]', v); if (!b) return; const [as, sub, crate, size] = rests[+b.dataset.rest]; if (!$('.blk', b)) blkHeight(b);
   for (let i = 0; i < (near ? 3 : 1) && as.length; i++) b.insertAdjacentHTML('beforeend', blk(as.splice(0, size), sub, crate)); if (!as.length) { b.removeAttribute('data-rest'); paint(); } setTimeout(() => fillRests(me), 24);
 }
+/** Alles auf einmal, wenn jemand weit nach unten springt */
+function fillAll() { const b = $('#view .grid[data-rest]'); if (!b) return; if (!$('.blk', b)) blkHeight(b); const [as, sub, crate, size] = rests[+b.dataset.rest], h = []; while (as.length) h.push(String(blk(as.splice(0, size), sub, crate))); b.insertAdjacentHTML('beforeend', h.join('')); b.removeAttribute('data-rest'); paint(); }
 const empty = (t, s, btn) => html`<div class="empty-state"><h3>${t}</h3><p>${s}</p>${btn}</div>`;
 const spinner = html`<div class="spinner" role="status" aria-label="Lädt"></div>`;
-const head = (t, right, back) => html`<header class="head">${back === 'zurück' ? html`<button class="back" data-act="back">${I.back}<span>Zurück</span></button>` : back ? html`<a class="back" href="#/${back}">${I.back}<span>${{ library: 'Mediathek', artists: 'Künstler', genres: 'Genres', years: 'Jahre', crates: 'Crates', playlists: 'Playlists', labels: 'Labels', press: 'Kritiken' }[back] || 'Zurück'}</span></a>` : ''}<div class="headrow"><h1>${t}</h1><div class="actions">${SELECTABLE.includes(route[0]) ? html`<button class="link" data-act="select">${sel ? 'Fertig' : 'Auswählen'}</button>` : ''}${right}</div></div>${reiter()}</header>`;
+const backTo = back => html`${back === 'zurück' ? html`<button class="back" data-act="back">${I.back}<span>Zurück</span></button>` : back ? html`<a class="back" href="#/${back}">${I.back}<span>${{ library: 'Mediathek', artists: 'Künstler', genres: 'Genres', years: 'Jahre', crates: 'Crates', playlists: 'Playlists', labels: 'Labels', press: 'Kritiken' }[back] || 'Zurück'}</span></a>` : ''}`;
+/** Leiste oben am iPhone: bleibt beim Rollen stehen und zeigt den Seitentitel, sobald die Überschrift weg ist */
+const navBar = (t, back, right = '') => html`<div class="kopf">${backTo(back)}<button class="nt" data-act="top" tabindex="-1" aria-hidden="true">${t}</button><div class="actions">${right}</div></div>`;
+const head = (t, right, back) => {
+  const act = html`${SELECTABLE.includes(route[0]) ? html`<button class="link" data-act="select">${sel ? 'Fertig' : 'Auswählen'}</button>` : ''}${right}`;
+  return back && !wide.matches ? html`${navBar(t, back, act)}<header class="head"><div class="headrow"><h1>${t}</h1></div>${reiter()}</header>` : html`<header class="head">${backTo(back)}<div class="headrow"><h1>${t}</h1><div class="actions">${act}</div></div>${reiter()}</header>`;
+};
 const pills = ctx => html`<div class="pills"><button class="pill" data-act="play" data-ctx="${ctx}" data-shuffle="0">${I.play}Wiedergabe</button><button class="pill" data-act="play" data-ctx="${ctx}" data-shuffle="1">${I.shuffle}Zufällig</button></div>`;
-const backBar = html`<header class="head"><button class="back" data-act="back">${I.back}<span>Zurück</span></button></header>`;
+const backBar = { toString: () => String(wide.matches ? html`<header class="head">${backTo('zurück')}</header>` : navBar('', 'zurück')) };
 const gear = html`<button class="icon" data-act="settings" aria-label="Einstellungen">${I.gear}</button>`;
 
 // Seitenmenü: nur das Wichtigste, Verwandtes liegt als Reiter auf derselben Seite (GROUPS)
@@ -146,6 +157,7 @@ const SORT = {
   stars: ['Bewertung', (a, b) => (stars.get(b.id) || 0) - (stars.get(a.id) || 0) || byArtist(a, b)],
   genre: ['Genre', (a, b) => cmp(genres.of(a), genres.of(b)) || byArtist(a, b)], label: ['Label', (a, b) => cmp(a.label || 'zzz', b.label || 'zzz') || byArtist(a, b)],
 };
+const AZ = { artist: a => sortName(a.artists[0]?.name), title: a => a.name, label: a => a.label || 'zzz' };
 const GROUP = { new: a => a.year || 'Unbekannt', old: a => a.year || 'Unbekannt', genre: a => genres.of(a), stars: a => { const n = stars.get(a.id); return n ? '★'.repeat(n) : 'Ohne Bewertung'; } };
 const decade = a => a.year ? Math.floor(a.year / 10) * 10 : 0;
 const decName = d => +d ? (d >= 2000 ? `${d}er` : `${d % 100}er`) : 'Unbekannt';
@@ -180,7 +192,7 @@ function subsDialog() {
 function editSubs(albums) {
   const who = new Map(albums.map(a => [a.artists[0].id, a.artists[0].name])), one = who.size === 1, id = [...who.keys()][0], ids = [...who.keys()];
   const now = () => one ? genres.subs({ id: '', artists: [{ id }] }) : [];
-  dlg.innerHTML = html`<form method="dialog" class="smart"><h3>Subgenres</h3><p>${one ? `Gilt für alle Alben von ${who.get(id)}.` : `Wird ${who.size} Künstlern zugewiesen.`}</p><div class="chips subs mine"></div><div class="addrow"><input class="subq" list="sublist" placeholder="z. B. Kompa" autocomplete="off" maxlength="40" aria-label="Subgenre hinzufügen"><button type="button" class="primary addsub">Hinzufügen</button></div><datalist id="sublist">${subCounts(L.shelf()).slice(0, 300).map(([s]) => html`<option value="${pretty(s)}">`)}</datalist><div class="btns"><button class="ok" value="ok">Fertig</button></div></form>`;
+  dlg.innerHTML = html`<form method="dialog" class="smart"><h3>Subgenres</h3><p>${one ? `Gilt für alle Alben von ${who.get(id)}.` : `Wird ${who.size} Künstlern zugewiesen.`}</p><div class="chips subs mine"></div><div class="addrow"><input class="subq" list="sublist" placeholder="z. B. Kompa" autocomplete="off" maxlength="40" aria-label="Subgenre hinzufügen"><button type="button" class="addsub">Hinzufügen</button></div><datalist id="sublist">${subCounts(L.shelf()).slice(0, 300).map(([s]) => html`<option value="${pretty(s)}">`)}</datalist><div class="btns"><button class="ok" value="ok">Fertig</button></div></form>`;
   const added = new Set(), draw = () => { $('.mine', dlg).innerHTML = html`${(one ? now() : [...added]).map(s => html`<button type="button" class="yes" data-s="${s}" aria-label="${s} entfernen">${pretty(s)} ${I.close}</button>`)}`; }, q = $('.subq', dlg);
   const set = async (s, on) => { for (const x of ids) await genres.setSub(x, s, on); on ? added.add(canon(s)) : added.delete(canon(s)); draw(); };
   const add = () => { if (q.value.trim()) guard(() => set(q.value, true)); q.value = ''; q.focus(); };
@@ -211,7 +223,7 @@ function albumsView() {
     <button class="chip ${prefs.fav ? 'on' : ''}" data-act="fav-albums" aria-pressed="${prefs.fav ? 'true' : 'false'}">${prefs.fav ? I.starOn : I.star}Favoriten</button>
     <button class="link" data-act="random">Zufallsalbum</button><span class="count">${as.length} ${as.length === 1 ? 'Album' : 'Alben'}</span></div>
     ${!as.length ? (lib.albums.length ? empty('Keine Treffer', 'Mit diesen Filtern ist nichts dabei.', html`<button class="primary" data-act="reset">Filter zurücksetzen</button>`) : lib.synced ? empty('Noch keine Alben', 'Speichere Alben in Spotify, dann tauchen sie hier auf.') : spinner)
-      : g ? [...groupBy(as, g)].map(([k, v]) => html`<h2 class="group">${k}</h2>${grid(v)}`) : grid(as, prefs.sort === 'label' ? a => a.label || 'Ohne Label' : null)}`;
+      : g ? [...groupBy(as, g)].map(([k, v]) => html`<h2 class="group">${k}</h2>${grid(v)}`) : html`${grid(as, prefs.sort === 'label' ? a => a.label || 'Ohne Label' : null)}${wide.matches || as.length < 40 || !AZ[prefs.sort] ? '' : azBar([...groupBy(as, a => letterOf(AZ[prefs.sort](a)))].map(([k, v]) => [k, v[0].id]))}`}`;
 }
 
 // ---------- Ansichten ----------
@@ -226,9 +238,17 @@ function artistList() {
   if (prefs.favArtists && !favA.size) return html`<p class="hint pad">Noch keine Favoriten. Öffne einen Künstler und tippe auf den Stern.</p>`;
   const of = prefs.grob.length ? grobBy() : null, as = (prefs.favArtists ? favArtists() : L.artistShelf()).filter(a => !of || fits(of(a), prefs.grob)).sort((a, b) => cmp(sortName(a.name), sortName(b.name)));
   if (!as.length && of) return html`<p class="hint pad">Niemand passt zu diesem Genre.${genres.pending ? ' Genres werden noch ergänzt.' : ''}</p>`;
-  const letter = a => { const c = norm(sortName(a.name))[0]?.toUpperCase() || '#'; return c >= 'A' && c <= 'Z' ? c : '#'; };
+  const letter = a => letterOf(sortName(a.name));
   const g = [...groupBy(as, letter)];
-  return html`<div class="alist">${g.map(([k, v]) => html`<h3 data-letter="${k}">${k}</h3>${v.map(artistRow)}`)}</div>${wide.matches ? '' : html`<div class="az" aria-hidden="true">${g.map(([k]) => html`<button data-act="letter" data-l="${k}" tabindex="-1">${k}</button>`)}</div>`}`;
+  return html`<div class="alist">${g.map(([k, v]) => html`<h3 data-letter="${k}">${k}</h3>${v.map(artistRow)}`)}</div>${wide.matches ? '' : azBar(g.map(([k]) => [k]))}`;
+}
+const letterOf = s => { const c = norm(s)[0]?.toUpperCase() || '#'; return c >= 'A' && c <= 'Z' ? c : '#'; };
+/** Buchstaben am rechten Rand, zum Tippen und Drüberfahren (js/finger.js). l: [Buchstabe, Album-Nummer] */
+const azBar = l => html`<div class="az" aria-hidden="true">${l.map(([k, id]) => html`<button data-act="letter" data-l="${k}" ${id ? html`data-id="${id}"` : ''} tabindex="-1">${k}</button>`)}</div>`;
+function jumpTo(b) {
+  const id = b.dataset.id, find = () => id ? $(`#view .card[data-album="${id}"]`) : $(`h3[data-letter="${b.dataset.l}"]`)?.nextElementSibling; if (id && !find()) fillAll();
+  const v = $('#view'), go = () => { const el = find(); if (!el) return; let y = 0; for (let x = el; x && x !== v && v.contains(x); x = x.offsetParent) y += x.offsetTop; v.scrollTop = y - parseFloat(getComputedStyle(el).scrollMarginTop || 0); }; go(); // selbst gerechnet, denn scrollIntoView verrechnet sich, wenn die Seite zurückgedreht ist
+  if (id) requestAnimationFrame(() => { go(); requestAnimationFrame(go); }); // Blöcke bekommen ihre echte Höhe erst, wenn sie in Sicht kommen
 }
 const BROAD = new Set(['electronic', 'rock', 'pop', 'dance', 'alternative', 'world', 'vocal', 'experimental', 'classical', 'indie']);
 /** Womit ein Künstler am meisten verbunden wird: Stimmen bei MusicBrainz, Wikidata und die eigenen Alben zusammen */
@@ -271,7 +291,7 @@ async function artistDetail(id, put) {
   const draw = (disc, o = {}) => {
     const { busy, more, note } = o; last = [disc, o]; const shows = name ? G.gigsOf(name) : [], rest = (disc || []).map(a => real.get(twin(a.name)) || a).filter((a, i, l) => !own.has(twin(a.name)) && l.indexOf(a) === i).sort(newest), other = new Set(cachedEssentials(id)?.other || []), side = a => a.type === 'compilation' || LIVE.test(a.name) || other.has(twin(a.name));
     const sec = (t, f) => { const x = rest.filter(f); return x.length ? html`<h2>${t}</h2>${grid(x, a => String(a.year || ''))}` : ''; };
-    put(html`${wide.matches ? '' : head('', '', 'artists')}<div class="ahead">${lib.images[id] ? cover(lib.images[id], 'round') : ''}<div><h1>${name}</h1><div class="chips subs small tops" id="tops">${artistTags(id, cat0)}</div><div class="pills"><button class="pill" data-act="${loose ? 'play-artist' : 'play'}" data-name="${name}" data-ctx="spotify:artist:${id}">${I.play}Wiedergabe</button><button class="pill" data-act="radio-artist" data-id="${id}" data-name="${name}">${I.radio}Radio</button>${star('artist', id, favA.has(id), name)}<a class="icon tint" href="${Ke.netUrl('', name).replace('~', encodeURIComponent(id))}" title="Künstler-Netz" aria-label="Künstler-Netz">${I.net}</a><button class="icon tint" data-act="artist-menu" data-id="${id}" data-name="${name}" aria-label="Mehr">${I.more}</button></div></div></div>
+    put(html`${wide.matches ? '' : navBar(name, 'artists')}<div class="ahead">${lib.images[id] ? cover(lib.images[id], 'round') : ''}<div><h1>${name}</h1><div class="chips subs small tops" id="tops">${artistTags(id, cat0)}</div><div class="pills"><button class="pill" data-act="${loose ? 'play-artist' : 'play'}" data-name="${name}" data-ctx="spotify:artist:${id}">${I.play}Wiedergabe</button><button class="pill" data-act="radio-artist" data-id="${id}" data-name="${name}">${I.radio}Radio</button>${star('artist', id, favA.has(id), name)}<a class="icon tint" href="${Ke.netUrl('', name).replace('~', encodeURIComponent(id))}" title="Künstler-Netz" aria-label="Künstler-Netz">${I.net}</a><button class="icon tint" data-act="artist-menu" data-id="${id}" data-name="${name}" aria-label="Mehr">${I.more}</button></div></div></div>
       ${wide.matches ? html`<div id="bio">${bioBlock(id, name, cat0)}</div>` : ''}
       ${shows.length ? html`<h2>Live in Berlin</h2><div class="gigs">${shows.map(g => gigRow({ ...g, a: [name] }, true))}</div>` : ''}
       ${mine.length ? html`<h2>In deiner Mediathek</h2>${grid(mine, a => `${a.year} · ${genres.of(a)}`)}` : ''}
@@ -396,7 +416,7 @@ function drawAlbum(id, a, put, busy, note = '') {
   // Passt die offene Titelliste genau zu Spotifys Ausgabe, wird nach Position gespielt, sonst nach Titelnummern
   const byPos = a.open === 1 && !!a.uri, bareRow = t => html`<span class="n"><span>${t.n}</span>${eq}</span><span class="tt"><span>${t.name}</span></span><time>${t.ms ? time(t.ms) : ''}</time>`;
   let d = 0;
-  put(html`<header class="head"><button class="back" data-act="back">${I.back}<span>Zurück</span></button></header>
+  put(html`${wide.matches ? html`<header class="head">${backTo('zurück')}</header>` : navBar(a.name, 'zurück', html`<button class="icon tint" data-act="album-menu" data-album="${id}" aria-label="Mehr">${I.more}</button>`)}
     <div class="hero" data-album="${id}">${cover(a.big || a.img)}<div class="info"><h1>${a.name}</h1><div class="by">${artistLinks(a.artists)}</div>
       <div class="meta"><button data-act="genre" title="Genre ändern">${genres.of(a)}</button>${a.year ? ` · ${a.year}` : ''} · ${kindOf(a)}${genres.country(a) ? ` · ${land(genres.country(a))}` : ''}${Object.entries(W.has(a)).map(([k, x]) => html` <b class="tagb">${W.badge(k, x)}</b>`)}${a.label ? html` · <a href="#/label/${encodeURIComponent(a.label)}">${a.label}</a>` : ''}</div>
       <div class="chips subs nav small">${genres.subs(a).slice(0, 8).map(s => html`<a href="${exp(s)}">${pretty(s)}</a>`)}<button data-act="edit-subs" aria-label="Subgenres bearbeiten">${genres.subs(a).length ? 'Bearbeiten' : 'Subgenre hinzufügen'}</button></div>
@@ -810,7 +830,7 @@ async function playlistView(id, put) {
   if (!p) return put(lib.synced ? empty('Playlist nicht gefunden', 'Vielleicht wurde sie in Spotify gelöscht.') : spinner);
   if (lib.items[id]?.snap !== p.snap) put(spinner);
   let ts, wait = ''; try { ts = await L.playlistItems(p); } catch (e) { if (soft(e)) { ts = lib.items[id]?.items; wait = html`<p class="hint">${PAUSED}</p>`; later(e); } else if (![403, 404].includes(e.status)) throw e; }
-  const dl = html`<button class="chip" data-act="offline-pl" data-id="${id}">${I.load}Offline</button>`, top = html`${wide.matches ? '' : head('', '', 'playlists')}<div class="hero">${cover(p.img)}<div class="info"><h1>${p.name}</h1><div class="meta">${p.ownerName}${ts ? ` · ${ts.length} Titel, ${longTime(ts.reduce((s, t) => s + t.ms, 0))}` : ''}</div>${pills(p.uri)}${ts && L.editable(p) ? html`<div class="row"><button class="chip ${editing === id ? 'on' : ''}" data-act="pl-edit" data-id="${id}">${I.grip}${editing === id ? 'Fertig' : 'Sortieren'}</button><button class="chip" data-act="share-pl" data-id="${id}">${I.share}Teilen</button>${dl}</div>` : html`<div class="row"><button class="chip" data-act="share-pl" data-id="${id}">${I.share}Teilen</button>${dl}</div>`}</div></div>`;
+  const dl = html`<button class="chip" data-act="offline-pl" data-id="${id}">${I.load}Offline</button>`, top = html`${wide.matches ? '' : navBar(p.name, 'playlists')}<div class="hero">${cover(p.img)}<div class="info"><h1>${p.name}</h1><div class="meta">${p.ownerName}${ts ? ` · ${ts.length} Titel, ${longTime(ts.reduce((s, t) => s + t.ms, 0))}` : ''}</div>${pills(p.uri)}${ts && L.editable(p) ? html`<div class="row"><button class="chip ${editing === id ? 'on' : ''}" data-act="pl-edit" data-id="${id}">${I.grip}${editing === id ? 'Fertig' : 'Sortieren'}</button><button class="chip" data-act="share-pl" data-id="${id}">${I.share}Teilen</button>${dl}</div>` : html`<div class="row"><button class="chip" data-act="share-pl" data-id="${id}">${I.share}Teilen</button>${dl}</div>`}</div></div>`;
   const ed = editing === id;
   put(html`${top}${wait}${ts ? html`<div class="tracks" data-sort="playlist" data-id="${id}">${ts.map((t, i) => trackRow(t, i + 1, p.uri, { art: true, artist: true, i, list: L.editable(p) ? id : '', grip: ed }))}</div>${L.editable(p) ? suggestBox(p) : ''}` : wait ? '' : empty('Titel nicht verfügbar', 'Spotify gibt den Inhalt dieser Playlist nicht an private Apps weiter. Abspielen geht trotzdem.')}`);
 }
@@ -835,7 +855,7 @@ function releasesView(only) {
 }
 function queueView() {
   const q = Q.queue, all = Q.rest(), row = (t, o) => trackRow(t, 0, '', { art: true, artist: true, act: 'q-play', ...o });
-  return html`${head('Warteschlange', q.list.length ? html`<button class="link" data-act="q-clear">Leeren</button>` : '', wide.matches ? '' : 'library')}
+  return html`${head('Warteschlange', q.list.length ? html`<button class="link" data-act="q-clear">Leeren</button>` : '', wide.matches ? '' : 'zurück')}
     ${player.track ? html`<h2>Läuft gerade</h2><div class="tracks">${row({ ...player.track, artists: player.track.artists.map(a => a.name).join(', '), album: { ...player.track.album, img: player.track.img } })}</div>` : ''}
     ${q.pushed || q.list.length ? html`<h2>Als Nächstes</h2><div class="tracks" data-sort="queue">${q.pushed ? row(q.pushed, { pos: 'q-1' }) : ''}${q.list.map((t, i) => row(t, { i, pos: 'q' + i, grip: true, right: html`<button class="icon tm" data-act="q-drop" data-i="${i}" aria-label="${t.name} entfernen">${I.close}</button>` }))}</div>` : ''}
     ${all.length ? html`<h2>Danach</h2><div class="tracks">${all.map((t, i) => row(t, { pos: 'd' + i }))}</div>` : ''}
@@ -851,10 +871,10 @@ const impTick = () => { if (route[0] === 'import') render(true); };
 function importView() {
   const { imp } = M, rows = M.eligible(), left = M.open().length, done = rows.length - left, by = st => rows.filter(r => r.st === st);
   const src = html`<div class="pills">${IS_APP ? html`<button class="pill" data-act="imp-apple">${I.import}${imp.rows.length ? 'Neu einlesen' : 'Mediathek einlesen'}</button>` : ''}<button class="pill" data-act="imp-xml">${I.import}XML-Datei wählen</button></div>`;
-  if (!imp.rows.length) return html`${head('Import aus Apple Musik')}<p class="lead">Deine Alben aus der Musik-App werden im offenen Nummern-Verzeichnis nachgeschlagen, das kostet bei Spotify nichts. Du siehst erst eine Vorschau und entscheidest, was gespeichert wird. In Apple Musik ändert sich nichts.</p>${src}<p class="hint">XML-Datei: in der Musik-App über Ablage › Mediathek › Mediathek exportieren.</p>`;
+  if (!imp.rows.length) return html`${head('Import aus Apple Musik', '', wide.matches ? '' : 'library')}<p class="lead">Deine Alben aus der Musik-App werden im offenen Nummern-Verzeichnis nachgeschlagen, das kostet bei Spotify nichts. Du siehst erst eine Vorschau und entscheidest, was gespeichert wird. In Apple Musik ändert sich nichts.</p>${src}<p class="hint">XML-Datei: in der Musik-App über Ablage › Mediathek › Mediathek exportieren.</p>`;
   const row = r => { const i = imp.rows.indexOf(r); return html`<label class="irow">${r.hit && r.st !== 'have' ? html`<input type="checkbox" data-imp="${i}" ${r.on ? html`checked` : ''}>${cover(r.hit.img)}` : ''}<span class="tt"><span>${r.name}</span><small>${r.artist}${r.st === 'maybe' ? ` → ${r.hit.name}, ${artistNames(r.hit)}` : ''}</small></span><time>${r.n} Titel</time></label>`; };
   const sec = (t, s, x) => x.length ? html`<h2>${t} <span class="count">${x.length}</span></h2>${s ? html`<p class="hint">${s}</p>` : ''}<div class="irows">${x.slice(0, imp.limit).map(row)}</div>${x.length > imp.limit ? html`<button class="link" data-act="imp-more">Mehr anzeigen</button>` : ''}` : '';
-  return html`${head('Import aus Apple Musik')}<div class="ibar"><label>Nur Alben ab <select id="imp-min">${[1, 2, 4, 8].map(n => html`<option value="${n}" ${imp.min === n ? html`selected` : ''}>${n} Titel${n > 1 ? 'n' : ''}</option>`)}</select></label><span class="count">${nAlb(rows.length)}, davon ${by('have').length} schon in Spotify</span></div>
+  return html`${head('Import aus Apple Musik', '', wide.matches ? '' : 'library')}<div class="ibar"><label>Nur Alben ab <select id="imp-min">${[1, 2, 4, 8].map(n => html`<option value="${n}" ${imp.min === n ? html`selected` : ''}>${n} Titel${n > 1 ? 'n' : ''}</option>`)}</select></label><span class="count">${nAlb(rows.length)}, davon ${by('have').length} schon in Spotify</span></div>
     <progress max="${rows.length || 1}" value="${done}"></progress><p class="hint">${imp.running ? `Schlage nach: ${done} von ${rows.length}` : imp.error ? `${imp.error} Der Stand ist gespeichert.` : left ? `${left} noch nicht gesucht` : 'Suche abgeschlossen'}</p>
     <div class="ibar">${imp.running ? html`<button class="pill" data-act="imp-pause">${I.pause}Pause</button>` : left ? html`<button class="pill" data-act="imp-run">${I.search}${done > by('have').length ? 'Weitersuchen' : 'Alben suchen'}</button>` : ''}<button class="primary" data-act="imp-save" ${selected().length && !imp.running ? '' : html`disabled`}>${saveLabel()}</button></div>
     ${sec('Bitte prüfen', 'Ähnlicher Treffer, vielleicht eine andere Ausgabe. Hak an, was passt.', by('maybe'))}${sec('Gefunden', '', by('ok'))}${sec('Noch nicht gefunden', 'Diese Alben stehen in keinem offenen Verzeichnis. Die Mac-App sucht jeden Tag ein paar davon leise bei Spotify, damit Spotify nicht wieder sperrt. Was sie findet, rückt nach oben zu „Gefunden“.', by('later'))}${sec('Nicht auf Spotify gefunden', '', by('none'))}
@@ -868,10 +888,18 @@ function searchView() {
   $('#view').innerHTML = html`${head('Suchen')}<label class="searchbox big">${I.search}<input id="q-main" type="search" placeholder="Alben, Künstler, Labels" value="${query}" autocomplete="off" spellcheck="false" aria-label="Suchen"></label><div id="results"></div>`;
   results();
 }
+/** Was zuletzt gesucht und auch geöffnet wurde, nur auf diesem Gerät */
+const asked = () => { try { return JSON.parse(localStorage.getItem('pk.gesucht')) || []; } catch { return []; } };
+const askedAdd = q => { q = q.trim(); if (q.length > 1) localStorage.setItem('pk.gesucht', JSON.stringify([q, ...asked().filter(x => norm(x) !== norm(q))].slice(0, 8))); };
+/** Leeres Suchfeld: letzte Suchen und die eigenen Genres zum Antippen */
+function searchIdle(box, me) {
+  const l = asked(), mine = subCounts(L.shelf()).slice(0, 8).map(x => x[0]), gs = mine.length < 4 ? [...new Set([...mine, ...FAMILY])].slice(0, 8) : mine, draw = tiles => morph(box, html`${l.length ? html`<h2 class="rowh first">Zuletzt gesucht<button class="link" data-act="asked-clear">Löschen</button></h2><div class="gesucht">${l.map(x => html`<button data-act="asked" data-q="${x}">${I.clock}<span>${x}</span></button>`)}</div>` : html`<p class="hint">Durchsucht deine Mediathek und den ganzen Katalog.</p>`}${gs.length ? html`<h2>${gs === mine ? 'Deine Genres' : 'Genres'}</h2>${tiles || html`<div class="chips subs">${gs.map(g => html`<a href="${exp(g)}">${pretty(g)}</a>`)}</div>`}` : ''}`);
+  draw(); X.tree().then(T => { if (me === seq && route[0] === 'search' && !norm(query)) { const used = new Set(); draw(html`<div class="gtiles">${gs.map(g => genreTile(T, g, used))}</div>`); } }).catch(() => {});
+}
 function results() {
   const box = $('#results'), q = norm(query), me = ++seq; if (!box) return;
   clearTimeout(st);
-  if (!q) { box.innerHTML = html`<p class="hint">Durchsucht deine Mediathek und den ganzen Katalog.</p>`; return; }
+  if (!q) { searchIdle(box, me); return; }
   const words = q.split(/\s+/), hit = s => { const n = norm(s); return words.every(w => n.includes(w)); };
   const ar = L.artistShelf().filter(a => hit(a.name)).slice(0, 8), al = L.shelf().filter(a => hit(`${a.name} ${artistNames(a)} ${a.label} ${notes.of(a.id)} ${genres.subs(a).join(' ')}`)).slice(0, 40), lb = [...new Map([...B.followed(), ...B.myLabels()].map(l => [B.key(l.name), l])).values()].filter(l => hit(l.name)).slice(0, 8);
   const draw = r => morph(box, html`${lb.length || q.length > 2 ? html`<h2>Labels</h2><div class="chips subs nav">${lb.map(l => html`<a href="#/label/${encodeURIComponent(l.name)}">${l.name}</a>`)}${lb.some(l => B.key(l.name) === B.key(query)) ? '' : html`<a href="#/label/${encodeURIComponent(query.trim())}">Label „${query.trim()}“ öffnen</a>`}</div>` : ''}${ar.length ? html`<h2>Künstler in deiner Mediathek</h2><div class="arows">${ar.map(artistRow)}</div>` : ''}${al.length ? html`<h2>Alben in deiner Mediathek</h2>${grid(al)}` : ''}${r}`);
@@ -944,9 +972,10 @@ addEventListener('hashchange', () => {
   parse(); closeMenu(); showNow(false); sel = null; editing = ''; if (!/^artists?$/.test(route[0])) trim = false; Ke.leave(route[0]);
   if (route[0] === 'queue') openQueue();
   if (route[0] === 'releases') { D.checkReleases(relTick); D.visit(); }
+  if (ausPlayer && location.hash !== ausPlayer) { if (popped && !clicked && player.track && !wide.matches) setTimeout(() => showNow(true), 30); ausPlayer = ''; }
   render(popped && !clicked ? scrolls.get(route.join('/')) : 0); popped = clicked = false;
 });
-let clicked = false;
+let clicked = false, ausPlayer = ''; // aus dem Player geöffnet (Songtext, Warteschlange, Album): „Zurück“ führt wieder in den Player
 function parse() {
   const p = location.hash.replace(/^#\/?/, '').split('/').map(x => { try { return decodeURIComponent(x); } catch { return x; } });
   route = p[0] ? p : ['home'];
@@ -981,8 +1010,8 @@ function drawPlayer() {
   // Das Gerüst entsteht nur einmal. Danach ändert sich nur, was wirklich anders ist, sonst flackern Cover und Knöpfe bei jeder Meldung von Spotify.
   if (!$('.lcd', bar)) bar.innerHTML = html`<div class="ctl"></div><div class="lcd"><span class="idle">Plattenkiste</span><a class="lart" hidden></a><div class="lt" hidden><b></b><span></span><div class="bar"><time class="el"></time>${seek}${rem}</div></div></div>
       <div class="right-ctl">${volBar()}<a class="icon" href="#/queue" aria-label="Warteschlange">${I.queue}</a><span class="lstar"></span>${b('lyrics', I.text, 'Songtext')}${b('radio', I.radio, 'Radio zu diesem Titel')}${b('devices', I.device, 'Gerät wählen')}</div>`;
-  if (!t) now.innerHTML = ''; else if (!$('.np', now)) now.innerHTML = html`<div class="bg"></div><button class="grab" data-act="now-close" aria-label="Schließen">${I.down}</button>
-      <div class="np"><div class="big"></div><div class="tih"><div class="ti"></div><span class="nstar"></span></div>${seek}<div class="times"><time class="el"></time>${rem}</div><div class="ctl"></div>${volBar()}<div class="npf"><button class="dev" data-act="devices">${I.device}<span></span></button><button class="dev" data-act="radio">${I.radio}<span>Radio</span></button><button class="dev" data-act="lyrics" aria-label="Songtext">${I.text}</button><a class="dev" href="#/queue" aria-label="Warteschlange">${I.queue}</a><button class="dev" data-act="now-menu" aria-label="Mehr">${I.more}</button></div></div>`;
+  if (!t) now.innerHTML = ''; else if (!$('.np', now)) now.innerHTML = html`<div class="bg"></div><button class="grab" data-act="now-close" aria-label="Schließen"><i></i></button>
+      <div class="np"><div class="big"></div><div class="tih"><div class="ti"></div><span class="nstar"></span><button class="icon" data-act="now-menu" aria-label="Mehr">${I.more}</button></div>${seek}<div class="times"><time class="el"></time>${rem}</div><div class="ctl"></div>${volBar()}<div class="npf"><button class="dev" data-act="lyrics" aria-label="Songtext">${I.text}</button><button class="dev" data-act="radio" aria-label="Radio zu diesem Titel">${I.radio}</button><button class="dev wo" data-act="devices">${I.device}<span></span></button><a class="dev" href="#/queue" aria-label="Warteschlange">${I.queue}</a></div></div>`;
   const m = $('#mini'); if (!$('.mart', m)) m.innerHTML = html`<span class="mart"></span><span class="mt"></span><i data-act="toggle" role="button" aria-label="Wiedergabe oder Pause"></i><i data-act="next" role="button" aria-label="Weiter">${I.next}</i>`;
   m.hidden = !t; document.body.classList.toggle('has-track', !!t);
   redraw($('.ctl', bar), ctl); $('.idle', bar).hidden = !!t; $('.lart', bar).hidden = $('.lt', bar).hidden = !t; $('[data-act=devices]', bar).classList.toggle('on', !!player.device && !P.here());
@@ -991,7 +1020,7 @@ function drawPlayer() {
     setArt($('.lart', bar), img); $('.lart', bar).href = album; redraw($('.lt b', bar), html`${t.name}`); redraw($('.lt span', bar), html`${artistLinks(t.artists)} – <a href="${album}">${t.album.name}</a>`);
     setArt($('.big', now), img); $('.big', now).classList.toggle('paused', !player.playing); const bg = img.startsWith('https://') ? `url("${encodeURI(img)}")` : ''; if ($('.bg', now).dataset.src !== bg) { $('.bg', now).dataset.src = bg; $('.bg', now).style.backgroundImage = bg; }
     redraw($('.ti', now), html`<a href="${album}">${t.name}</a><div>${artistLinks(t.artists)}</div>`); redraw($('.ctl', now), ctl); const st = trackStar(nowTrack()); redraw($('.nstar', now), st); redraw($('.lstar', bar), st); redraw($('.npf [data-act=devices] span', now), html`${player.device?.name || 'Gerät wählen'}`);
-    setArt($('.mart', m), img); redraw($('.mt', m), html`${t.name}`); redraw($('[data-act=toggle]', m), html`${pp}`);
+    setArt($('.mart', m), img); redraw($('.mt', m), html`<b>${t.name}</b><small>${t.artists.map(a => a.name).join(', ')}</small>`); if (!wide.matches) farbe(img).then(c => { if (lastArt.img !== img) return; nowCol = c; now.style.setProperty('--np', c); if (now.classList.contains('open')) streifen(c); }); redraw($('[data-act=toggle]', m), html`${pp}`);
     document.querySelectorAll('.seek').forEach(s => { if (!s.classList.contains('dragging')) s.max = t.ms || 1; });
   }
   if (lastUri !== t?.uri) { lastUri = t?.uri; if (route[0] === 'queue') openQueue(); if (route[0] === 'lyrics') render(true); }
@@ -1020,7 +1049,8 @@ function tick() {
   document.querySelectorAll('.rem').forEach(e => { e.textContent = prefs.restTime ? '-' + time(ms - p) : time(ms); });
 }
 setInterval(() => { if (player.playing && !document.hidden) tick(); }, 500);
-function showNow(on) { const n = $('#now'); if (!n) return; n.classList.toggle('open', on); n.inert = !on; }
+let nowCol = '';
+function showNow(on) { const n = $('#now'); if (!n || n.classList.contains('open') === !!on) return; n.classList.toggle('open', on); n.inert = !on; if (!wide.matches) streifen(on ? nowCol || GRAU : ''); }
 
 /** Leiste beim Reinhören: welcher Titel gerade angespielt wird */
 onNeedle(() => {
@@ -1029,7 +1059,7 @@ onNeedle(() => {
   morph(b, html`<span><b>${needle.list[needle.i]?.name || ''}</b><small>${needle.i + 1} von ${needle.list.length} aus ${needle.name}</small></span><button data-act="needle-keep">Ganz hören</button><button class="icon" data-act="needle-next" aria-label="Nächsten Titel anspielen">${I.next}</button><button class="icon" data-act="needle-stop" aria-label="Reinhören beenden">${I.close}</button>`);
 });
 // ---------- Menüs und Dialoge ----------
-const menu = $('#menu'), dlg = $('#dlg');
+const menu = $('#menu'), dlg = $('#dlg'); if (!wide.matches) dlg.setAttribute('autofocus', '');
 let actions = [], opener;
 function openMenu(x, y, items) {
   if (menu.hidden) opener = document.activeElement;
@@ -1107,7 +1137,7 @@ async function addOffline(ids) {
   if (n && !localStorage.getItem('pk.offline')) await offlineHow(c);
 }
 async function toggleOffline(id) { const c = offCrate(), x = offHit(c, await L.meta(id)); if (!x) return addOffline([id]); await L.removeFromCrate(c, x.id); toast('Aus „Offline“ genommen'); render(true); }
-const offlineBar = p => L.crateName(p) === OFFLINE ? html`<div class="offbar">${I.load}<p><b>Für unterwegs.</b> Öffne diese Playlist einmal in der Spotify-App auf dem Gerät, das mitfliegt, und tippe dort auf den Pfeil nach unten. Was du später dazulegst, lädt Spotify im WLAN nach. Öffne Spotify deshalb vor dem Abflug noch mal kurz. Im Flugzeug spielst du die Alben dort ab. <a class="link" href="${p.uri}">In Spotify öffnen</a></p></div>` : '';
+const offlineBar = p => L.crateName(p) === OFFLINE ? html`<div class="offbar">${I.load}<p><b>Für unterwegs.</b> Einmal in Spotify öffnen und dort auf den Pfeil nach unten tippen. Neues lädt Spotify im WLAN nach, im Flugzeug spielst du die Alben dort ab. <a class="link" href="${p.uri}">In Spotify öffnen</a></p></div>` : '';
 async function put(p, id) { const ok = await L.addToCrate(p, id); toast(ok ? `Zu „${L.crateName(p)}“ hinzugefügt` : 'Ist schon in dieser Crate'); render(true); }
 const crateMenu = (id, x, y) => openMenu(x, y, [{ title: 'Zu Crate hinzufügen' }, ...L.crates().map(c => ({ t: L.crateName(c), do: () => put(c, id) })), '-', { t: 'Neue Crate …', do: () => newCrate(id) }]);
 // Zu Playlist, Warteschlange, Teilen: gleich für Titel, Alben und Mehrfachauswahl
@@ -1137,7 +1167,7 @@ function trackMenu(t, x, y, list) {
 function drawSel() {
   let b = $('#selbar'); if (!sel) { b?.remove(); return; }
   if (!b) { b = document.createElement('div'); b.id = 'selbar'; app.append(b); }
-  b.innerHTML = html`<span>${sel.size ? nAlb(sel.size) : 'Alben antippen'}</span><button data-act="sel-all">Alle</button><button data-act="sel-crate" ${sel.size ? '' : html`disabled`}>${I.crate}Crate</button><button data-act="sel-playlist" ${sel.size ? '' : html`disabled`}>${I.list}Playlist</button><button data-act="sel-drop" class="red" ${sel.size ? '' : html`disabled`} aria-label="Aus Mediathek entfernen" title="Aus Mediathek entfernen">${I.bin}</button><button data-act="sel-more" ${sel.size ? '' : html`disabled`} aria-label="Mehr">${I.more}</button><button data-act="select" aria-label="Auswahl beenden">${I.close}</button>`;
+  b.innerHTML = html`<span>${sel.size ? nAlb(sel.size) : 'Alben antippen'}</span><button data-act="sel-all">Alle</button><button data-act="sel-crate" ${sel.size ? '' : html`disabled`}>${I.crate}<em>Crate</em></button><button data-act="sel-playlist" ${sel.size ? '' : html`disabled`}>${I.list}<em>Playlist</em></button><button data-act="sel-drop" class="red" ${sel.size ? '' : html`disabled`} aria-label="Aus Mediathek entfernen" title="Aus Mediathek entfernen">${I.bin}</button><button data-act="sel-more" ${sel.size ? '' : html`disabled`} aria-label="Mehr">${I.more}</button><button data-act="select" aria-label="Auswahl beenden">${I.close}</button>`;
 }
 function pickCard(c, range) {
   const id = c.dataset.album, cards = [...document.querySelectorAll('#view .card[data-album]')];
@@ -1284,7 +1314,8 @@ const ACT = {
     { t: 'Albumliste teilen …', do: () => share(L.crateName(p), '', crateText(L.crateName(p), L.crateAlbums(p))) }, { t: 'In Spotify öffnen', do: () => { location.href = p.uri; } }, '-',
     { t: 'Crate löschen', red: true, do: async () => { if (await ask(`„${L.crateName(p)}“ löschen?`, { text: 'Die Playlist verschwindet auch aus Spotify. Deine Alben bleiben gespeichert.', ok: 'Löschen', red: true })) { await L.deleteCrate(p); location.hash = '#/crates'; } } }]); },
   disco: async b => { b.disabled = true; b.textContent = 'Lädt …'; try { await L.discography(b.dataset.id, !!b.dataset.full); } catch (e) { render(true); throw e; } render(true); },
-  letter: b => $(`h3[data-letter="${b.dataset.l}"]`)?.scrollIntoView(),
+  asked: b => { query = b.dataset.q; ['#q-main', '#q-side'].forEach(s => { if ($(s)) $(s).value = query; }); results(); }, 'asked-clear': () => { localStorage.removeItem('pk.gesucht'); results(); },
+  letter: b => jumpTo(b), top: () => $('#view').scrollTo({ top: 0, behavior: 'smooth' }),
   reset: () => { Object.assign(prefs, { grob: [], decade: '', kind: '', fav: '', subs: {}, cc: '', own: '' }); savePrefs(); render(); },
   random: () => { const links = [...document.querySelectorAll('#view .card[data-album]')]; if (links.length) location.hash = '#/album/' + links[Math.floor(Math.random() * links.length)].dataset.album; },
   fav: async b => { b.disabled = true; b.innerHTML = b.getAttribute('aria-pressed') === 'true' ? I.star : I.starOn; try { await fav(b.dataset.kind, b.dataset.id, b.dataset.name); } catch (e) { render(true); throw e; } },
@@ -1405,7 +1436,7 @@ const ACT = {
   'dlg-cancel': () => dlg.close(),
   settings: (b, x, y) => openMenu(x, y, [{ title: lib.me?.name || 'Plattenkiste' }, { t: 'Jetzt synchronisieren', do: () => { toast('Synchronisiere …'); return syncNow(true); } }, { t: 'Aus Apple Musik importieren …', do: () => { location.hash = '#/import'; } }, W.connected() ? { t: `Discogs: ${W.own.user}`, do: () => { location.hash = '#/shelf'; } } : { t: 'Discogs verbinden …', do: () => ACT['dg-connect']() }, L.doubles().length && { t: `Doppelte Alben aufräumen (${L.doubles().length}) …`, do: () => { location.hash = '#/doubles'; } }, '-', { t: 'Genres und Notizen sichern …', do: exportGenres }, { t: 'Backup importieren …', do: importGenres }, '-',
     { t: 'Spotify-Verbrauch heute …', do: () => { const u = Object.entries(sp.usage()).sort((a, b) => b[1] - a[1]); return ask(`${u.reduce((n, x) => n + x[1], 0)} Anfragen heute`, { text: (u.map(([k, n]) => `${k}: ${n}`).join(', ') || 'Noch keine.') + '. Spotify zählt Mac und iPhone zusammen und nennt keine genaue Grenze.' + (L.waiting() ? ` Noch nicht bei Spotify angekommen: ${L.waiting()} ${L.waiting() === 1 ? 'Änderung' : 'Änderungen'}. Das geht von selbst raus.` : ''), ok: 'Gut' }); } },
-    { t: 'Quellen …', do: sourcesDialog }, { t: 'Abmelden', red: true, do: async () => { if (await ask('Abmelden?', { text: 'Der lokale Cache und eigene Genres, Notizen und die Warteschlange auf diesem Gerät werden gelöscht. Crates bleiben in Spotify.', ok: 'Abmelden', red: true })) { sp.forget(); localStorage.removeItem('pk.discogs'); localStorage.removeItem('pk.ticketmaster'); await db.clear(); location.reload(); } } }]),
+    { t: 'Quellen …', do: sourcesDialog }, { t: 'Abmelden', red: true, do: async () => { if (await ask('Abmelden?', { text: 'Der lokale Cache und eigene Genres, Notizen und die Warteschlange auf diesem Gerät werden gelöscht. Crates bleiben in Spotify.', ok: 'Abmelden', red: true })) { sp.forget(); ['pk.discogs', 'pk.ticketmaster', 'pk.gesucht'].forEach(k => localStorage.removeItem(k)); await db.clear(); location.reload(); } } }]),
 };
 // Fehlt ein Cover im offenen Archiv, kommt der Platzhalter
 document.addEventListener('error', e => { const x = e.target; if (x.matches?.('img.cover')) { broken.set(x.getAttribute('src'), Date.now() + 6e5); const o = document.createElement('span'); o.className = x.className + ' empty'; o.innerHTML = I.genre; x.replaceWith(o); } }, true);
@@ -1413,7 +1444,9 @@ document.addEventListener('click', e => {
   if (!menu.hidden && !menu.contains(e.target)) { closeMenu(); e.preventDefault(); return; }
   const pc = e.target.closest('#view .card[data-album]');
   if (pc && (sel || e.metaKey)) { e.preventDefault(); sel ||= new Set(); pickCard(pc, e.shiftKey); return; }
-  if (e.target.closest('a[href^="#"]')) { clicked = true; showNow(false); }
+  if (e.target.closest('#results a[href^="#"]') && query) askedAdd(query);
+  const link = e.target.closest('a[href^="#"]'); if (e.target.closest('#now a,#now [data-act=lyrics]')) ausPlayer = link?.hash || '#/lyrics';
+  if (link) { clicked = true; showNow(false); if (link.closest('.tabs') && link.hash === (location.hash || '#/home')) $('#view').scrollTo({ top: 0, behavior: 'smooth' }); }
   const b = e.target.closest('[data-act]'); if (!b || !ACT[b.dataset.act]) return;
   e.preventDefault(); const r = b.getBoundingClientRect(); guard(() => ACT[b.dataset.act](b, r.left, r.bottom + 6));
 });
@@ -1476,6 +1509,8 @@ swipes({
   canBack: () => !TABS.some(t => t[0] === route[0]), back: () => ACT.back(), open: showNow,
   next: () => guard(() => P.next()), prev: () => guard(() => P.prev()), queue: uri => TR.has(uri) && guard(() => toQueue([TR.get(uri)])), dig: keep => guard(() => St.digStep(keep)),
 });
+
+finger({ active: () => !wide.matches, jump: jumpTo });
 
 // ---------- Start ----------
 const LISTY = ['home', 'favorites', 'library', 'recent', 'albums', 'artists', 'artist', 'genres', 'years', 'crates', 'crate', 'smart', 'labels', 'playlists', 'playlist'];

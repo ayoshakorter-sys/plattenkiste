@@ -33,6 +33,8 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `data/albums.json`: wichtige Alben je Genre, gebaut mit `tools/build-albums.mjs` (Aufruf steht oben in der Datei). Genre-Stimmen: MusicBrainz (CC BY-NC-SA 3.0), Hörerzahlen: ListenBrainz, Bekanntheit: Wikidata (CC0)
 - `js/home.js`, `js/history.js`: Startseite mit Vorschlägen (ListenBrainz, Albumkatalog) und Wiedergabeverlauf (lokal, ergänzt um die letzten 50 Titel von Spotify)
 - `js/swipe.js`: Wischgesten auf dem iPhone (zurück, Warteschlange, Player)
+- `js/finger.js`: A–Z-Leiste zum Drüberziehen sowie Zeit- und Lautstärkebalken im Player, die man überall anfassen kann (auch bei quer gehaltenem iPhone)
+- `js/farbe.js`: dunkle Hauptfarbe aus dem Cover, färbt den Player und den Streifen mit der Uhrzeit
 - `js/hochkant.js`: Ein iPhone zeigt immer die Hochkant-Ansicht. Liegt es quer, dreht `data-dreh` (`style.css`) die Seite zurück, mit den Maßen von hochkant
 - Offline: die Crate `📦 Offline`. Die App lädt keine Musik, das darf nur Spotify. Der Nutzer stellt diese Playlist einmal in der Spotify-App auf „Herunterladen“
 - `js/discover.js`: Neuerscheinungen und Playlist-Vorschläge (ListenBrainz)
