@@ -6,7 +6,7 @@ export const onNeedle = f => { tell = f; };
 export function stopNeedle() { if (!needle.on) return; needle.on = false; clearTimeout(timer); tell(); }
 async function drop() {
   const me = needle.i, t = needle.list[me]; if (!t) return stopNeedle(); busy = true; tell();
-  try { await play(ctx, { at: me, pos: Math.min(t.ms * 0.35, Math.max(0, t.ms - LEN - 5000)) }); } catch (e) { stopNeedle(); throw e; } finally { busy = false; }
+  try { await play(ctx, { intern: true, at: me, pos: Math.min(t.ms * 0.35, Math.max(0, t.ms - LEN - 5000)) }); } catch (e) { stopNeedle(); throw e; } finally { busy = false; }
   if (!needle.on || needle.i !== me) return; since = Date.now(); clearTimeout(timer); timer = setTimeout(() => { if (needle.on) nextNeedle().catch(() => {}); }, LEN);
 }
 export const nextNeedle = () => { clearTimeout(timer); needle.i++; return drop(); };
