@@ -1,0 +1,27 @@
+name: Spotify-Nummern
+on: workflow_dispatch
+permissions:
+  contents: write
+concurrency: nummern
+jobs:
+  bauen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: MusicBrainz holen, nur die nötigen Tabellen
+        run: |
+          sudo apt-get install -y -qq lbzip2 >/dev/null
+          B=https://data.metabrainz.org/pub/musicbrainz/data/fullexport; L=$(curl -sf $B/LATEST); mkdir -p $RUNNER_TEMP/mb
+          curl -sf --retry 3 $B/$L/mbdump.tar.bz2 | lbzip2 -dc | tar -x -C $RUNNER_TEMP/mb mbdump/url mbdump/l_release_url mbdump/l_artist_url mbdump/medium mbdump/release mbdump/artist_credit mbdump/artist_credit_name mbdump/artist
+          ls -la $RUNNER_TEMP/mb/mbdump; df -h / | tail -1
+      - name: Verzeichnis bauen
+        run: curl -s --retry 3 https://zenodo.org/api/records/5002584/files/spotifydbdumpshare.sql/content | node --max-old-space-size=13000 tools/build-nummern.mjs $RUNNER_TEMP/mb/mbdump /dev/stdin
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/s
+          git diff --cached --quiet || { git commit -qm 'Verzeichnis der Spotify-Nummern'; git pull -q --rebase; git push -q; }
