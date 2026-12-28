@@ -98,6 +98,12 @@ export const tree = () => kin ||= (async () => {
   const path = g => { const l = [], seen = new Set([g]); for (let x = g; l.length < 5;) { const p = (d[x]?.p || []).filter(y => d[y] && !hollow(y) && !seen.has(y)).sort((a, b) => under(a).size - under(b).size)[0]; if (!p) break; seen.add(p); l.unshift(p); x = p; } return l; };
   return { d, of: g => d[g], kids: g => (kids.get(g) || []).filter(x => !hollow(x)), size, under: g => under(g).size, path, names: Object.keys(d).filter(g => !hollow(g)), albums: (g, n = 99) => (c.g[g] || []).slice(0, n).map(i => mark(c.a[i])) };
 })();
+let years;
+/** Alle Alben des Katalogs aus einem Jahr, jedes mit seinen Genres */
+export async function fromYear(y) {
+  const c = await marksFile(); if (!c.a.length) return []; if (!years) { const g = c.a.map(() => []); Object.entries(c.g).forEach(([k, l]) => l.forEach(i => g[i].push(k))); years = new Map(); c.a.forEach((x, i) => { const l = years.get(x[2]) || years.set(x[2], []).get(x[2]); l.push([x, g[i]]); }); }
+  return (years.get(y) || []).map(([x, g]) => ({ ...mark(x), g }));
+}
 /** Genres, die sich viele Alben teilen, also ähnlich klingen */
 export async function similar(g, n = 10) {
   const c = await marksFile(), mine = new Set(c.g[g] || []); if (mine.size < 4) return [];

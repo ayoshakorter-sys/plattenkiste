@@ -11,7 +11,7 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/library.js`: Mediathek, Cache, Crates (private Playlists mit 📦 im Namen)
 - `js/genres.js`: Genres, Subgenres und Herkunft (Wikidata, MusicBrainz, Apple Musik, eigene)
 - `js/player.js`: Wiedergabe (Web Playback SDK am Mac, Fernsteuerung der Spotify-App am iPhone)
-- `js/import.js`: Import aus Apple Musik (Mac-App oder XML-Datei)
+- `js/import.js`: Import aus Apple Musik (Mac-App oder XML-Datei). Nachgeschlagen wird im Nummern-Verzeichnis, höchstens 20 Alben am Tag bei Spotify
 - `js/smart.js`: Smarte Crates (private Playlists mit ✨, Regeln stehen in der Beschreibung)
 - `js/queue.js`: eigene, sortierbare Warteschlange (am iPhone direkt die von Spotify)
 - `js/labels.js`: Label-Seiten und gefolgte Labels (private Playlist `⭐ Labels`)
@@ -21,6 +21,9 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/apple.js`: Suche, Diskografien und Titellisten aus Apples offenem Katalog
 - `js/shard.js`: Aufteilung des eigenen Katalogs auf Dateien
 - `data/k/`: eigener Katalog mit Titellisten, Genres und Spotify-Nummern der 70.000 meistgehörten Alben, gebaut mit `tools/build-albums.mjs` und danach `tools/build-catalog.mjs` (Daten: MusicBrainz und ListenBrainz)
+- `data/s/` und `js/nummern.js`: Verzeichnis „Künstler und Album → Spotify-Nummer“, damit die App Spotify nicht durchsuchen muss. Baut GitHub mit `.github/workflows/nummern.yml` aus dem MusicBrainz-Abzug (CC0) und [Playlist2vec: Spotify Million Playlist Dataset](https://zenodo.org/records/5002584) (CC BY 4.0, umgeformt und gekürzt). Liegt nur im Netz, nicht in der Mac-App
+- `data/w/`, `js/essential.js`, `js/rank.js`: „Wichtige Alben“ eines Künstlers nach Bewertungen (MusicBrainz) und Hörerzahlen (ListenBrainz), gebaut mit `tools/build-wichtig.mjs`
+- Doppelte Alben: `twin()` in `js/shard.js` erkennt dasselbe Album in anderer Ausgabe, `shelf()` in `js/library.js` zeigt davon eins
 - `js/radio.js`: Titel- und Künstler-Radio über ListenBrainz, ohne Spotify-Anfragen
 - `js/explore.js`: Genre-Seiten zum Reinhören, Stammbaum, ähnliche Genres
 - `js/odd.js`: schräge Genres mit je einem Satz, für die Seite „Genres“
@@ -31,13 +34,18 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/swipe.js`: Wischgesten auf dem iPhone (zurück, Warteschlange, Player)
 - `js/discover.js`: Neuerscheinungen und Playlist-Vorschläge (ListenBrainz)
 - `js/press.js`, `data/reviews.json`: besprochene Alben mit Bewertung, kurzem Anreißer und Link (Pitchfork, Musikexpress, Resident Advisor, Bandcamp Daily, ByteFM), gebaut mit `node tools/build-reviews.mjs`
+- `js/lists.js`, `data/listen.json`: „Best of“-Listen des Jahres (Pitchfork, Bandcamp Daily, Resident Advisor, Musikexpress), sichtbar vom 15. November bis 15. Januar, gebaut mit `tools/build-lists.mjs`
+- `js/stoebern.js`: Kiste durchblättern, Zeitmaschine, Dir fehlt, Mitwirkende, Im Radio, Songtexte, Rückblick, „Noch hören“ (Crate `📦 Noch hören`)
+- `js/credits.js` (Mitwirkende und Samples, MusicBrainz), `js/lyrics.js` (Songtexte, LRCLIB), `js/kexp.js` (Radio-Playlist, KEXP), `js/needle.js` (Reinhören)
+- `js/vinyl.js`: Vinyl-Pressungen und Preise von Discogs, nur mit eigenem Discogs-Schlüssel, nicht dauerhaft gespeichert
+- Künstler: gleicher Name in der Mediathek gilt als ein Künstler, auch wenn Spotify zwei Nummern führt (`folk()` in `js/library.js`). „Aus Mediathek entfernen“ nimmt alle Alben, das Folgen und den Stern weg; zum Entfolgen braucht die Anmeldung `user-follow-modify`
 - `js/concerts.js`, `data/gigs.json`: Konzerte in Berlin aus MusicBrainz (`node tools/build-gigs.mjs`), mit eigenem Schlüssel auch aus Ticketmaster. Der Vergleich mit den eigenen Künstlern läuft nur auf dem Gerät
-- `.github/workflows/taeglich.yml`: holt Kritiken und Konzerte zweimal am Tag neu
+- `.github/workflows/taeglich.yml`: holt Kritiken, Bestenlisten und Konzerte zweimal am Tag neu
 - `js/notes.js`: Notizen, nur lokal
 - `js/app.js`: Oberfläche
 - `native/main.swift`: Fenster, lokaler Server, Zugriff auf Apple Musik
 
-Favoriten liegen in Spotify als private Playlists `⭐ Lieblingskünstler` und `⭐ Lieblingsalben`, Bewertungen als `⭐ Bewertungen` (ein Titel pro Album, so oft wie Sterne). Nicht umbenennen.
+Favoriten liegen in Spotify als private Playlists `⭐ Lieblingskünstler`, `⭐ Lieblingsalben` und `⭐ Lieblingstitel`, Bewertungen als `⭐ Bewertungen` (ein Titel pro Album, so oft wie Sterne). Nicht umbenennen.
 
 **iPhone:** Die App liegt auf GitHub Pages. Jeder Push auf `main` aktualisiert sie. Die Adresse muss im Spotify Dashboard als Redirect URI stehen. Auf dem Server liegt nur der Code, alle persönlichen Daten bleiben auf dem Gerät und bei Spotify.
 

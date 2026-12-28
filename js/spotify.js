@@ -5,6 +5,8 @@ const KEY = 'pk.token';
 const read = () => JSON.parse(localStorage.getItem(KEY) || 'null');
 const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 export const loggedIn = () => !!read();
+/** Hat die Anmeldung diese Erlaubnis? Ältere Anmeldungen kennen neu dazugekommene noch nicht. */
+export const may = s => (read()?.scope || '').split(' ').includes(s);
 export const forget = () => localStorage.removeItem(KEY);
 
 export async function login() {
@@ -22,7 +24,7 @@ async function tokenRequest(params) {
   const r = await fetch('https://accounts.spotify.com/api/token', { method: 'POST', body: new URLSearchParams({ client_id: CLIENT_ID, ...params }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error_description || `Anmeldung fehlgeschlagen (${r.status})`), { code: j.error });
-  localStorage.setItem(KEY, JSON.stringify({ access: j.access_token, refresh: j.refresh_token || params.refresh_token, exp: Date.now() + (j.expires_in - 60) * 1000 }));
+  localStorage.setItem(KEY, JSON.stringify({ access: j.access_token, refresh: j.refresh_token || params.refresh_token, scope: j.scope || '', exp: Date.now() + (j.expires_in - 60) * 1000 }));
 }
 
 /** Verarbeitet die Rückkehr vom Spotify-Login. */
@@ -127,9 +129,11 @@ async function request(url, method, body, bg) {
 }
 
 /** Name und Bild zu einem Spotify-Link aus Spotifys offener Vorschau (oEmbed). Zählt nicht zum Kontingent. */
-export async function preview(type, id) {
-  if (!/^\w+$/.test(id)) return null;
-  const r = await fetch('https://open.spotify.com/oembed?url=' + encodeURIComponent(`https://open.spotify.com/${type}/${id}`), { signal: AbortSignal.timeout(8000) }).catch(() => null), j = r?.ok ? await r.json().catch(() => null) : null;
+export const preview = async (type, id) => await look(type, id) || null;
+/** Wie preview, aber false, wenn es die Nummer nicht mehr gibt */
+export async function look(type, id) {
+  if (!/^\w+$/.test(id)) return false;
+  const r = await fetch('https://open.spotify.com/oembed?url=' + encodeURIComponent(`https://open.spotify.com/${type}/${id}`), { signal: AbortSignal.timeout(8000) }).catch(() => null); if (r?.status === 404) return false; const j = r?.ok ? await r.json().catch(() => null) : null;
   return j?.title ? { name: j.title, img: /^https:/.test(j.thumbnail_url || '') ? j.thumbnail_url : '' } : null;
 }
 /** Verbrauch von heute je Bereich, zum Nachsehen in den Einstellungen */

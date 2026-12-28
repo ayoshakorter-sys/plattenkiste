@@ -1,6 +1,6 @@
 // Smarte Crates: eine leere private Playlist, deren Beschreibung die Regeln trägt. So sind sie auf allen Geräten gleich.
 import { SMART_PREFIX } from './config.js';
-import { lib, createList, updateList, deleteCrate, favAlbumIds, favArtistIds, ratings } from './library.js';
+import { lib, shelf, createList, updateList, deleteCrate, favAlbumIds, favArtistIds, ratings } from './library.js';
 import { matches } from './own.js';
 import { genres, subMatch } from './genres.js';
 
@@ -29,7 +29,7 @@ export const toSubs = r => Object.fromEntries([...(r.sub || []).map(s => [s, 1])
 export function matching(r, kindOf) {
   const since = r.days ? new Date(Date.now() - r.days * 864e5).toISOString() : '', fb = r.fav && favAlbumIds(), fa = r.fav && favArtistIds(), rt = r.stars && ratings();
   const subs = toSubs(r);
-  return lib.albums.filter(a => subMatch(a, subs) && matches(a, r.own) && (!r.cc || genres.country(a) === r.cc) && (!r.genres.length || r.genres.includes(genres.of(a)))
+  return shelf().filter(a => subMatch(a, subs) && matches(a, r.own) && (!r.cc || genres.country(a) === r.cc) && (!r.genres.length || r.genres.includes(genres.of(a)))
     && (!r.from || a.year >= r.from) && (!r.to || (a.year && a.year <= r.to))
     && (!r.kind || kindOf(a) === r.kind) && (!since || a.added >= since) && (!r.stars || (rt.get(a.id) || 0) >= r.stars)
     && (!r.fav || (r.fav === 'alben' ? fb.has(a.id) : a.artists.some(x => fa.has(x.id)))));

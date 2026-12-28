@@ -1,5 +1,5 @@
 // Neuerscheinungen der eigenen Künstler und Vorschläge für Playlists
-import { lib, artists, favArtistIds, favArtistList, albumsBy, seed, playlistItems } from './library.js';
+import { lib, inLibrary, artists, favArtistIds, favArtistList, albumsBy, seed, playlistItems } from './library.js';
 import * as AP from './apple.js';
 import { toTracks } from './radio.js';
 import { artistMbid } from './genres.js';
@@ -48,7 +48,7 @@ export async function checkReleases(onUpdate, onlyFav) {
 /** mode: '' alles, 'true' nur Lieblingskünstler, 'labels' nur gefolgte Labels */
 export function releases(mode) {
   const fav = favArtistIds(), m = new Map(), lab = new Set(followed().map(l => key(l.name)));
-  const src = [...Object.entries(rel.labels).filter(([k]) => mode !== 'true' && lab.has(k)), ...Object.entries(rel.by).filter(([id]) => mode !== 'labels' && (!mode || fav.has(id)))];
+  const src = [...Object.entries(rel.labels).filter(([k]) => mode !== 'true' && lab.has(k)), ...Object.entries(rel.by).filter(([id]) => mode !== 'labels' && (fav.has(id) || (!mode && inLibrary(id))))];
   src.forEach(([, r]) => { r.items.forEach(a => {
     const k = norm(a.name) + '|' + a.artists.map(x => x.id).join(), o = m.get(k);
     if (!o || a.total > o.total) m.set(k, a); // clean/explicit und Doppelungen zusammenfassen

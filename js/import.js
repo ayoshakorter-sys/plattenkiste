@@ -1,24 +1,20 @@
 // Import aus Apple Musik: Alben lesen, auf Spotify suchen, nach Bestätigung speichern.
 import { IS_APP } from './config.js';
 import { api } from './spotify.js';
-import { lib, slimAlbum } from './library.js';
+import { lib, ownedBy } from './library.js';
+import { number, onSpotify } from './catalog.js';
+import { twin, who } from './shard.js';
 import { genres, classify, canon, NONE } from './genres.js';
-import { db, norm, sleep } from './util.js';
+import { db } from './util.js';
 
 const GENERIC = new Set(['alternative', 'pop', 'rock', 'electronic', 'dance', 'world', 'hip hop', 'jazz', 'soundtrack', 'classical', 'holiday', 'r&b/soul', 'other', 'unknown', 'music']);
 export const imp = { rows: [], min: 4, running: false, error: '', limit: 60 };
-export const clean = s => norm(s).replace(/\s*[([][^)\]]*(deluxe|remaster|edition|expanded|bonus|version|explicit|anniversary|mono|stereo|reissue)[^)\]]*[)\]]/g, '').replace(/\s+-\s+(ep|single)$/, '').replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-const key = (artist, album) => clean(artist) + '|' + clean(album);
+const key = (artist, album) => who(artist) + '|' + twin(album);
 const persist = () => db.set('import', { rows: imp.rows, min: imp.min });
 export const loadImport = async () => Object.assign(imp, await db.get('import') || {});
 export const eligible = () => imp.rows.filter(r => r.n >= imp.min);
 export const open = () => eligible().filter(r => !r.st);
 
-function owned() {
-  const m = new Map();
-  lib.albums.forEach(a => a.artists.forEach(x => m.set(key(x.name, a.name), a)));
-  return m;
-}
 /** Zeilen: [{album, artist, genre}] pro Titel → Alben */
 async function takeTracks(list) {
   const m = new Map(), old = new Map(imp.rows.map(r => [key(r.artist, r.name), r]));
@@ -32,9 +28,8 @@ async function takeTracks(list) {
   await markOwned();
 }
 export async function markOwned() {
-  const have = owned();
   let changed = false;
-  imp.rows.forEach(r => { const a = have.get(key(r.artist, r.name)) || (r.hit && lib.byId.get(r.hit.id)); if (a) { r.st = 'have'; r.on = false; changed = setGenre(a.id, r.genre) || changed; } else if (r.st === 'have') delete r.st; });
+  imp.rows.forEach(r => { const a = ownedBy(r.artist, r.name) || (r.hit && lib.byId.get(r.hit.id)); if (a) { r.st = 'have'; r.on = false; changed = setGenre(a.id, r.genre) || changed; } else if (r.st === 'have') delete r.st; });
   if (changed) await db.set('albumGenres', genres.albums);
   await persist();
 }
@@ -57,31 +52,40 @@ export async function readXML(file) {
   await takeTracks(out);
 }
 
-async function match(r) {
-  const a = clean(r.name), who = clean(r.artist), va = who === 'various artists';
-  const s = await api('/search?' + new URLSearchParams({ q: va ? a : `${a} ${who}`, type: 'album', limit: 10 }));
-  const c = s.albums.items.filter(Boolean).map(x => slimAlbum(x)).map(x => {
-    const names = x.artists.map(y => clean(y.name)), sameA = names.includes(who), nearA = sameA || names.some(n => n && (n.includes(who) || who.includes(n)));
-    const t = clean(x.name), sameT = t === a, nearT = sameT || (t && (t.startsWith(a) || a.startsWith(t)));
-    return { x, score: !nearA || !nearT ? 0 : (sameA ? 4 : 0) + (sameT ? 4 : 0) + (x.total >= r.n ? 1 : 0) };
-  }).sort((p, q) => q.score - p.score)[0];
-  if (!c?.score) { r.st = 'none'; return; }
-  r.hit = { ...c.x, tracks: null }; r.st = c.score >= 8 ? 'ok' : 'maybe'; r.on = r.st === 'ok';
-  if (lib.byId.has(r.hit.id)) { r.st = 'have'; r.on = false; }
+const LATER = 'later'; // steht in keinem offenen Verzeichnis, wird nach und nach bei Spotify gesucht
+const hitOf = (r, x) => ({ id: x.id, uri: 'spotify:album:' + x.id, name: x.name || r.name, artists: [{ id: '', name: r.artist }], img: x.img || '', big: '', date: '', year: r.year || 0, label: '', type: 'album', total: x.total || x.total_tracks || 0, added: '', tracks: null });
+const asked = r => ({ id: 'imp' + key(r.artist, r.name), name: r.name, artists: [{ id: '', name: r.artist }], total: 0, min: r.n, type: '' });
+function take(r, x) {
+  r.hit = hitOf(r, x); r.st = 'ok'; r.on = true;
+  if (lib.byId.has(x.id)) { r.st = 'have'; r.on = false; }
 }
+/** Ein Album im Nummern-Verzeichnis nachschlagen. Kostet bei Spotify nichts. r: { artist, name, n } */
+export async function find(r) {
+  if (ownedBy(r.artist, r.name)) { r.st = 'have'; r.on = false; return; }
+  const x = await number(asked(r)); if (x) take(r, x); else { r.st = LATER; r.on = false; }
+}
+/** Mehrere auf einmal, fünf nebeneinander. go() sagt, ob es weitergehen soll. */
+export async function findAll(list, go, onStep) {
+  let i = 0, n = 0;
+  await Promise.all(Array.from({ length: 5 }, async () => { while (go() && i < list.length) { const r = list[i++]; await find(r); if (++n % 10 === 0) await onStep(n); } })); await onStep(n);
+}
+/** Was kein Verzeichnis kennt: höchstens ein paar pro Tag leise bei Spotify suchen, damit es uns nicht aussperrt */
+let dripping = false;
+export async function drip(list, save) {
+  const day = new Date().toDateString(), c = JSON.parse(localStorage.getItem('pk.drip') || '{}'); let n = c.day === day ? c.n : 0; if (dripping) return; dripping = true;
+  try {
+    for (const r of list.filter(r => r.st === LATER)) {
+      if (n >= 20) break; localStorage.setItem('pk.drip', JSON.stringify({ day, n: ++n }));
+      const x = await onSpotify(asked(r), true); if (x) take(r, { ...x, name: x.name || r.name, img: x.images?.find(y => y.width <= 320)?.url || x.images?.[0]?.url || '' }); else r.st = 'none'; await save();
+    }
+  } catch (e) { if (e.status !== 429 && !e.offline) throw e; } finally { dripping = false; }
+}
+export const dripImport = () => drip(eligible(), persist);
 export async function search(onUpdate) {
   if (imp.running) return;
   imp.running = true; imp.error = ''; onUpdate();
-  try {
-    await markOwned();
-    let i = 0;
-    for (const r of open()) {
-      if (!imp.running) break;
-      await match(r);
-      if (++i % 10 === 0) { await persist(); onUpdate(); }
-      await sleep(250);
-    }
-  } catch (e) { imp.error = e.message; }
+  try { await markOwned(); await findAll(open(), () => imp.running, async () => { await persist(); onUpdate(); }); }
+  catch (e) { imp.error = e.message; }
   finally { imp.running = false; await persist(); onUpdate(); }
 }
 export const pause = () => { imp.running = false; };
@@ -89,14 +93,16 @@ export async function save(onStep) {
   const seen = new Set(), rows = eligible().filter(r => r.on && r.hit && r.st !== 'have');
   // älteste Auswahl zuerst, damit die größten Alben in Spotify oben landen
   const ids = rows.filter(r => !seen.has(r.hit.id) && seen.add(r.hit.id)).reverse();
-  for (let i = 0; i < ids.length; i += 40) {
-    const part = ids.slice(i, i + 40);
-    await api('/me/library?uris=' + encodeURIComponent(part.map(r => r.hit.uri).join()), { method: 'PUT' });
-    part.forEach(r => { r.st = 'have'; r.on = false; setGenre(r.hit.id, r.genre); });
-    onStep(Math.min(i + 40, ids.length), ids.length);
-    await persist(); await db.set('albumGenres', genres.albums);
-  }
+  await putAll(ids, async (part, n) => { part.forEach(r => { r.st = 'have'; r.on = false; setGenre(r.hit.id, r.genre); }); onStep(n, ids.length); await persist(); await db.set('albumGenres', genres.albums); });
   return ids.length;
+}
+/** Gefundene Alben in der Spotify-Mediathek speichern, 40 je Anfrage */
+export async function putAll(rows, onPart) {
+  for (let i = 0; i < rows.length; i += 40) {
+    const part = rows.slice(i, i + 40);
+    await api('/me/library?uris=' + encodeURIComponent(part.map(r => r.hit.uri).join()), { method: 'PUT' });
+    await onPart(part, Math.min(i + 40, rows.length));
+  }
 }
 export const toggleRow = i => { imp.rows[i].on = !imp.rows[i].on; return persist(); };
 export const setMin = async n => { imp.min = n; await persist(); };

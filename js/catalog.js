@@ -2,7 +2,8 @@
 // Damit braucht Stöbern keine Spotify-Anfragen. Hier wird nichts gespeichert, das macht library.js.
 import * as AP from './apple.js';
 import { api, preview } from './spotify.js';
-import { bare, shardOf } from './shard.js';
+import { bare, shardOf, twin } from './shard.js';
+import * as N from './nummern.js';
 import { canon, allGenres } from './genres.js';
 import { norm, sleep } from './util.js';
 
@@ -69,6 +70,8 @@ export async function details(a, onStep) {
 }
 const merge = (x, o) => ({ ...x, gs: x.gs?.length ? x.gs : o?.gs || [], label: x.label || o?.label || '' });
 
+/** Album allein aus seiner offenen Nummer */
+export const fromId = id => AP.isApple(id) ? AP.albumById(id) : byRg(uuid(id.slice(2)));
 /** Name und Künstler zu einer Spotify-Nummer, über die noch nichts bekannt ist */
 export async function identify(id, onName) {
   const look = preview('album', id); look.then(v => { if (v) onName(v); });
@@ -90,9 +93,16 @@ function viaLinks(a) {
   })().then(x => { if (!x) byLink.delete(a.id); return x; }));
   return byLink.get(a.id);
 }
-/** Das Album auf Spotify. Klicks fragen zuerst die Suche, das ist am schnellsten. Im Hintergrund kommen erst die kostenlosen Wege. */
+/** Spotify-Nummer aus dem eigenen Katalog oder dem Nummern-Verzeichnis: { id, total }. Fragt Spotifys Suche nie. */
+export async function number(a) {
+  const own = await fromFiles(a).catch(() => null), good = own?.uri && twin(own.name) === twin(a.name) && own.total >= (a.min || 0) * 0.6, x = good && { id: own.id, total: own.total, img: own.img, name: own.name };
+  if (x && (!a.total || own.total === a.total)) return x;
+  return await N.find(a).catch(e => { if (x) return null; throw e; }) || x || null;
+}
+/** Das Album auf Spotify. Zuerst das eigene Verzeichnis. Steht es dort nicht, fragen Klicks die Suche, das ist am schnellsten. Im Hintergrund kommen erst die kostenlosen Wege. */
 export async function onSpotify(a, bg) {
   const free = async () => { const m = await viaLinks(a).catch(() => null); return m?.album && { id: m.album[0], total: m.album[1] }; };
+  const n = await number(a).catch(() => null); if (n) return n;
   if (bg) { const m = await free(); if (m) return m; }
   const who = a.artists[0]?.name || '', pick = l => best(l.filter(Boolean).filter(x => !who || /^various/i.test(who) || x.artists.some(y => bare(y.name) === bare(who) || split(who).some(n => bare(n) === bare(y.name)))).map(x => ({ name: x.name, total: x.total_tracks, year: +(x.release_date || '').slice(0, 4), raw: x })), a)?.raw || null;
   try { return pick((await api('/search?' + new URLSearchParams({ q: `${/^various/i.test(who) ? '' : who} ${a.name}`.trim(), type: 'album', limit: 10 }), { bg })).albums.items); }

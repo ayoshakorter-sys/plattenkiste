@@ -1,5 +1,6 @@
 import { IS_IOS, IS_APP } from './config.js';
 import { api, token, loggedIn, paused } from './spotify.js';
+import { bare } from './shard.js';
 import { sleep, toast } from './util.js';
 
 export const player = { track: null, playing: false, pos: 0, at: 0, shuffle: false, repeat: 'off', device: null, vol: +(localStorage.getItem('pk.vol') ?? 80), context: null };
@@ -101,7 +102,7 @@ export async function play(ctx, { uri, uris, shuffle, again, pos, skipApp, at } 
     if (!id) return open();
     const q = '?device_id=' + id;
     if (shuffle !== undefined && shuffle !== player.shuffle) await api(`/me/player/shuffle?state=${shuffle}&device_id=${id}`, { method: 'PUT' }).catch(() => {});
-    await api('/me/player/play' + q, { method: 'PUT', body: uris ? { uris } : { context_uri: ctx, ...(uri ? { offset: { uri } } : at ? { offset: { position: at } } : {}), ...(pos && { position_ms: Math.round(pos) }) } });
+    await api('/me/player/play' + q, { method: 'PUT', body: uris ? { uris } : { context_uri: ctx, ...(uri ? { offset: { uri } } : at !== undefined ? { offset: { position: at } } : {}), ...(pos && { position_ms: Math.round(pos) }) } });
     pending = null;
     if (shuffle !== undefined) player.shuffle = shuffle;
     if (IS_APP && id === sdkId) return await confirm(id, null, () => {
@@ -115,6 +116,18 @@ export async function play(ctx, { uri, uris, shuffle, again, pos, skipApp, at } 
     if (e.status === 404) { player.device = null; chosen = null; if (!again && sdkId) await sleep(1200); return again ? open() : play(ctx, { uri, uris, shuffle, pos, at, again: true, skipApp: IS_IOS }); }
     throw e;
   }
+}
+/** Titel in einem Album starten, wenn dessen genaue Reihenfolge unbekannt ist: an der vermuteten Stelle anfangen, nachsehen, sonst über die Warteschlange finden.
+    Braucht nur die Wiedergabe-Befehle, die Spotify auch dann beantwortet, wenn alles andere gesperrt ist. */
+export async function playByName(ctx, name, guess = 0) {
+  const same = t => { const a = bare(t?.name || ''), b = bare(name); return a === b || (Math.min(a.length, b.length) > 3 && (a.startsWith(b + ' ') || b.startsWith(a + ' '))); };
+  const fine = async () => { for (let i = 0; i < 6; i++) { if (!here()) await refresh(); if (player.context === ctx && player.track) return same(player.track); await sleep(400); } return true; }; // keine Auskunft: laufen lassen
+  for (const at of guess ? [guess, 0] : [0]) {
+    try { await play(ctx, { at }); } catch (e) { if (!at || e.status === 429 || e.offline || e.auth) throw e; continue; } // Album kürzer als gedacht
+    if (await fine()) return;
+    const q = (await api('/me/player/queue').catch(() => null))?.queue || [], t = q.find(same); if (t) return play(ctx, { uri: t.uri });
+  }
+  if (player.playing) await toggle(); throw new Error('Diesen Titel finde ich in Spotifys Ausgabe nicht. Das ganze Album lässt sich abspielen.');
 }
 /** iOS lässt Spotify einschlafen: der Befehl wird dann angenommen, aber nichts spielt. Deshalb nachsehen. */
 async function confirm(id, viaSdk, open) {

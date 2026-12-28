@@ -2,8 +2,8 @@
 // private Playlist „⭐ Labels“ in Spotify (ein Titel pro Label).
 import { LABELS } from './config.js';
 import { api, paused } from './spotify.js';
-import { lib, slimAlbum, favItems, setRef, onRef, queueRef, pending, strictTracks } from './library.js';
-import { fromGroup } from './catalog.js';
+import { lib, shelf, slimAlbum, favItems, setRef, onRef, queueRef, pending, strictTracks } from './library.js';
+import { fromGroup, number } from './catalog.js';
 import { connected, discogsLabel } from './own.js';
 import { db, norm, sleep } from './util.js';
 
@@ -120,7 +120,7 @@ const jobs = new Map();
 // Wer die Seite öffnet, wartet nicht auf einen gemächlichen Hintergrundlauf
 function build(name, k, onStep, bg) { const j = (bg ? 'bg ' : '') + k; if (!jobs.has(j)) jobs.set(j, load(name, k, onStep, bg).finally(() => jobs.delete(j))); return jobs.get(j); }
 async function load(name, k, onStep, bg) {
-  const mine = lib.albums.filter(a => key(a.label) === k).map(a => ({ ...a, tracks: null })), old = store.pages[k];
+  const mine = shelf().filter(a => key(a.label) === k).map(a => ({ ...a, tracks: null })), old = store.pages[k];
   const join = l => { const seen = new Map(); [...mine, ...l].forEach(a => { const t = tkey(a.artists[0]?.name || '', a.name); if (!seen.has(t)) seen.set(t, a); }); return [...seen.values()].sort((a, b) => b.date.localeCompare(a.date)); };
   onStep({ name, albums: mine, more: [], busy: true });
   let l = await viaMusicBrainz(name, x => onStep({ name, albums: join(x), more: [], busy: true })), err;
@@ -134,6 +134,7 @@ async function load(name, k, onStep, bg) {
 }
 /** Sucht eine Katalog-Veröffentlichung auf Spotify */
 export async function findOnSpotify(artist, title, bg) {
+  const n = await number({ name: title, artists: [{ id: '', name: artist }], total: 0 }).catch(() => null); if (n) return n.id;
   const r = await api('/search?' + new URLSearchParams({ q: `${/^various/i.test(artist) ? '' : artist} ${title}`.trim(), type: 'album', limit: 10 }), { bg });
   return r.albums.items.filter(Boolean).find(a => strip(a.name) === strip(title) || tkey('', a.name) === tkey('', title))?.id;
 }
@@ -147,7 +148,7 @@ export async function resolveLabels() {
 }
 export const followed = () => { const m = new Map(); favItems(LABELS).forEach(t => { const n = store.of[t.album?.id]; if (n) m.set(key(n), { name: n, img: t.album.img }); }); pending('label').forEach(o => { if (o.v) m.set(o.id, o.a); else m.delete(o.id); }); return [...m.values()]; };
 export const isFollowed = name => followed().some(l => key(l.name) === key(name));
-export const myLabels = () => { const m = new Map(); lib.albums.forEach(a => { if (!a.label) return; const k = key(a.label), o = m.get(k) || { name: a.label, albums: [] }; o.albums.push(a); m.set(k, o); }); return [...m.values()].sort((a, b) => b.albums.length - a.albums.length); };
+export const myLabels = () => { const m = new Map(); shelf().forEach(a => { if (!a.label) return; const k = key(a.label), o = m.get(k) || { name: a.label, albums: [] }; o.albums.push(a); m.set(k, o); }); return [...m.values()].sort((a, b) => b.albums.length - a.albums.length); };
 const refs = k => t => key(store.of[t.album?.id] || '') === k;
 export async function toggleLabel(name) {
   const k = key(name), on = !isFollowed(name), img = [...lib.albums, ...(store.pages[k]?.albums || [])].find(x => key(x.label) === k)?.img || '';

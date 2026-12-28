@@ -1,5 +1,5 @@
 // Inhalte der Startseite. Vorschläge kommen aus ListenBrainz (ähnliche Künstler) und dem Albumkatalog, nicht von Spotify.
-import { lib, artists, favArtistIds } from './library.js';
+import { lib, shelf, artists, favArtistIds } from './library.js';
 import { artistMbid } from './genres.js';
 import { hist } from './history.js';
 import { bare } from './shard.js';
@@ -18,12 +18,12 @@ export function daily(list, n, salt = '') {
 /** Lange gespeichert und in letzter Zeit nicht gehört */
 export function forgotten(n) {
   const old = new Date(Date.now() - 120 * DAY).toISOString(), played = new Set(hist.list.filter(x => x.t > Date.now() - 90 * DAY).map(x => x.album?.id));
-  return daily(lib.albums.filter(a => a.added < old && !played.has(a.id) && a.type !== 'single'), n, 'vergessen');
+  return daily(shelf().filter(a => a.added < old && !played.has(a.id) && a.type !== 'single'), n, 'vergessen');
 }
 /** Alben der Mediathek, die in den letzten sieben Tagen Jahrestag hatten, runde Zahlen zuerst */
 export function anniversaries(n) {
   const now = new Date(), week = new Set(Array.from({ length: 7 }, (_, i) => new Date(now - i * DAY).toLocaleDateString('sv').slice(5)));
-  return lib.albums.filter(a => a.date?.length === 10 && a.date.slice(5) !== '01-01' && week.has(a.date.slice(5)) && a.type !== 'single').map(a => [a, new Date(now).getFullYear() - a.year - (a.date.slice(5) > now.toLocaleDateString('sv').slice(5) ? 1 : 0)])
+  return shelf().filter(a => a.date?.length === 10 && a.date.slice(5) !== '01-01' && week.has(a.date.slice(5)) && a.type !== 'single').map(a => [a, new Date(now).getFullYear() - a.year - (a.date.slice(5) > now.toLocaleDateString('sv').slice(5) ? 1 : 0)])
     .filter(x => x[1] > 0).sort((x, y) => (y[1] % 10 === 0) - (x[1] % 10 === 0) || (y[1] % 5 === 0) - (x[1] % 5 === 0) || y[1] - x[1]).slice(0, n);
 }
 const json = async (u, o) => { const r = await fetch(u, { signal: AbortSignal.timeout(20000), ...o }).catch(() => null); return r?.ok ? r.json().catch(() => null) : null; };

@@ -5,13 +5,33 @@ import { db } from './util.js';
 
 export const hist = { list: [], denied: false, at: 0, from: 0 }; // list: neueste zuerst
 const MAX = 2000;
-export const loadHistory = async () => Object.assign(hist, await db.get('hist') || {});
+export const loadHistory = async () => { Object.assign(hist, await db.get('hist') || {}); stat = await db.get('stat') || null; if (!stat) { stat = { from: hist.list.at(-1)?.t || Date.now(), m: {} }; count(hist.list); } };
+// ---- Rückblick: der Verlauf ist begrenzt, deshalb zählt jeder Monat für sich mit ----
+let stat = { from: 0, m: {} };
+const month = t => new Date(t).toLocaleDateString('sv').slice(0, 7);
+function count(items) {
+  for (const x of items) {
+    const m = stat.m[month(x.t)] ||= { n: 0, ms: 0, h: Array(24).fill(0), ar: {}, al: {}, tr: {} }, a = x.artists[0], k = (a?.name || '') + '|' + x.name;
+    m.n++; m.ms += x.ms || 0; m.h[new Date(x.t).getHours()]++;
+    if (a?.name) (m.ar[a.name] ||= [0, a.id || ''])[0]++;
+    if (x.album?.id) (m.al[x.album.id] ||= [0, x.album.name, a?.name || '', x.img || '', a?.id || ''])[0]++;
+    (m.tr[k] ||= [0, x.name, a?.name || '', x.uri, x.album?.id || '', x.img || '', x.ms])[0]++; stat.from = Math.min(stat.from || x.t, x.t);
+  }
+  db.set('stat', stat).catch(() => {});
+}
+export const months = () => Object.keys(stat.m).sort().reverse();
+/** Rückblick auf einen Monat („2026-12“), ein Jahr („2026“) oder alles („“) */
+export function review(p) {
+  const r = { n: 0, ms: 0, h: Array(24).fill(0), from: stat.from }, sum = { ar: new Map(), al: new Map(), tr: new Map() };
+  for (const [k, m] of Object.entries(stat.m)) if (k.startsWith(p)) { r.n += m.n; r.ms += m.ms; m.h.forEach((v, i) => { r.h[i] += v; }); for (const t of ['ar', 'al', 'tr']) for (const [id, v] of Object.entries(m[t])) { const e = sum[t].get(id); if (e) e[0] += v[0]; else sum[t].set(id, [...v]); } }
+  for (const t of ['ar', 'al', 'tr']) r[t] = [...sum[t]].sort((a, b) => b[1][0] - a[1][0]); return r;
+}
 const persist = () => db.set('hist', { list: hist.list, denied: hist.denied, at: hist.at, from: hist.from }).catch(() => {});
 /** Derselbe Titel zur selben Zeit: Spotify meldet das Ende, die App den Anfang */
 const twin = (a, b) => a.uri === b.uri && Math.abs(a.t - b.t) < a.ms + 5 * 60000;
 function add(items) {
   const news = items.filter((x, i) => x.t > hist.from && !hist.list.some(y => twin(x, y)) && !items.slice(0, i).some(y => twin(x, y))); if (!news.length) return false;
-  hist.list = [...news, ...hist.list].sort((a, b) => b.t - a.t).slice(0, MAX); persist(); return true;
+  hist.list = [...news, ...hist.list].sort((a, b) => b.t - a.t).slice(0, MAX); persist(); count(news); return true;
 }
 let timer, last;
 /** Bei jeder Änderung im Player aufrufen. Ein Titel zählt nach 20 Sekunden. */
@@ -33,7 +53,7 @@ export async function pull(force) {
   } catch (e) { if (e.status === 403 || e.status === 401) hist.denied = true; else if (e.auth) throw e; return false; } finally { persist(); }
 }
 export const allowAgain = () => { hist.denied = false; hist.at = 0; return persist(); };
-export const clearHistory = () => { hist.list = []; hist.from = Date.now(); return persist(); };
+export const clearHistory = () => { hist.list = []; hist.from = Date.now(); stat = { from: Date.now(), m: {} }; db.set('stat', stat).catch(() => {}); return persist(); };
 /** Zuletzt gehörte Alben, jedes einmal */
 export const recentAlbums = n => [...new Map([...hist.list].reverse().filter(x => x.album?.id).map(x => [x.album.id, x])).values()].sort((a, b) => b.t - a.t).slice(0, n);
 /** Meistgehörtes der letzten Tage: { albums, artists }, jeweils [Eintrag, Anzahl] */

@@ -26,5 +26,10 @@ export const newest = x => x.r.reduce((m, r) => r.d > m ? r.d : m, '');
 /** Vergleichbare Wertung von 0 bis 1. Magazine ohne Zahl zählen über ihre Empfehlung. */
 export const worth = x => { const v = x.r.map(r => r.v ? r.v / r.m : r.b ? 0.8 : 0.55); return v.reduce((a, b) => a + b, 0) / v.length + 0.04 * (v.length - 1); };
 const days = (a, b) => (new Date(a) - new Date(b)) / (24 * HOUR);
-/** Auswahl für die Startseite, das Neueste zuerst. Nur gut Besprochenes, und nur Alben, die bei der Kritik wirklich neu waren. */
-export const picks = (n = 12) => press.l.filter(x => { const d = newest(x); return x.id && x.img && worth(x) > 0.6 && days(Date.now(), d) < 90 && !(x.rel && days(d, x.rel) > 240); }).sort((a, b) => newest(b).localeCompare(newest(a)) || worth(b) - worth(a)).slice(0, n);
+/** Auswahl für die Startseite, das Neueste zuerst. Nur gut Besprochenes, und nur Alben, die bei der Kritik wirklich neu waren.
+    Pitchfork schreibt mehr als alle anderen zusammen, deshalb bekommt jedes Magazin zuerst ein paar Plätze. */
+export function picks(n = 12) {
+  const l = press.l.filter(x => { const d = newest(x); return x.id && x.img && worth(x) > 0.6 && days(Date.now(), d) < 90 && !(x.rel && days(d, x.rel) > 240); }).sort((a, b) => newest(b).localeCompare(newest(a)) || worth(b) - worth(a));
+  const got = new Set(); Object.keys(SRC).forEach(s => l.filter(x => x.r.some(r => r.s === s)).slice(0, Math.floor(n / 5)).forEach(x => got.add(x)));
+  for (const x of l) { if (got.size >= n) break; got.add(x); } return l.filter(x => got.has(x)).slice(0, n);
+}
