@@ -11,6 +11,27 @@ export const cmp = (a, b) => coll.compare(a || '', b || '');
 export const sortName = s => (s || '').replace(/^(the|die|der|das)\s+/i, '');
 export const time = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
+const mark = n => n.nodeType !== 1 ? '#' + n.nodeType : [n.nodeName, n.id || n.dataset?.album || n.dataset?.id || (n.dataset?.uri && n.dataset.uri + n.dataset.i) || n.getAttribute('src') || n.dataset?.shelf || n.getAttribute('href') || n.dataset?.act || (n.getAttribute('class') || '').split(' ')[0]].join('|');
+/** Neuen Inhalt einsetzen und dabei alles stehen lassen, was gleich geblieben ist. So flackern Bilder nicht und Regale springen nicht. */
+export function morph(el, h) { const t = document.createElement('template'); t.innerHTML = Array.isArray(h) ? h.join('') : String(h); children(el, t.content); }
+function children(el, neu) {
+  const pool = new Map(); for (const n of el.childNodes) { const k = mark(n); pool.has(k) ? pool.get(k).push(n) : pool.set(k, [n]); }
+  let at = el.firstChild;
+  for (const n of [...neu.childNodes]) {
+    let m = pool.get(mark(n))?.shift(); if (!m) m = n; else if (!m.isEqualNode(n)) { const o = m; m = same(o, n); if (o === at) at = m; }
+    if (m === at) at = at.nextSibling; else el.insertBefore(m, at);
+  }
+  for (const l of pool.values()) l.forEach(n => n.remove());
+}
+function same(o, n) {
+  if (o.nodeType !== 1) { o.data = n.data; return o; }
+  if (/^(SELECT|svg)$/.test(o.nodeName)) { o.replaceWith(n); return n; }
+  if (o.nodeName === 'IMG') { o.className = n.className; return o; }
+  for (const { name } of [...o.attributes]) if (!n.hasAttribute(name)) o.removeAttribute(name);
+  for (const { name, value } of n.attributes) if (o.getAttribute(name) !== value) o.setAttribute(name, value);
+  if (o !== document.activeElement) { if (o.nodeName === 'INPUT') o.value = n.value; if (o.nodeName === 'TEXTAREA') o.value = n.textContent; }
+  children(o, n); return o;
+}
 let tt;
 export function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('on');

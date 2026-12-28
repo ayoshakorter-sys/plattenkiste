@@ -85,6 +85,26 @@ async function listenbrainz(name, n) {
   for (const v of variants(name).slice(0, 3)) { (await json('https://api.listenbrainz.org/1/lb-radio/tags?' + new URLSearchParams({ tag: v, pop_begin: 0, pop_end: 100, count: 40 })))?.forEach(x => ids.add(x.recording_mbid)); await sleep(700); }
   return (await toTracks(mix(ids).slice(0, n * 3))).slice(0, n);
 }
+// ---- Stöbern: Stammbaum, Länder, Zufall ----
+let kin;
+/** Der ganze Stammbaum: of(g) = Eintrag, kids(g) = Unterarten, alle vollständig */
+export const tree = () => kin ||= (async () => {
+  const d = (await (catalog ||= json('data/genres.json').then(x => x || (catalog = null, {})))), c = await marksFile(), kids = new Map(), size = g => c.g[g]?.length || 0; if (!Object.keys(d).length) { kin = null; return null; }
+  Object.entries(d).forEach(([g, x]) => (x.p || []).forEach(p => { if (!kids.has(p)) kids.set(p, []); kids.get(p).push(g); }));
+  kids.forEach(l => l.sort((a, b) => size(b) - size(a) || a.localeCompare(b)));
+  const hollow = g => /^music of /.test(g) || ['popular', 'art', 'folk music by region'].includes(g), deep = new Map();
+  const under = g => { if (!deep.has(g)) { const s = new Set(), go = x => (kids.get(x) || []).forEach(y => { if (y !== g && !s.has(y)) { s.add(y); go(y); } }); go(g); deep.set(g, s); } return deep.get(g); };
+  /** Weg von der großen Richtung bis hierher, ohne g selbst */
+  const path = g => { const l = [], seen = new Set([g]); for (let x = g; l.length < 5;) { const p = (d[x]?.p || []).filter(y => d[y] && !hollow(y) && !seen.has(y)).sort((a, b) => under(a).size - under(b).size)[0]; if (!p) break; seen.add(p); l.unshift(p); x = p; } return l; };
+  return { d, of: g => d[g], kids: g => (kids.get(g) || []).filter(x => !hollow(x)), size, under: g => under(g).size, path, names: Object.keys(d).filter(g => !hollow(g)), albums: (g, n = 99) => (c.g[g] || []).slice(0, n).map(i => mark(c.a[i])) };
+})();
+/** Genres, die sich viele Alben teilen, also ähnlich klingen */
+export async function similar(g, n = 10) {
+  const c = await marksFile(), mine = new Set(c.g[g] || []); if (mine.size < 4) return [];
+  return Object.entries(c.g).filter(([k]) => k !== g).map(([k, l]) => [k, l.filter(i => mine.has(i)).length / Math.sqrt(l.length)]).filter(x => x[1] > 0.15).sort((a, b) => b[1] - a[1]).slice(0, n).map(x => x[0]);
+}
+/** Ein Titel aus jedem wichtigen Album, zum Reinhören. Ohne Anfrage bei Spotify. */
+export const sample = async (g, n = 14) => fromAlbums(await landmarks(g), n);
 /** Baut die Seite stückweise auf; onStep bekommt jeden Zwischenstand. */
 export async function explore(raw, onStep, fresh) {
   await restore();

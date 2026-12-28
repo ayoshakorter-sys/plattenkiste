@@ -3,6 +3,7 @@ import { api, all, preview } from './spotify.js';
 import * as C from './catalog.js';
 import * as AP from './apple.js';
 import { genres } from './genres.js';
+import { spOf } from './press.js';
 import { db, norm, sleep } from './util.js';
 
 export const lib = { me: null, albums: [], byId: new Map(), playlists: [], followed: [], images: {}, items: {}, synced: 0, followedAt: 0, progress: null };
@@ -138,11 +139,11 @@ function inCrate(p) {
   return [...m.values()];
 }
 
-export async function album(id) {
+export async function album(id, bg) {
   const have = lib.byId.get(id) || extra.get(id);
   if (have?.tracks && !have.open && have.tracks.length >= have.total) return have;
-  const a = await api('/albums/' + id), s = slimAlbum(a, have?.added);
-  if (a.tracks.next) s.tracks.push(...(await all(a.tracks.next)).map(slimTrack));
+  const a = await api('/albums/' + id, { bg }), s = slimAlbum(a, have?.added);
+  if (a.tracks.next) s.tracks.push(...(await all(a.tracks.next, { bg })).map(slimTrack));
   if (lib.byId.has(id)) { Object.assign(lib.byId.get(id), { tracks: s.tracks, total: s.tracks.length, open: 0 }); await persist(); return lib.byId.get(id); }
   extra.set(id, s); keep();
   return s;
@@ -171,10 +172,10 @@ export async function openAlbum(id, onStep) {
   extra.delete(id); extra.set(id, res); keep(); return res;
 }
 /** Nummer auf Spotify. Für Alben aus offenen Quellen kostet das einmalig eine Suche. */
-export async function realId(id) {
+export async function realId(id, bg) {
   if (!C.isOpen(id)) return id; if (links[id]) return links[id];
-  const a = await meta(id), x = await C.onSpotify(a); if (!x) throw new Error(`„${a.name}“ gibt es auf Spotify leider nicht.`);
-  if (x.name) seed([{ ...slimAlbum(x), tracks: null }]); else seed([{ ...a, id: x.id, uri: 'spotify:album:' + x.id }]);
+  const a = await meta(id), h = spOf(id), x = h ? { id: h[0], total: h[1] } : await C.onSpotify(a, bg); if (!x) throw Object.assign(new Error(`„${a.name}“ gibt es auf Spotify leider nicht.`), { none: true });
+  if (x.name) seed([{ ...slimAlbum(x), tracks: null }]); else seed([{ ...a, id: x.id, uri: 'spotify:album:' + x.id, total: x.total || a.total }]);
   // Was unter der vorläufigen Nummer gemerkt war, zieht mit um
   if (a.tracks?.length && !lib.byId.has(x.id) && !extra.get(x.id)?.tracks) { const m = seeds.get(x.id); extra.set(x.id, { ...a, ...m, id: x.id, tracks: a.tracks, big: m.big || a.big, open: m.total === a.tracks.length ? 1 : 2 }); keep(); }
   genres.learn(x.id, genres.open[id] || a.gs); links[id] = x.id; keepLinks(); await moved(id, x.id); return x.id;

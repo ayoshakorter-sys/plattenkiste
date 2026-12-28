@@ -2,7 +2,8 @@
 // Aufruf: node tools/build-reviews.mjs (täglich genügt, nur Neues wird nachgeschlagen)
 // Es werden nur die Übersichtsseiten und Feeds gelesen, keine ganzen Texte übernommen.
 import { readFile, writeFile } from 'node:fs/promises';
-import { bare } from '../js/shard.js';
+import { bare, shardOf } from '../js/shard.js';
+import { canon, allGenres } from '../js/genres.js';
 const UA = 'Plattenkiste/2.0 (private music library app)', FILE = new URL('../data/reviews.json', import.meta.url), DAYS = 400, sleep = ms => new Promise(r => setTimeout(r, ms));
 const get = async (url, json) => { const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(30000) }); if (!r.ok) throw Error(r.status + ' ' + url); return json ? r.json() : r.text(); };
 const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', bdquo: '„', ldquo: '“', rdquo: '”', auml: 'ä', ouml: 'ö', uuml: 'ü', Auml: 'Ä', Ouml: 'Ö', Uuml: 'Ü', szlig: 'ß' };
@@ -77,7 +78,42 @@ for (const a of [...by.values()].sort((x, y) => (x.n || 0) - (y.n || 0) || y.r[0
     if (a.id) delete a.n; else a.n = (a.n || 0) + 1;
   } catch (e) { broke++; console.warn('Apple:', e.message); }
 }
+// Genre (Album, sonst Künstler) und, wo MusicBrainz den Link kennt, die Spotify-Nummer samt Titelzahl
+const KNOWN = new Set(allGenres()), files = new Map(), WIDE = new Set(['electronic', 'rock', 'pop', 'dance', 'alternative', 'world', 'vocal', 'experimental', 'classical', 'jazz', 'folk', 'hip hop', 'r&b', 'metal', 'indie']);
+const shard = k => { const f = shardOf(k); if (!files.has(f)) files.set(f, readFile(new URL(`../data/k/${f}.json`, import.meta.url), 'utf8').then(JSON.parse, () => ({}))); return files.get(f).then(x => x[k]); };
+const tags = l => [...(l || [])].filter(t => t.count > 0).sort((x, y) => y.count - x.count).map(t => canon(t.name || t.tag)).filter(t => KNOWN.has(t));
+/** Genaueres zuerst, höchstens drei */
+const three = l => { l = [...new Set(l)].slice(0, 6); return [...l.filter(g => !WIDE.has(g)), ...l.filter(g => WIDE.has(g))].slice(0, 3); };
+const uuid = s => Buffer.from(s, 'base64url').toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+const mb = async p => { for (let i = 0; i < 6; i++) { await sleep(1100 + i * 900); const d = await get('https://musicbrainz.org/ws/2/' + p + '&fmt=json', true).catch(() => null); if (d) return d; } throw Error('MusicBrainz antwortet nicht'); };
+const lb = async rg => (await get('https://api.listenbrainz.org/1/metadata/release_group/?' + new URLSearchParams({ release_group_mbids: rg, inc: 'artist tag' }), true).catch(() => null))?.[rg];
+const fits = (x, a) => alike(x.title, a.title) && who((x['artist-credit'] || []).map(c => c.name + (c.joinphrase || '')).join('') || a.artist, a.artist);
+/** Gibt false zurück, wenn MusicBrainz nicht antwortet. Genres gibt es dann aus dem eigenen Katalog oder von Apple. */
+async function details(a) {
+  const lead = a.artist.split(/ [&/+] |, /)[0], e = await shard(bare(lead)) || await shard(bare(a.artist)); let g = [], ok = true, rg = a.id?.startsWith('rg') ? uuid(a.id.slice(2)) : '';
+  try {
+    // Kennt der eigene Katalog den Künstler, geht es über dessen Nummer. Die Suche von MusicBrainz ist oft überlastet.
+    const near = !rg && e?.[1]?.[0]?.[3] ? await lb(uuid(e[1][0][3])) : null, mbid = near?.artist?.artists?.[0]?.artist_mbid; g = tags(near?.tag?.artist);
+    if (mbid) rg = ((await mb(`release-group?artist=${mbid}&limit=100`))['release-groups'] || []).find(x => fits(x, a))?.id || '';
+    if (!rg) rg = ((await mb('release-group?' + new URLSearchParams({ query: `releasegroup:${q(clean(a.title))} AND artist:${q(lead)}`, limit: 10 })))['release-groups'] || []).find(x => fits(x, a))?.id || '';
+    if (rg) {
+      const v = await lb(rg); g = [...tags(v?.tag?.release_group), ...tags(v?.tag?.artist), ...g];
+      const d = await mb(`release?release-group=${rg}&inc=url-rels+media&limit=100`), hit = [];
+      for (const r of d.releases || []) for (const x of r.relations || []) { const id = x.url?.resource.match(/open\.spotify\.com\/album\/(\w{22})/)?.[1]; if (id) hit.push([id, (r.media || []).reduce((n, m) => n + (m['track-count'] || 0), 0)]); }
+      if (hit.length) a.sp = hit.sort((x, y) => y[1] - x[1])[0];
+    }
+  } catch { ok = false; }
+  if (!g.length) { const n = new Map(); (e?.[1] || []).forEach(x => (x[5] || []).forEach(t => n.set(canon(t), (n.get(canon(t)) || 0) + 1))); g = [...n].sort((x, y) => y[1] - x[1]).map(x => x[0]).filter(t => KNOWN.has(t)); }
+  if (!g.length && !a.g && a.id?.startsWith('ap')) { const x = (await get('https://itunes.apple.com/lookup?' + new URLSearchParams({ id: a.id.slice(2), country: 'DE', lang: 'en_us' }), true).catch(() => null))?.results?.[0]?.primaryGenreName; await sleep(3000); if (x && x !== 'Music') g = x.split('/').map(canon).filter(t => KNOWN.has(t)); }
+  if (g.length) a.g = three(g); return ok;
+}
+let sick = 0, looked = 0;
+for (const a of [...by.values()].sort((x, y) => (x.gn || 0) - (y.gn || 0) || y.r[0].d.localeCompare(x.r[0].d))) {
+  // Neue Alben werden oft erst Tage später verschlagwortet, deshalb mehrere Versuche
+  if ((a.g && a.sp) || (a.gn || 0) >= (a.g ? 2 : 6) || looked >= +(process.env.MAX || 30)) continue;
+  looked++; if (await details(a).catch(e => console.warn(a.artist, e.message))) a.gn = (a.gn || 0) + 1; else sick++; if (looked % 10 === 0) console.log('  Genres:', looked, 'nachgesehen,', sick, 'ohne Antwort');
+}
 const l = [...by.values()].map(a => ({ ...a, r: a.r.filter(r => r.d >= from).sort((x, y) => (y.v || 0) - (x.v || 0)) })).filter(a => a.r.length).sort((a, b) => Math.max(...b.r.map(r => +r.d.replace(/-/g, ''))) - Math.max(...a.r.map(r => +r.d.replace(/-/g, ''))));
 if (l.length < old.l.length * .5) throw Error('Zu wenig Einträge, alte Datei bleibt');
 await writeFile(FILE, JSON.stringify({ t: new Date().toISOString(), l }));
-console.log('Fertig:', l.length, 'Alben,', l.filter(a => a.id).length, 'gefunden,', l.filter(a => a.r.length > 1).length, 'mehrfach besprochen');
+console.log('Fertig:', l.length, 'Alben,', l.filter(a => a.id).length, 'gefunden,', l.filter(a => a.r.length > 1).length, 'mehrfach besprochen,', l.filter(a => a.g).length, 'mit Genre,', l.filter(a => a.sp).length, 'mit Spotify-Nummer');

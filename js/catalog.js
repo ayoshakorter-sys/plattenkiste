@@ -8,7 +8,7 @@ import { norm, sleep } from './util.js';
 
 const json = async (u, o) => { const r = await fetch(u, { signal: AbortSignal.timeout(20000), ...o }).catch(() => null); return r?.ok ? r.json().catch(() => null) : null; };
 const post = b => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
-const mb = async (path, tries = 5) => { for (let i = 0; i < tries; i++) { const d = await json('https://musicbrainz.org/ws/2/' + path + '&fmt=json'); if (d) return d; await sleep(1100 + i * 400); } return null; };
+export const mb = async (path, tries = 5) => { for (let i = 0; i < tries; i++) { const d = await json('https://musicbrainz.org/ws/2/' + path + '&fmt=json'); if (d) return d; await sleep(1100 + i * 400); } return null; };
 /** Nummern: Spotify hat 22 Zeichen, „ap…“ ist ein Album bei Apple, „rg…“ eins bei MusicBrainz */
 export const isOpen = id => /^(ap\d+|rg[\w-]{22})$/.test(id || '');
 export const uuid = s => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/')); return [...b].map(c => c.charCodeAt(0).toString(16).padStart(2, '0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5'); };
@@ -76,17 +76,33 @@ export async function identify(id, onName) {
   const x = r && await mb(`release/${r.id}?inc=artist-credits+release-groups`, 3), rg = x?.['release-group'];
   return { id, uri: 'spotify:album:' + id, rg: rg ? rgId(rg.id).slice(2) : '', name: v?.name || x?.title || '', artists: [{ id: '', name: (x?.['artist-credit'] || []).map(c => c.name + (c.joinphrase || '')).join('') }], img: v?.img || (rg ? rgCover(rg.id) : ''), date: x?.date || '', year: +(x?.date || '').slice(0, 4) || 0, label: '', type: kind(rg?.['primary-type']), total: 0, added: '', tracks: null };
 }
-/** Das Album auf Spotify. Kostet eine Suche und wird deshalb erst gebraucht, wenn man es speichern will. */
+const credit = l => (l || []).map(c => c.name + (c.joinphrase || '')).join('');
+const byLink = new Map(); // was MusicBrainz über ein Album schon verraten hat
+/** Spotify-Nummern aus MusicBrainz: { album: [Nummer, Titelzahl] oder null, artist: Nummer oder '' }. Kostet bei Spotify nichts. */
+function viaLinks(a) {
+  if (!byLink.has(a.id)) byLink.set(a.id, (async () => {
+    let rg = a.rg ? uuid(a.rg) : '', who = '';
+    if (!rg) { const l = (await mb('release-group?' + new URLSearchParams({ query: `releasegroup:"${quote(a.name.replace(/\s*[([].*$/, '') || a.name)}" AND artist:"${quote(split(a.artists[0]?.name || '')[0] || '')}"`, limit: 10 }), 3))?.['release-groups']; if (!l) return null; const x = best(l.filter(r => (r['artist-credit'] || []).some(c => bare(c.name) === bare(a.artists[0]?.name || '')) || bare(credit(r['artist-credit'])) === bare(a.artists[0]?.name || '')).map(r => ({ name: r.title, year: +(r['first-release-date'] || '').slice(0, 4) || 0, raw: r })), a)?.raw; if (!x) return { album: null, artist: '' }; rg = x.id; who = x['artist-credit']?.[0]?.artist?.id || ''; }
+    const d = await mb(`release?release-group=${rg}&inc=url-rels+media+artist-credits&limit=100`, 3); if (!d) return null;
+    const hit = []; for (const x of d.releases || []) { who ||= x['artist-credit']?.[0]?.artist?.id || ''; for (const l of x.relations || []) { const m = l.url?.resource.match(/open\.spotify\.com\/album\/(\w{22})/); if (m) hit.push([m[1], (x.media || []).reduce((n, y) => n + (y['track-count'] || 0), 0)]); } }
+    const album = hit.find(h => h[1] === a.total) || hit[0] || null; if (album) return { album, artist: '' };
+    const p = who && await mb(`artist/${who}?inc=url-rels`, 3); return { album, artist: (p?.relations || []).map(r => r.url?.resource.match(/open\.spotify\.com\/artist\/(\w{22})/)?.[1]).find(Boolean) || '' };
+  })().then(x => { if (!x) byLink.delete(a.id); return x; }));
+  return byLink.get(a.id);
+}
+/** Das Album auf Spotify. Klicks fragen zuerst die Suche, das ist am schnellsten. Im Hintergrund kommen erst die kostenlosen Wege. */
 export async function onSpotify(a, bg) {
-  let e; try {
-    const who = a.artists[0]?.name || '', r = await api('/search?' + new URLSearchParams({ q: `${/^various/i.test(who) ? '' : who} ${a.name}`.trim(), type: 'album', limit: 10 }), { bg });
-    const l = r.albums.items.filter(Boolean).filter(x => !who || /^various/i.test(who) || x.artists.some(y => bare(y.name) === bare(who) || split(who).some(n => bare(n) === bare(y.name))));
-    return best(l.map(x => ({ name: x.name, total: x.total_tracks, year: +(x.release_date || '').slice(0, 4), raw: x })), a)?.raw || null;
-  } catch (x) { if (x.status !== 429 && !x.offline) throw x; e = x; }
-  // Spotify macht Pause: MusicBrainz kennt oft den Link
-  const d = a.rg && await mb('release?' + new URLSearchParams({ 'release-group': uuid(a.rg), inc: 'url-rels', limit: 100 }), 3);
-  for (const x of d?.releases || []) for (const l of x.relations || []) { const m = l.url?.resource.match(/open\.spotify\.com\/album\/(\w{22})/); if (m) return { id: m[1] }; }
-  throw e;
+  const free = async () => { const m = await viaLinks(a).catch(() => null); return m?.album && { id: m.album[0], total: m.album[1] }; };
+  if (bg) { const m = await free(); if (m) return m; }
+  const who = a.artists[0]?.name || '', pick = l => best(l.filter(Boolean).filter(x => !who || /^various/i.test(who) || x.artists.some(y => bare(y.name) === bare(who) || split(who).some(n => bare(n) === bare(y.name)))).map(x => ({ name: x.name, total: x.total_tracks, year: +(x.release_date || '').slice(0, 4), raw: x })), a)?.raw || null;
+  try { return pick((await api('/search?' + new URLSearchParams({ q: `${/^various/i.test(who) ? '' : who} ${a.name}`.trim(), type: 'album', limit: 10 }), { bg })).albums.items); }
+  catch (e) {
+    if (e.status !== 429 && !e.offline) throw e;
+    // Die Suche macht Pause: MusicBrainz kennt oft den Link, sonst steht das Album unter den neuesten des Künstlers
+    const m = bg ? null : await free(); if (m) return m;
+    const id = /^\w{22}$/.test(a.artists[0]?.id || '') ? a.artists[0].id : (await viaLinks(a).catch(() => null))?.artist;
+    const x = id && await api(`/artists/${id}/albums?include_groups=album,single&limit=10`, { bg }).then(r => pick(r.items), () => null); if (x) return x; throw e;
+  }
 }
 /** Alben suchen: Apple, bei einer Störung MusicBrainz */
 export async function search(q) {

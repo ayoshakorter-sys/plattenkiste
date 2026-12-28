@@ -22,7 +22,9 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/shard.js`: Aufteilung des eigenen Katalogs auf Dateien
 - `data/k/`: eigener Katalog mit Titellisten, Genres und Spotify-Nummern der 70.000 meistgehörten Alben, gebaut mit `tools/build-albums.mjs` und danach `tools/build-catalog.mjs` (Daten: MusicBrainz und ListenBrainz)
 - `js/radio.js`: Titel- und Künstler-Radio über ListenBrainz, ohne Spotify-Anfragen
-- `js/explore.js`: Genre-Seiten zum Reinhören
+- `js/explore.js`: Genre-Seiten zum Reinhören, Stammbaum, ähnliche Genres
+- `js/odd.js`: schräge Genres mit je einem Satz, für die Seite „Genres“
+- `js/bio.js`: Infoblock auf Künstlerseiten (Wikidata, Wikipedia, MusicBrainz), zwei Monate zwischengespeichert
 - `data/genres.json`: fertiger Genre-Katalog, gebaut mit `node tools/build-genres.mjs` (Daten: Wikidata, CC0; Texte: Wikipedia, CC BY-SA 4.0, Quelle je Genre verlinkt)
 - `data/albums.json`: wichtige Alben je Genre, gebaut mit `tools/build-albums.mjs` (Aufruf steht oben in der Datei). Genre-Stimmen: MusicBrainz (CC BY-NC-SA 3.0), Hörerzahlen: ListenBrainz, Bekanntheit: Wikidata (CC0)
 - `js/home.js`, `js/history.js`: Startseite mit Vorschlägen (ListenBrainz, Albumkatalog) und Wiedergabeverlauf (lokal, ergänzt um die letzten 50 Titel von Spotify)
@@ -38,3 +40,5 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 Favoriten liegen in Spotify als private Playlists `⭐ Lieblingskünstler` und `⭐ Lieblingsalben`, Bewertungen als `⭐ Bewertungen` (ein Titel pro Album, so oft wie Sterne). Nicht umbenennen.
 
 **iPhone:** Die App liegt auf GitHub Pages. Jeder Push auf `main` aktualisiert sie. Die Adresse muss im Spotify Dashboard als Redirect URI stehen. Auf dem Server liegt nur der Code, alle persönlichen Daten bleiben auf dem Gerät und bei Spotify.
+
+Bilder: `sw.js` hält bis zu 2.500 Cover auf dem Gerät. Seiten werden mit `morph` (`js/util.js`) aktualisiert, damit Unverändertes stehen bleibt.
