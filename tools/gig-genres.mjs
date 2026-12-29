@@ -33,11 +33,13 @@ async function fromMb(names) {
   }
   return out;
 }
+const APPLE = { Alternative: 'alternative rock', 'Singer/Songwriter': 'singer-songwriter' };
 async function fromApple(n) {
   await sleep(3200); const r = await fetch('https://itunes.apple.com/search?' + new URLSearchParams({ term: n, entity: 'musicArtist', limit: 8, country: 'DE', lang: 'en_us' }), { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(20000) }); if (!r.ok) throw Error('Apple ' + r.status);
-  const all = (await r.json()).results, x = all[0], g = canon((x?.primaryGenreName || '').split('/')[0]); return x && bare(x.artistName) === bare(n) && ok(g) ? [g] : []; // Apple ordnet nach Bekanntheit: nur wenn der gesuchte Name ganz oben steht
+  const all = (await r.json()).results, x = all[0], raw = x?.primaryGenreName || '', g = APPLE[raw] || canon(raw.split('/')[0]); return x && bare(x.artistName) === bare(n) && ok(g) ? [g] : []; // Apple ordnet nach Bekanntheit: nur wenn der gesuchte Name ganz oben steht
 }
 const heads = g => g.c ? g.a.slice(0, 3) : [headliner(g)]; // Clubnacht: der erste aus dem Line-up, von dem man ein Genre kennt
+const keep = memo => writeFile(FILE, '{\n' + Object.keys(memo).sort().map(k => JSON.stringify(k) + ':' + JSON.stringify(memo[k])).join(',\n') + '\n}\n');
 /** max: so viele neue Namen auf einmal, damit der tägliche Lauf kurz bleibt; der Rest folgt beim nächsten Mal */
 export async function addGenres(list, max = +process.env.GENRES || 240) {
   const memo = await read(FILE, {}), names = new Map(), now = today(), fresh = e => e && now - e[1] < (!e[0].length ? 21 : e[2] ? 45 : 180);
@@ -45,10 +47,11 @@ export async function addGenres(list, max = +process.env.GENRES || 240) {
   const todo = []; for (const [k, n] of names) if (!fresh(memo[k])) { const c = await fromCatalog(k); if (c.length) memo[k] = [c, now]; else todo.push(n); }
   const part = todo.slice(0, max), left = []; let mb = 0, ap = 0;
   let bad = 0; for (let i = 0; i < part.length && bad < 3; i += 10) for (const [n, l] of await fromMb(part.slice(i, i + 10)).catch(e => { bad++; console.log(e.message); left.push(...part.slice(i, i + 10)); return []; })) if (l?.length && l !== 'mehrere') { memo[bare(n)] = [l, now]; mb++; } else left.push(n);
-  try { for (const n of left) { const l = await fromApple(n); memo[bare(n)] = l.length ? [l, now, 1] : [l, now]; if (l.length) ap++; } } catch (e) { console.log(e.message); }
+  let off = 0, done = 0; // einzelne Aussetzer sind normal, nach fünf hintereinander ist Schluss für heute
+  for (const n of left) { const l = await fromApple(n).catch(e => { console.log(n, e.message); return null; }); if (!l) { if (++off > 4) break; continue; } off = 0; memo[bare(n)] = l.length ? [l, now, 1] : [l, now]; if (l.length) ap++; if (++done % 40 === 0) await keep(memo); }
   let n = 0; for (const g of list) { if (g.f) continue; const l = g.g || heads(g).map(n => memo[bare(n)]?.[0]).find(x => x?.length); if (l?.length) { g.g = l; n++; } }
   for (const k of Object.keys(memo)) if (!names.has(k) && now - memo[k][1] > 60) delete memo[k];
-  await writeFile(FILE, '{\n' + Object.keys(memo).sort().map(k => JSON.stringify(k) + ':' + JSON.stringify(memo[k])).join(',\n') + '\n}\n');
+  await keep(memo);
   console.log(`Genres: ${n} von ${list.length} Terminen, neu gefragt ${part.length} (MusicBrainz ${mb}, Apple ${ap}), noch offen ${todo.length - part.length}`); return list;
 }
 // Einzeln aufgerufen: node tools/gig-genres.mjs [Anzahl] ergänzt die vorhandene data/gigs.json
