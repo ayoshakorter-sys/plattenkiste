@@ -457,6 +457,7 @@ function drawAlbum(id, a, put, busy, note = '') {
       ${afold('kauf' + id, 'Kaufen', html`<i id="vink">${vinylLine(a)}</i>`, buyBlock(a), 'vin')}
       ${afold('info', 'Infos', '', infoBlock(id, a, inC))}
       ${afold('note' + id, 'Notiz', notes.of(id) && !folds.has('note' + id) ? notes.of(id).split('\n')[0].slice(0, 60) : '', html`<label class="note"><textarea data-note="${id}" rows="3" aria-label="Notiz" placeholder="Was verbindest du mit diesem Album?">${notes.of(id)}</textarea></label>`)}</div>`}`);
+  Be.albumBars(id, a, busy);
 }
 const dateOf = a => a.date.length === 10 ? new Date(a.date + 'T12:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' }) : a.date;
 /** Ausklapper auf der Albumseite. sub: was man schon im zugeklappten Zustand wissen will */

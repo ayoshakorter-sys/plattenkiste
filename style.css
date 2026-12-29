@@ -355,3 +355,4 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .track time,.offw time,.off time{position:relative}.pb{position:absolute;right:0;top:-6px;bottom:-9px;width:28px}.pb::after{content:"";position:absolute;left:0;bottom:3px;height:2px;border-radius:1px;width:calc(var(--p)*100%);background:var(--sub);opacity:.5}.pb.neu{animation:auf .5s}
 @media(prefers-reduced-motion:reduce){.pb.neu{animation:none}}
 @media(max-width:800px),(max-height:500px) and (pointer:coarse){.pop .pal{display:inline}.pop .filters{overflow:visible;margin:0;padding:0 0 12px}.pwait{margin:0 -18px 62px}.pwait>div{height:60px;padding:0 18px}.pwait>div::before{width:44px;height:44px}.pop .link{min-height:44px;padding-top:0;padding-bottom:0}.pop .seg button{min-height:40px;padding:7px 14px}}
+.folds>.popf{margin:0}.folds>.popf:not(:last-child)>.fold{border-bottom:0}.folds.oben{margin:8px 0 26px}
