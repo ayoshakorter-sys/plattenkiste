@@ -3,6 +3,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { KLUBS, read } from './klubs.mjs';
 import { acts } from '../js/acts.js';
+import { addGenres } from './gig-genres.mjs';
 const FILE = new URL('../data/gigs.json', import.meta.url), UA = 'Plattenkiste/2.6 (private music library app)', sleep = ms => new Promise(r => setTimeout(r, ms)), day = plus => new Date(Date.now() + plus * 864e5).toISOString().slice(0, 10);
 const old = JSON.parse(await readFile(FILE, 'utf8').catch(() => '[]'));
 async function page(u, optional) {
@@ -35,4 +36,5 @@ for (const g of lists.flat()) {
   if (!twin.a.length && g.a.length) twin.a = g.a; if (g.t) Object.assign(twin, { t: g.t, tu: g.u }); twin.h ||= g.h; twin.p ||= g.p;
 }
 out.sort((a, b) => (a.d + a.h).localeCompare(b.d + b.h) || a.p.localeCompare(b.p)); if (!out.length) throw Error('gar nichts gefunden, die alte Datei bleibt');
+await addGenres(out).catch(e => console.log('Genres:', e.message)); // ohne Genres ist die Liste trotzdem gut
 await writeFile(FILE, JSON.stringify(out)); console.log('Konzerte:', out.length, 'an', new Set(out.map(x => x.p)).size, 'Orten');

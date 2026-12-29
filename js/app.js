@@ -27,7 +27,7 @@ import { place } from './stand.js';
 import { ordered, moved, keep } from './startseite.js';
 import * as K from './press.js';
 import * as G from './concerts.js';
-import { headliner } from './acts.js';
+import { acts, headliner } from './acts.js';
 import * as LT from './labeltipps.js';
 import { ODD } from './odd.js';
 import { bio, cachedBio } from './bio.js';
@@ -44,7 +44,7 @@ import { essentials, cachedEssentials } from './essential.js';
 import { twin } from './shard.js';
 import { sendArtists } from './tv.js';
 import './hochkant.js';
-import { grobOf, grobOfArtist, fits, countGrob } from './grob.js';
+import { grobOf, grobOfArtist, grobOfTags, fits, countGrob } from './grob.js';
 
 const { lib } = L, { player } = P;
 const app = $('#app'), wide = matchMedia('(min-width: 801px) and (pointer: fine), (min-width: 801px) and (min-height: 501px)');
@@ -257,13 +257,14 @@ function jumpTo(b) {
 }
 const BROAD = new Set(['electronic', 'rock', 'pop', 'dance', 'alternative', 'world', 'vocal', 'experimental', 'classical', 'indie']);
 /** Womit ein Künstler am meisten verbunden wird: Stimmen bei MusicBrainz, Wikidata und die eigenen Alben zusammen */
-function artistTags(id, albums) {
+function topTags(id, albums) {
   const e = genres.artists[id], m = genres.mine[id], b = cachedBio(id), w = new Map(), add = (l, f) => { const top = Math.max(1, ...l.map(x => x[1])); l.forEach(([g, n]) => { g = canon(g); w.set(g, (w.get(g) || 0) + n / top * f); }); };
   if (b) add(Object.entries(b.g), 1); else if (e?.mbw) add(e.mbw.filter(([t]) => e.sub?.includes(canon(t))), 1);
   if (e?.wd) add(e.wd.map(g => [g, 1]), 0.7); if (albums.length) add(subCounts(albums.map(a => ({ ...a, id: '', artists: [{ id: '' }] }))), 0.6);
   if (!w.size && e?.sub) add(e.sub.map((g, i) => [g, 9 - i]), 1); (m?.add || []).forEach(g => w.set(canon(g), 9)); (m?.off || []).forEach(g => w.delete(canon(g)));
-  return [...w].map(([g, n]) => [g, BROAD.has(g) ? n * 0.5 : n]).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([g]) => html`<a href="${exp(g)}">${pretty(g)}</a>`);
+  return [...w].map(([g, n]) => [g, BROAD.has(g) ? n * 0.5 : n]).sort((a, b) => b[1] - a[1]).slice(0, 5).map(x => x[0]);
 }
+const artistTags = (id, albums) => topTags(id, albums).map(g => html`<a href="${exp(g)}">${pretty(g)}</a>`);
 const bioOpen = new Set();
 /** Infoblock: Text aus Wikipedia, Eckdaten und Links; verwandte Projekte zum Weiterklicken */
 function bioBlock(id, name) {
@@ -641,7 +642,7 @@ function pressView() {
   const src = prefs.pressSrc || '', by = prefs.pressBy || 'new', pg = prefs.pressG || '', gc = new Map(); K.press.l.forEach(x => (x.g || []).forEach(g => gc.set(g, (gc.get(g) || 0) + 1)));
   const all = K.press.l.filter(x => !pg || x.g?.includes(pg)).filter(x => src === 'more' ? x.r.length > 1 : !src || x.r.some(r => r.s === src));
   const l = by === 'best' ? [...all].sort((a, b) => K.worth(b) - K.worth(a)) : all, seg = (k, o, cur) => html`<div class="seg">${o.map(([v, t]) => html`<button data-act="press-set" data-k="${k}" data-v="${v}" class="${cur === v ? 'on' : ''}">${t}</button>`)}</div>`;
-  return html`${head('Kritiken', '', wide.matches ? '' : 'library')}<div class="filters">${seg('pressBy', [['new', 'Neueste'], ['best', 'Beste']], by)}${gc.size ? html`<select data-pref="pressG" aria-label="Genre" class="${pg ? 'set' : ''}"><option value="">Alle Genres</option>${[...gc].filter(x => x[1] > 1 || x[0] === pg).sort((a, b) => b[1] - a[1] || cmp(a[0], b[0])).map(([g, n]) => html`<option value="${g}" ${pg === g ? html`selected` : ''}>${pretty(g)} (${n})</option>`)}</select>` : ''}</div>
+  return html`${head('Kritiken', '', wide.matches ? '' : 'library')}<div class="filters">${seg('pressBy', [['new', 'Neueste'], ['best', 'Beste']], by)}${gc.size ? html`<select data-pref="pressG" aria-label="Genre" class="${pg ? 'set' : ''}"><option value="">Genre</option>${[...gc].filter(x => x[1] > 1 || x[0] === pg).sort((a, b) => b[1] - a[1] || cmp(a[0], b[0])).map(([g, n]) => html`<option value="${g}" ${pg === g ? html`selected` : ''}>${pretty(g)} (${n})</option>`)}</select>` : ''}</div>
     <div class="chips subs nav srcs">${[['', 'Alle Magazine'], ...Object.entries(K.SRC), ['more', 'Mehrfach besprochen']].map(([v, t]) => { const n = !v ? 0 : K.press.l.filter(x => v === 'more' ? x.r.length > 1 : x.r.some(r => r.s === v)).length; return html`<button data-act="press-set" data-k="pressSrc" data-v="${v}" class="${src === v ? 'yes' : ''}" aria-pressed="${src === v ? 'true' : 'false'}">${t}${n ? html` <small>${n}</small>` : ''}</button>`; })}</div>
     ${!src && !pg ? bestRow('Alle Listen') : ''}
     ${l.length ? html`<div class="reviews">${l.slice(0, pressMax).map(x => { const a = pressAlbum(x); return html`<article class="prow" ${a ? html`data-album="${a.id}"` : ''}>${pressLink(x, a, 'fart', cover(x.img || a?.img))}<div class="fb">${pressLink(x, a, 't', x.title)}<div class="s">${artistLinks([{ name: x.artist, id: a?.artists[0]?.id }])} · besprochen am ${day(K.newest(x))}</div>${pressTags(x, a)}<div class="crits">${x.r.map(pressText)}</div></div></article>`; })}</div>${l.length > pressMax ? html`<button class="pill wide" data-act="press-more">Mehr anzeigen</button>` : ''}` : K.press.l.length ? empty('Nichts dabei', 'Mit dieser Auswahl gibt es gerade keine Kritik.') : spinner}`;
@@ -669,27 +670,31 @@ const bestText = r => html`<div class="crit"><span class="score"><b class="${r.n
 /** Kritiken auf der Albumseite, mehrere nebeneinander */
 const pressBlock = a => { const x = K.pressOf(a), b = Y.bestOf(a); return html`${x ? html`<h2>${x.r.length > 1 ? 'Kritiken' : 'Kritik'}</h2><div class="crits">${x.r.map(pressText)}</div>` : ''}${b ? html`<h2>Unter den besten Alben ${Y.best.y}</h2><div class="crits">${b.r.slice(0, 4).map(bestText)}</div>` : ''}`; };
 // ---------- Konzerte ----------
-const gigWhen = g => new Date(g.d + 'T12:00').toLocaleDateString('de-DE', { weekday: 'long' }) + (g.h ? ', ' + g.h + ' Uhr' : '');
+const gigWhen = g => { const t = d => new Date(d + 'T12:00'); return g.e > g.d ? 'bis ' + t(g.e).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }) : t(g.d).toLocaleDateString('de-DE', { weekday: 'long' }) + (g.h ? ', ' + g.h + ' Uhr' : ''); };
 const cal = d => { const t = new Date(d + 'T12:00'); return html`<span class="cal"><i>${t.toLocaleDateString('de-DE', { month: 'short' }).replace('.', '')}</i><b>${t.getDate()}</b></span>`; };
 // Aufgeklappt: Anriss aus der Quelle, sonst wer das überhaupt ist (Wikipedia), dazu der Weg zu Musik und Künstlerseite
 const gigOpen = new Map(), gigKey = g => g.d + '|' + g.n, gigWho = g => g.who?.[0]?.name || headliner(g), gigId = n => L.artistId(n) || '~' + n;
 const gigInfo = g => {
   const n = gigWho(g), b = cachedBio(gigId(n)), st = gigOpen.get(gigKey(g)), text = b?.text || b?.kurz || '';
+  if (G.art(g) !== 'k') { const own = new Map((g.who || []).map(x => [AP.bare(x.name), x])); return html`<div class="gi">${g.a.length ? html`<p class="lu">${g.a.map((n, i) => { const o = own.get(AP.bare(n)); return html`${i ? ', ' : ''}<a href="${artistUrl({ id: o?.id || L.artistId(n), name: n })}" class="${o ? 'own' : ''}">${n}</a>`; })}</p>` : html`<p class="hint">Das Line-up steht noch nicht fest.</p>`}</div>`; }
   return html`<div class="gi">${g.t ? html`<p>${g.t} ${web(g.tu || g.u, 'Digital in Berlin', 'link')}</p>` : ''}${text ? html`<p>${text.length > 320 ? text.slice(0, 320).replace(/\s\S*$/, '') + ' …' : text} ${web(b.links.find(x => x[0] === 'Wikipedia')?.[1], 'Wikipedia', 'link')}</p>` : st === 'busy' ? html`<p class="hint">Ich schaue nach, wer das ist …</p>` : g.t ? '' : html`<p class="hint">Zu ${n} finde ich keinen Text. Hör einfach mal rein.</p>`}<p class="links"><button class="link" data-act="play-artist" data-name="${n}">${n} anhören</button><a class="link" href="${artistUrl({ id: L.artistId(n), name: n })}">Zum Künstler</a></p></div>`;
 };
+/** Genres zum Abend: bei eigenen Künstlern, was die App über sie weiß, sonst aus dem gesammelten Programm */
+const GIGART = { k: 'Konzerte', c: 'Club', f: 'Festivals' }, GIGONE = { c: 'Club', f: 'Festival' };
+const gigTags = g => { const x = g.who?.[0], own = x?.id ? topTags(x.id, []) : []; return (own.length ? own : !x || acts({ n: headliner(g) }).includes(AP.bare(x.name)) ? g.g || [] : []).slice(0, 3); };
 const gigRow = (g, here) => {
-  const k = gigKey(g), who = g.who || g.a.map(name => ({ id: '', name })), plain = s => AP.bare((s || '').replace(/\b(tour|live|berlin|20\d\d)\b/gi, '')), names = who.slice(0, 3).map(x => plain(x.name)), more = [who.length && !names.includes(plain(g.n)) ? g.n : '', g.x].filter(Boolean).join(' · ');
-  return html`<div class="gig" data-gig="${k}">${cal(g.d)}<span class="tt"><span>${who.length ? artistLinks(who.slice(0, 3)) : html`<a href="${artistUrl({ name: headliner(g) })}">${g.n}</a>`}${who[0]?.w > 1 ? html` <i class="fv" title="${who[0].w === 3 ? 'Favorit' : 'Du folgst'}">${I.starOn}</i>` : ''}</span>${more ? html`<small class="gx">${more}</small>` : ''}<small>${[g.p, gigWhen(g)].filter(Boolean).join(' · ')}</small></span>${here === true ? '' : html`<button class="icon tint" data-act="gig-info" aria-expanded="${gigOpen.has(k) ? 'true' : 'false'}" aria-label="Wer ist das?" title="Wer ist das?">${I.down}</button>`}${/^https:/.test(g.u) ? web(g.u, g.s === 'tm' || g.s === 'so36' ? 'Tickets' : 'Infos', 'link') : ''}${here !== true && gigOpen.has(k) ? gigInfo(g) : ''}</div>`;
+  const k = gigKey(g), who = g.who || g.a.map(name => ({ id: '', name })), art = G.art(g), fest = art === 'f' && !g.who && here !== true, plain = s => AP.bare((s || '').replace(/\b(tour|live|berlin|20\d\d)\b/gi, '')), names = who.slice(0, 3).map(x => plain(x.name)), rest = art !== 'k' && here !== true && who.length > 3 ? `+${who.length - 3}` : '', more = (fest ? [who.slice(0, 3).map(x => x.name).join(', '), rest] : [who.length && !names.includes(plain(g.n)) ? g.n : '', g.x]).filter(Boolean).join(fest ? ' ' : ' · '), tags = here === true ? [] : gigTags(g);
+  return html`<div class="gig" data-gig="${k}">${cal(g.d)}<span class="tt"><span><span class="gn">${fest ? g.n : who.length ? artistLinks(who.slice(0, 3)) : html`<a href="${artistUrl({ name: headliner(g) })}">${g.n}</a>`}${who[0]?.w > 1 ? html` <i class="fv" title="${who[0].w === 3 ? 'Favorit' : 'Du folgst'}">${I.starOn}</i>` : ''}${rest && !fest ? html` <i class="mehr">${rest}</i>` : ''}</span>${tags.length ? html` <span class="gg">${tags.map((t, i) => html`${i ? ', ' : ''}<a href="${exp(t)}">${pretty(t)}</a>`)}</span>` : ''}</span>${more ? html`<small class="gx">${more}</small>` : ''}<small>${[GIGONE[art], g.p, gigWhen(g)].filter(Boolean).join(' · ')}</small></span>${here === true ? '' : html`<button class="icon tint" data-act="gig-info" aria-expanded="${gigOpen.has(k) ? 'true' : 'false'}" aria-label="${art === 'k' ? 'Wer ist das?' : 'Line-up zeigen'}" title="${art === 'k' ? 'Wer ist das?' : 'Line-up zeigen'}">${I.down}</button>`}${/^https:/.test(g.u) ? web(g.u, g.s === 'tm' || g.s === 'so36' ? 'Tickets' : 'Infos', 'link') : ''}${here !== true && gigOpen.has(k) ? gigInfo(g) : ''}</div>`;
 };
-let gigMax = 60;
+let gigMax = 60, gigG = '', gigK = '';
 // Ein Club zeigt immer sein ganzes Programm, eigene Künstler tragen darin den Stern
 function showClub(p) { prefs.gigP = p; gigMax = 60; savePrefs(); if (route[1] === 'all') render(); else location.hash = '#/gigs/all'; setTimeout(() => $('.srcs .yes')?.scrollIntoView({ inline: 'center', block: 'nearest' }), 150); }
 function gigsView(tab) {
   const tick = () => { if (route[0] === 'gigs' && idle()) render(true); }; G.pullGigs(tick).catch(e => console.warn(e.message));
-  const all = tab === 'all', places = G.places(), at = all && places.some(x => x[0] === prefs.gigP) ? prefs.gigP : '', big = new Set([...places].sort((a, b) => b[1] - a[1]).slice(0, 18).map(x => x[0])), rest = places.filter(x => !big.has(x[0])), l = (all ? G.upcoming() : G.mine()).filter(g => !at || g.p === at), months = groupBy(l.slice(0, gigMax), g => g.d.slice(0, 7));
-  return html`${head('Konzerte in Berlin', '', wide.matches ? '' : 'library')}<div class="filters"><div class="seg"><a href="#/gigs" class="${all ? '' : 'on'}">Deine Künstler</a><a href="#/gigs/all" class="${all ? 'on' : ''}">Alle</a></div></div>
-    ${places.length ? html`<div class="chips subs nav srcs"><button data-act="gig-p" data-p="" class="${all && !at ? 'yes' : ''}">Alle Clubs</button>${places.filter(x => big.has(x[0])).map(([p, n]) => html`<button data-act="gig-p" data-p="${p}" class="${at === p ? 'yes' : ''}">${p} <small>${n}</small></button>`)}${rest.length ? html`<select data-pref="gigP" aria-label="Weitere Orte" class="${rest.some(x => x[0] === at) ? 'set' : ''}"><option value="">Weitere Orte</option>${rest.map(([p, n]) => html`<option value="${p}" ${at === p ? html`selected` : ''}>${p} (${n})</option>`)}</select>` : ''}</div>` : ''}
-    ${G.gigs.error ? html`<p class="hint">${G.gigs.error}</p>` : ''}
+  const all = tab === 'all', base = all ? G.upcoming() : G.mine(), arts = ['k', 'c', 'f'].filter(k => base.some(g => G.art(g) === k)), art = arts.length > 1 && arts.includes(gigK) ? gigK : '', places = G.places(art), at = all && places.some(x => x[0] === prefs.gigP) ? prefs.gigP : '', big = new Set([...places].sort((a, b) => b[1] - a[1]).slice(0, 18).map(x => x[0])), rest = places.filter(x => !big.has(x[0])), l0 = base.filter(g => (!at || g.p === at) && (!art || G.art(g) === art)), kinds = countGrob(l0.map(g => grobOfTags(gigTags(g)))), kind = kinds.some(x => x[0] === gigG) ? gigG : '', l = kind ? l0.filter(g => grobOfTags(gigTags(g)).has(kind)) : l0, months = groupBy(l.slice(0, gigMax), g => g.d.slice(0, 7));
+  return html`${head('Konzerte in Berlin', '', wide.matches ? '' : 'library')}<div class="filters"><div class="seg"><a href="#/gigs" class="${all ? '' : 'on'}">Deine Künstler</a><a href="#/gigs/all" class="${all ? 'on' : ''}">Ganz Berlin</a></div>${arts.length > 1 ? html`<div class="seg gart" role="group" aria-label="Art"><button data-act="gig-k" data-k="" aria-pressed="${art ? 'false' : 'true'}" class="${art ? '' : 'on'}">Alles</button>${arts.map(k => html`<button data-act="gig-k" data-k="${k}" aria-pressed="${art === k ? 'true' : 'false'}" class="${art === k ? 'on' : ''}">${GIGART[k]}</button>`)}</div>` : ''}${kinds.length > 1 ? html`<select data-pref="gigG" aria-label="Nach Genre filtern" class="${kind ? 'set' : ''}"><option value="">Genre</option>${kinds.map(([k, n]) => html`<option value="${k}" ${k === kind ? html`selected` : ''}>${k} (${n})</option>`)}</select>` : ''}</div>
+    ${places.length ? html`<div class="chips subs nav srcs"><button data-act="gig-p" data-p="" class="${all && !at ? 'yes' : ''}">Alle Orte</button>${places.filter(x => big.has(x[0])).map(([p, n]) => html`<button data-act="gig-p" data-p="${p}" class="${at === p ? 'yes' : ''}">${p} <small>${n}</small></button>`)}${rest.length ? html`<select data-pref="gigP" aria-label="Weitere Orte" class="${rest.some(x => x[0] === at) ? 'set' : ''}"><option value="">Weitere Orte</option>${rest.map(([p, n]) => html`<option value="${p}" ${at === p ? html`selected` : ''}>${p} (${n})</option>`)}</select>` : ''}</div>` : ''}
+    ${G.gigs.error ? html`<p class="hint">${G.gigs.error}</p>` : ''}${kind && all ? html`<p class="hint">Abende, zu denen ich kein Genre kenne, fehlen in dieser Auswahl.</p>` : ''}
     ${[...months].map(([m, x]) => html`<h2>${new Date(m + '-15').toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</h2><div class="gigs">${x.map(g => gigRow(g))}</div>`)}${l.length > gigMax ? html`<button class="pill wide" data-act="gig-more">Mehr anzeigen</button>` : ''}
     ${l.length ? '' : G.gigs.busy ? spinner : empty('Gerade kein Termin', all ? 'Ich habe keine kommenden Konzerte gefunden.' : `Von Künstlern, denen du folgst oder die in deiner Mediathek sind, kenne ich gerade keinen Termin${at ? ' an diesem Ort' : ' in Berlin'}.`)}
     <p class="hint">Gesammelt aus den Programmen der Clubs, von ${web('https://www.digitalinberlin.de/', 'Digital in Berlin', 'link')} und MusicBrainz, jeden Tag frisch. Verglichen wird nur auf diesem Gerät, niemand erfährt, wen du hörst. Noch mehr Überblick: ${web('https://www.tip-berlin.de/event/musik+konzert/', 'tip Berlin', 'link')}. ${G.hasKey() ? html`<button class="link" data-act="tm-off">Ticketmaster trennen</button>` : html`<button class="link" data-act="tm-connect">Ticketmaster dazunehmen</button>`}</p>`;
@@ -1474,11 +1479,11 @@ const ACT = {
     } finally { b.classList.remove('wait'); }
   },
   'best-new': () => { prefs.bestNew = !prefs.bestNew; savePrefs(); render(true); }, 'best-more': () => { bestMax += 40; render(true); },
-  'press-set': b => { prefs[b.dataset.k] = b.dataset.v; pressMax = 40; savePrefs(); render(); }, 'press-more': () => { pressMax += 40; render(true); }, 'label-mix': () => { LT.another(); render(true); }, 'gig-p': b => showClub(b.dataset.p), 'gig-more': () => { gigMax += 60; render(true); },
+  'press-set': b => { prefs[b.dataset.k] = b.dataset.v; pressMax = 40; savePrefs(); render(); }, 'press-more': () => { pressMax += 40; render(true); }, 'label-mix': () => { LT.another(); render(true); }, 'gig-p': b => showClub(b.dataset.p), 'gig-k': b => { gigK = b.dataset.k; gigMax = 60; render(true); }, 'gig-more': () => { gigMax += 60; render(true); },
   'gig-info': async b => {
-    const row = b.closest('.gig'), k = row.dataset.gig, show = () => { document.querySelectorAll('.gig').forEach(r => { if (r.dataset.gig === k) { r.querySelector('.gi')?.remove(); const g = G.gigs.list.find(x => gigKey(x) === k); if (g && gigOpen.has(k)) r.insertAdjacentHTML('beforeend', String(gigInfo(g))); r.querySelector('[data-act=gig-info]')?.setAttribute('aria-expanded', gigOpen.has(k)); } }); };
+    const row = b.closest('.gig'), k = row.dataset.gig, find = () => G.mine().find(x => gigKey(x) === k) || G.gigs.list.find(x => gigKey(x) === k), show = () => { document.querySelectorAll('.gig').forEach(r => { if (r.dataset.gig === k) { r.querySelector('.gi')?.remove(); const g = find(); if (g && gigOpen.has(k)) r.insertAdjacentHTML('beforeend', String(gigInfo(g))); r.querySelector('[data-act=gig-info]')?.setAttribute('aria-expanded', gigOpen.has(k)); } }); };
     if (gigOpen.has(k)) { gigOpen.delete(k); return show(); }
-    const g = G.gigs.list.find(x => gigKey(x) === k); if (!g) return; const n = gigWho(g), id = gigId(n); gigOpen.set(k, 'busy'); show();
+    const g = find(); if (!g) return; if (G.art(g) !== 'k') { gigOpen.set(k, 'done'); return show(); } const n = gigWho(g), id = gigId(n); gigOpen.set(k, 'busy'); show();
     await bio(id, n, id[0] === '~' ? [] : L.albumsBy(id).slice(0, 3).map(a => a.name)).catch(() => null); if (gigOpen.has(k)) gigOpen.set(k, 'done'); show();
   },
   'tm-connect': () => ticketDialog(), 'tm-off': async () => { if (await ask('Ticketmaster trennen?', { text: 'Die Termine von dort verschwinden auf diesem Gerät.', ok: 'Trennen' })) { await G.disconnect(); render(true); } },
@@ -1566,6 +1571,7 @@ document.addEventListener('change', e => {
   if (t.id === 'imp-min') guard(async () => { await M.setMin(+t.value); render(true); });
   if (t.dataset.note) guard(() => notes.set(t.dataset.note, t.value));
   if (t.dataset.pref === 'gigP') return showClub(t.value);
+  if (t.dataset.pref === 'gigG') { gigG = t.value; gigMax = 60; return render(true); }
   if (t.dataset.pref) { prefs[t.dataset.pref] = t.value; savePrefs(); render(); }
   if (t.matches('.seek')) { t.classList.remove('dragging'); t.blur(); guard(() => P.seek(+t.value)); }
   if (t.matches('.vol')) { t.classList.remove('dragging'); t.blur(); if (+t.value !== player.vol) guard(() => P.volume(+t.value)); }

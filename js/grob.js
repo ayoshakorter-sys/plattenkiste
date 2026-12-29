@@ -40,5 +40,6 @@ export function grobOfArtist(id, albums) {
   if (!albums.length) return grobOf({ id: '', artists: [{ id }] });
   const n = new Map(); albums.forEach(a => grobOf(a).forEach(g => n.set(g, (n.get(g) || 0) + 1))); return new Set([...n].filter(x => x[1] * 3 >= albums.length).map(x => x[0]));
 }
+export const grobOfTags = l => new Set(l.flatMap(ofTag));
 export const fits = (set, want) => !want.length || want.some(g => set.has(g));
 export const countGrob = sets => { const n = new Map(); sets.forEach(s => s.forEach(g => n.set(g, (n.get(g) || 0) + 1))); return [...n].sort((a, b) => b[1] - a[1]); };
