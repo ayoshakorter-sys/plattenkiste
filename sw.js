@@ -1,6 +1,6 @@
 // Start aus dem Speicher: die App liegt komplett auf dem Gerät und öffnet auch bei schlechtem Netz sofort.
 // Bei jeder Veröffentlichung CACHE hochzählen, sonst sehen Geräte die neue Version nicht (tools/check-sw.mjs prüft die Liste).
-const CACHE = 'pk-27';
+const CACHE = 'pk-28';
 const FILES = ['./', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-180.png', 'data/genres.json', ...['acts', 'alarm', 'app', 'apple', 'barcode', 'beliebt', 'bio', 'booking', 'catalog', 'concerts', 'config', 'credits', 'discover', 'essential', 'explore', 'farbe', 'finger', 'genrelist', 'genres', 'grob', 'history', 'hochkant', 'home', 'icons', 'import', 'keller', 'kexp', 'labels', 'labeltipps', 'laeden', 'leute', 'library', 'lists', 'lyrics', 'mbrainz', 'merk', 'needle', 'netz', 'neu', 'notes', 'nummern', 'odd', 'own', 'player', 'press', 'queue', 'radio', 'rank', 'shard', 'smart', 'spotify', 'stand', 'startseite', 'stoebern', 'swipe', 'termine', 'tv', 'util', 'verlauf', 'vinyl', 'weiter'].map(f => `js/${f}.js`)];
 const LOCAL = self.location.hostname === '127.0.0.1'; // Mac-App: Dateien liegen ohnehin lokal, immer frisch nehmen
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
