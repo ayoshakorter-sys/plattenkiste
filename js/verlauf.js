@@ -1,7 +1,7 @@
 // Ein Verlauf für alle Geräte. Spotify selbst verrät nur die letzten 50 Titel, den Rest tauschen Mac und iPhone über die private Playlist „⭐ Verlauf“ aus.
 // Die Playlist kennt nur, wann ein Titel eingetragen wurde. Wird etwas später nachgetragen, steht das Ende des Schwungs in der Beschreibung (Platz:Minuten, Basis 36).
 import { NOTES } from './config.js';
-import { api, paused } from './spotify.js';
+import { api, resting } from './spotify.js';
 import { lib, createList, updateList, slimAlbum, slimTrack } from './library.js';
 import { hist, merge, unsent, shared } from './history.js';
 
@@ -42,7 +42,7 @@ async function write(p, late) {
 let job = null;
 /** full: nach einem Abgleich, dann ist die Liste der Playlists frisch. Sonst nur gerade Gehörtes losschicken. Gibt true zurück, wenn etwas dazukam */
 export const share = full => job ||= (async () => {
-  if (!lib.me || paused() || hist.denied) return false; const p = box(), got = full && p ? await read(p) : false;
+  if (!lib.me || resting() || hist.denied) return false; const p = box(), got = full && p ? await read(p) : false;
   if (full || p) await write(p, full); return got;
 })().finally(() => { job = null; });
 export async function wipe() { const p = box(); if (p?.total) { await api(`/playlists/${p.id}/items`, { method: 'PUT', body: { uris: [] } }); p.total = 0; } hist.box = p ? { id: p.id, seen: 0 } : null; }

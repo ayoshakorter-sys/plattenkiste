@@ -2,15 +2,15 @@
 // private Playlist „⭐ Labels“ in Spotify (ein Titel pro Label).
 import { LABELS } from './config.js';
 import { api, paused } from './spotify.js';
-import { lib, shelf, slimAlbum, favItems, setRef, onRef, queueRef, pending, strictTracks } from './library.js';
+import { lib, shelf, slimAlbum, favItems, favList, updateList, setRef, onRef, queueRef, pending, strictTracks } from './library.js';
 import { fromGroup, number, artistEntry, uuid } from './catalog.js';
 import { labelKey, labelName, labelShard, logoFile, bare } from './shard.js';
 import { mb } from './mbrainz.js';
 import { connected, discogsLabel } from './own.js';
 import { loadTips, tipOf } from './labeltipps.js';
-import { db, norm, sleep } from './util.js';
+import { db, norm, sleep, sortName } from './util.js';
 
-const V = 3, DAY = 864e5, store = { of: {}, pages: {}, info: {}, logos: {}, works: undefined };
+const V = 3, DAY = 864e5, store = { of: {}, sp: {}, pages: {}, info: {}, logos: {}, works: undefined };
 export const loadLabels = async () => {
   Object.assign(store, await db.get('labels') || {});
   for (const k of Object.keys(store.logos)) { const n = key(k); if (n && n !== k) { store.logos[n] ||= store.logos[k]; delete store.logos[k]; } } // eigene Logos zu den gesäuberten Namen mitnehmen
@@ -190,21 +190,41 @@ export const labelRecent = async (name, since) => { const l = await viaMusicBrai
 
 /** Label-Namen zu den Stellvertreter-Titeln auflösen (nötig auf einem neuen Gerät) */
 export async function resolveLabels() {
-  const miss = [...new Set(favItems(LABELS).map(t => t.album?.id).filter(id => id && !(id in store.of)))];
-  if (miss.length) { await details(miss, true); await persist(); }
+  const ids = [...new Set(favItems(LABELS).map(t => t.album?.id).filter(Boolean))], miss = ids.filter(id => !(id in store.sp)); if (!ids.length) return;
+  for (let i = 0; i < miss.length; i += 20) {
+    const part = miss.slice(i, i + 20), l = (await api('/albums?ids=' + part.join(), { bg: 'sync' })).albums; part.forEach((id, j) => { store.sp[id] = l[j]?.label || ''; store.of[id] ||= store.sp[id]; });
+  }
+  if (miss.length) await persist();
+  // Hier unter anderem Namen gefolgt, als Spotify ihn führt: das müssen auch die anderen Geräte wissen
+  const n = names(); await tell(ids.filter(id => !n.has(short(id)) && store.of[id] && key(store.of[id]) !== key(store.sp[id])).map(id => [id, store.of[id]]));
 }
-export const followed = () => { const m = new Map(); favItems(LABELS).forEach(t => { const n = store.of[t.album?.id]; if (n) m.set(key(n), { name: nice(n), img: t.album.img }); }); pending('label').forEach(o => { if (o.v) m.set(o.id, o.a); else m.delete(o.id); }); return [...m.values()]; };
+// Spotify merkt sich nur einen Titel je Label. Heißt das Label dort anders, steht der Name in der Beschreibung der Playlist (Anfang der Albumnummer=Name).
+const TEXT = 'Gefolgte Labels aus Plattenkiste, ein Titel pro Label', MARK = '. Namen: ', short = id => id.slice(0, 5);
+const names = () => new Map((favList(LABELS)?.desc?.split(MARK)[1] || '').split('; ').map(x => [x.slice(0, 5), x.slice(6)]).filter(x => x[1]));
+async function tell(l) {
+  const p = favList(LABELS); if (!l.length || !p) return; const have = new Set(favItems(LABELS).map(t => short(t.album?.id || ''))), m = names(); l.forEach(([id, n]) => m.set(short(id), nice(n).replace(/[;=]/g, ' ').trim()));
+  let d = TEXT + MARK, sep = ''; for (const [k, n] of m) if (have.has(k) && d.length + sep.length + n.length + 6 <= 290) { d += `${sep}${k}=${n}`; sep = '; '; }
+  if (d !== p.desc) await updateList(p, p.name, d);
+}
+const labelOf = (t, n = names()) => { const id = t.album?.id || ''; return n.get(short(id)) || store.of[id] || lib.byId.get(id)?.label || ''; };
+export const followed = () => { const m = new Map(), all = names(); favItems(LABELS).forEach(t => { const n = labelOf(t, all); if (n) m.set(key(n), { name: nice(n), img: t.album.img }); }); pending('label').forEach(o => { if (o.v) m.set(o.id, o.a); else m.delete(o.id); }); return [...m.values()].sort(byName); };
+export const byName = (a, b) => sortName(a.name).localeCompare(sortName(b.name), 'de', { sensitivity: 'base', numeric: true });
 export const isFollowed = name => followed().some(l => key(l.name) === key(name));
 export const myLabels = () => { const m = new Map(); shelf().forEach(a => { const k = a.label && key(a.label); if (!k) return; const o = m.get(k) || { name: a.label, albums: [] }; o.albums.push(a); m.set(k, o); }); return [...m.values()].sort((a, b) => b.albums.length - a.albums.length); };
-const refs = k => t => key(store.of[t.album?.id] || '') === k;
+const refs = k => t => key(labelOf(t)) === k;
 export async function toggleLabel(name) {
   const k = key(name), on = !isFollowed(name), img = [...lib.albums, ...(store.pages[k]?.albums || [])].find(x => key(x.label) === k)?.img || '';
   if (on && !img && !store.pages[k]?.albums.length) throw new Error('Von diesem Label habe ich noch nichts gefunden, deshalb kann ich ihm nicht folgen.');
   await queueRef('label', k, on, favItems(LABELS).some(refs(k)), { name, img }); return on;
 }
-onRef('label', o => setRef(LABELS, 'Gefolgte Labels aus Plattenkiste, ein Titel pro Label', o.v, refs(o.id), async () => {
-  let last; for (const a of [...lib.albums, ...(store.pages[o.id]?.albums || [])].filter(x => key(x.label) === o.id).slice(0, 4)) {
-    try { const t = (await strictTracks(a.id))[0]; store.of[t.album.id] = o.a.name; await persist(); return t; } catch (e) { if (e.status === 429 || e.offline || e.auth) throw e; last = e; }
-  }
-  throw last || new Error('Von diesem Label gibt es auf Spotify nichts, deshalb kann ich ihm nicht folgen.');
-}));
+onRef('label', async o => {
+  await setRef(LABELS, TEXT, o.v, refs(o.id), async () => {
+    let last, spare; for (const a of [...lib.albums, ...(store.pages[o.id]?.albums || [])].filter(x => key(x.label) === o.id).slice(0, 4)) {
+      try { const t = (await strictTracks(a.id))[0]; if (key(t.album.label) === o.id) { spare = t; break; } spare ||= t; } catch (e) { if (e.status === 429 || e.offline || e.auth) { if (spare) break; throw e; } last = e; }
+    }
+    if (!spare) throw last || new Error('Von diesem Label gibt es auf Spotify nichts, deshalb kann ich ihm nicht folgen.');
+    const id = spare.album.id; store.of[id] = o.a.name; delete store.sp[id]; await persist(); return spare;
+  });
+  if (o.v) resolveLabels().catch(e => console.warn(e.message)); // prüft den Namen bei Spotify; klappt es jetzt nicht, dann beim nächsten Abgleich
+});
+

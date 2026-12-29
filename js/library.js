@@ -8,7 +8,7 @@ import { bestSp } from './lists.js';
 import { parts, twin, who, labelName } from './shard.js';
 import { db, norm, sleep } from './util.js';
 
-export const lib = { me: null, albums: [], byId: new Map(), playlists: [], followed: [], images: {}, items: {}, synced: 0, followedAt: 0, progress: null };
+export const lib = { me: null, albums: [], byId: new Map(), playlists: [], followed: [], images: {}, items: {}, synced: 0, tried: 0, followedAt: 0, progress: null };
 const extra = new Map(), discs = new Map(), seeds = new Map(); // seeds: Alben aus Treffern, noch ohne Titel
 let queue = Promise.resolve();
 const serial = f => { const r = queue.then(f); queue = r.catch(() => {}); return r; }; // verhindert doppelte Playlists bei schnellen Klicks
@@ -30,7 +30,7 @@ export const isCrate = p => p.name.startsWith(CRATE_PREFIX) && p.owner === lib.m
 export const crates = () => lib.playlists.filter(isCrate);
 export const plainPlaylists = () => lib.playlists.filter(p => !isCrate(p) && !isFav(p) && !(p.owner === lib.me?.id && Object.values(NOTES).includes(p.name)) && !(p.owner === lib.me?.id && p.name.startsWith(SMART_PREFIX) && !p.total));
 const isFav = p => p.owner === lib.me?.id && (p.name === FAV_ARTISTS || p.name === FAV_ALBUMS || p.name === FAV_TRACKS || p.name === RATINGS || p.name === LABELS);
-const favList = name => lib.playlists.find(p => p.owner === lib.me?.id && p.name === name);
+export const favList = name => lib.playlists.find(p => p.owner === lib.me?.id && p.name === name);
 export const crateName = p => p.name.slice(CRATE_PREFIX.length);
 export const sameAlbum = (a, b) => a.id === b.id || (norm(a.name) === norm(b.name) && norm(a.artists[0]?.name) === norm(b.artists[0]?.name));
 export const saved = id => lib.byId.has(id);
@@ -82,19 +82,26 @@ let syncing, part = {};
 export const sync = (force, onUpdate) => syncing ||= doSync(force, onUpdate).finally(() => { syncing = null; lib.progress = null; onUpdate(); });
 
 async function doSync(force, onUpdate) {
-  await flush(); // erst eigene Änderungen, sonst holt der Abgleich den alten Stand zurück
+  lib.tried = Date.now(); await flush(); // erst eigene Änderungen, sonst holt der Abgleich den alten Stand zurück
   const o = { bg: !force && lib.albums.length ? 'sync' : false }, firstPage = api('/me/albums?limit=50', o); firstPage.catch(() => {});
   if (!lib.me || force) { const u = await api('/me', o); lib.me = { id: u.id, name: u.display_name || u.id }; }
+  // Klemmt ein Teil, kommen die anderen trotzdem an: Labels und Favoriten sollen nicht auf die Alben warten müssen
+  let bad; const step = async f => { try { await f(); } catch (e) { if (e.auth || e.offline) throw e; bad ||= e; } };
   // Falls Spotify eine Beschreibung nicht mitliefert, die bekannte behalten (Regeln der smarten Crates)
   const descs = new Map(lib.playlists.map(p => [p.id, p.desc]));
-  lib.playlists = (await all('/me/playlists?limit=50', o)).filter(Boolean).map(slimPlaylist);
-  lib.playlists.forEach(p => { p.desc ||= descs.get(p.id) || ''; const e = edits.get(p.id); if (e && e.until > Date.now()) Object.assign(p, e.v); });
-  onUpdate();
+  await step(async () => {
+    lib.playlists = (await all('/me/playlists?limit=50', o)).filter(Boolean).map(slimPlaylist);
+    lib.playlists.forEach(p => { p.desc ||= descs.get(p.id) || ''; const e = edits.get(p.id); if (e && e.until > Date.now()) Object.assign(p, e.v); });
+    for (const c of lib.playlists.filter(isFav)) await step(() => playlistItems(c, o));
+  });
+  await persist(); onUpdate();
 
   // Nur neu laden, wenn sich an den gespeicherten Alben etwas geändert hat
+  await step(async () => {
   const first = await firstPage, wait = ops.filter(o => o.k === 'save');
   const head = first.items.map(i => i.album.id).join(), mine = [...lib.albums].sort((a, b) => b.added.localeCompare(a.added)).slice(0, 50).map(a => a.id).join();
-  if (force || (!wait.length && (first.total !== lib.albums.length || head !== mine))) {
+  if (!force && !wait.length && (first.total !== lib.albums.length || head !== mine) && mergeFirst(first)) { index(); await persist(); onUpdate(); }
+  else if (force || (!wait.length && (first.total !== lib.albums.length || head !== mine))) {
     // Drei Seiten gleichzeitig. Bricht die Verbindung ab, geht es beim nächsten Mal mit den fehlenden Seiten weiter.
     const sig = first.total + head; if (part.sig !== sig) part = { sig, pages: new Map() };
     const open = []; for (let off = first.items.length; first.next && off < first.total; off += 50) if (!part.pages.has(off)) open.push(off);
@@ -110,17 +117,24 @@ async function doSync(force, onUpdate) {
     index(); await persist();
     lib.progress = null; onUpdate();
   }
+  });
 
-  for (const c of [...lib.playlists.filter(isFav), ...crates()]) await playlistItems(c, o);
+  for (const c of crates()) await step(() => playlistItems(c, o));
   onUpdate();
-  if (force || Date.now() - lib.followedAt > 864e5) {
+  if (force || Date.now() - lib.followedAt > 864e5) await step(async () => {
     const f = [];
     for (let next = '/me/following?type=artist&limit=50'; next;) { const { artists } = await api(next, o); f.push(...artists.items); next = artists.next; }
     lib.followed = f.map(a => ({ id: a.id, name: a.name })).filter(a => !ops.some(o => o.k === 'folg' && o.id === a.id)); folks = null; lib.followedAt = Date.now();
     f.forEach(a => { lib.images[a.id] = pick(a.images, 160); });
-  }
-  lib.synced = Date.now();
-  await persist();
+  });
+  if (!bad) lib.synced = Date.now();
+  await persist(); if (bad) throw bad;
+}
+/** Neues und Entferntes schon aus der ersten Seite ablesen. Geht die Rechnung nicht auf, wird alles neu geladen */
+function mergeFirst(first) {
+  const l = first.items.filter(i => i.album).map(i => slimAlbum(i.album, i.added_at)), ids = new Set(l.map(a => a.id)), low = first.items.at(-1)?.added_at || '';
+  const rest = lib.albums.filter(a => !ids.has(a.id) && first.next && a.added <= low); if (ids.size + rest.length !== first.total) return false;
+  lib.albums = [...l, ...rest]; return true;
 }
 
 /** Künstlerfotos aus Spotifys offener Vorschau (zählt nicht zum Kontingent), wenn eine Künstlerliste offen ist */
@@ -282,7 +296,7 @@ export const waiting = () => ops.filter(o => !held(o)).length;
 /** Änderungen, die Spotify seit über 15 Sekunden nicht annimmt. Andere Geräte sehen sie erst danach */
 export const stuck = () => ops.filter(o => !held(o) && Date.now() - (o.t || 0) > 15000).length;
 export const onFlush = (f, g) => { told = f; failed = g; };
-const keepOps = () => db.set('ops', ops.map(({ busy, ...o }) => o));
+const keepOps = () => db.set('ops', ops.map(({ busy, solo, ...o }) => o));
 const bare = a => a && { ...a, tracks: null };
 async function want(o, base) {
   o.t = Date.now();
@@ -298,6 +312,14 @@ async function doFlush() {
   if (!ops.length) return; clearTimeout(flushT); let next = 0, n = 0;
   for (const o of [...ops]) {
     if (!ops.includes(o) || held(o)) continue;
+    // Viele gespeicherte Alben auf einmal: bis zu 40 passen in eine Anfrage
+    const lot = o.k === 'save' && !o.solo && !C.isOpen(o.id) ? ops.filter(x => x.k === 'save' && x.v === o.v && !x.solo && !x.busy && !C.isOpen(x.id)).slice(0, 40) : [];
+    if (lot.length > 1) {
+      lot.forEach(x => { x.busy = true; });
+      try { await serial(() => api('/me/library?uris=' + encodeURIComponent(lot.map(x => 'spotify:album:' + x.id).join()), { method: o.v ? 'PUT' : 'DELETE' })); ops = ops.filter(x => !lot.includes(x)); n++; }
+      catch (e) { lot.forEach(x => { delete x.busy; if (!soft(e) && !e.auth) x.solo = true; }); if (e.auth) break; next = Math.min(next || Infinity, soft(e) && e.until || Date.now() + 5000); }
+      await keepOps(); continue;
+    }
     o.busy = true;
     try { await serial(() => run[o.k](o)); ops = ops.filter(x => x !== o); n++; }
     catch (e) {

@@ -144,7 +144,7 @@ function drawSide() {
     ${L.crates().map(p => item('#/crate/' + p.id, L.crateName(p), I.crate, html`data-drop="${p.id}"`))}${S.smarts().map(p => item('#/smart/' + p.id, S.smartName(p), I.smart))}
     ${L.crates().length + S.smarts().length ? '' : html`<button class="ghost" data-act="new-crate">Erste Crate anlegen</button>`}
     <h2>Playlists</h2>${favT.size ? item('#/favorites', 'Favoriten', I.star) : ''}${L.plainPlaylists().map(p => item('#/playlist/' + p.id, p.name, I.list, L.editable(p) ? html`data-drop="${p.id}"` : ''))}
-    <div class="foot">${lib.progress ? `Lade Alben: ${lib.progress[0]} von ${lib.progress[1]}` : W.own.busy ? W.own.busy : L.stuck() ? stuckText() : genres.pending ? `Genres: noch ${genres.pending} Künstler` : lib.me?.name}${gear}</div>`;
+    <div class="foot">${lib.progress ? `Lade Alben: ${lib.progress[0]} von ${lib.progress[1]}` : W.own.busy ? W.own.busy : L.stuck() ? stuckText() : lateText() || (genres.pending ? `Genres: noch ${genres.pending} Künstler` : lib.me?.name)}${gear}</div>`;
   const tab = { smart: 'crates', crate: 'crates', crates: 'crates', playlist: 'playlists', playlists: 'playlists', search: 'search', home: 'home' }[route[0]] || 'library';
   $('#tabs').innerHTML = html`${TABS.map(([r, t, ic]) => html`<a href="#/${r}" class="${tab === r ? 'on' : ''}">${ic}<span>${t}</span></a>`)}`;
 }
@@ -748,7 +748,7 @@ async function bandcamp(a) {
 }
 
 const VIEWS = {
-  library: () => html`${head('Mediathek', gear)}<div class="rows">${[...NAV, ['favorites', 'Favoriten', I.star]].map(([r, t, ic]) => html`<a href="#/${r}">${ic}<span>${t}</span></a>`)}</div><h2>Stöbern</h2><div class="rows">${DIG.map(([r, t, ic]) => html`<a href="#/${r}">${ic}<span>${t}</span></a>`)}</div>${lib.progress ? html`<p class="hint">Lade Alben: ${lib.progress[0]} von ${lib.progress[1]}</p>` : ''}${L.stuck() ? html`<p class="hint">${stuckText()}. Lass die App kurz offen, dann sehen es auch deine anderen Geräte.</p>` : ''}<h2>Zuletzt hinzugefügt</h2>${lib.albums.length ? grid(recent(40)) : spinner}`,
+  library: () => html`${head('Mediathek', gear)}<div class="rows">${[...NAV, ['favorites', 'Favoriten', I.star]].map(([r, t, ic]) => html`<a href="#/${r}">${ic}<span>${t}</span></a>`)}</div><h2>Stöbern</h2><div class="rows">${DIG.map(([r, t, ic]) => html`<a href="#/${r}">${ic}<span>${t}</span></a>`)}</div>${lib.progress ? html`<p class="hint">Lade Alben: ${lib.progress[0]} von ${lib.progress[1]}</p>` : ''}${L.stuck() ? html`<p class="hint">${stuckText()}. Lass die App kurz offen, dann sehen es auch deine anderen Geräte.</p>` : lateText() ? html`<p class="hint">${lateText()}. Spotify bremst gerade, es geht von selbst weiter.</p>` : ''}<h2>Zuletzt hinzugefügt</h2>${lib.albums.length ? grid(recent(40)) : spinner}`,
   recent: recentView,
   albums: albumsView,
   favorites: () => {
@@ -764,11 +764,11 @@ const VIEWS = {
   },
   shelf: shelfView, doubles: doublesView, alarm: Ke.alarmView, worth: Ke.worthView, unheard: Ke.unheardView,
   labels: () => {
-    const f = B.followed(), my = B.myLabels(), tick = () => { if (route[0] === 'labels' && idle()) render(true); }; labelWarm(tick);
+    const f = B.followed(), my = B.myLabels().sort(B.byName), abc = [...groupBy(my, l => letterOf(sortName(l.name)))], tick = () => { if (route[0] === 'labels' && idle()) render(true); }; labelWarm(tick);
     const of = n => my.find(x => B.key(x.name) === B.key(n))?.albums || [], new_ = LT.suggest(wide.matches ? 12 : 8);
     return html`${head('Labels', '', wide.matches ? '' : 'library')}${f.length ? html`<h2>Du folgst</h2><div class="grid">${f.map(l => labelTile(l.name, of(l.name), { img: l.img }))}</div>` : html`<p class="hint">Öffne ein Label und tippe auf „Folgen“. Neues von dort erscheint dann unter Neuerscheinungen.</p>`}
       ${new_.length ? html`<h2 class="rowh">Kennst du schon?<button class="link" data-act="label-mix">Andere zeigen</button></h2><p class="hint slim">Unabhängige Labels, die zu deiner Musik passen.</p><div class="grid">${new_.map(tipTile)}</div>` : ''}
-      <h2>In deiner Mediathek</h2>${my.length ? html`<div class="grid">${my.slice(0, 120).map(l => labelTile(l.name, l.albums))}</div>` : spinner}`;
+      <h2>In deiner Mediathek</h2>${my.length ? html`<div class="labs">${abc.map(([k, v]) => html`<h3 class="group" data-letter="${k}">${k}</h3><div class="grid">${v.map(l => labelTile(l.name, l.albums))}</div>`)}</div>${wide.matches || my.length < 40 ? '' : azBar(abc.map(([k]) => [k]))}` : spinner}`;
   },
   years: () => html`${head('Jahre', gear, wide.matches ? '' : 'library')}${[...groupBy(L.shelf().sort(SORT.new[1]), decade)].map(([d, as]) => html`<h2><a href="#/decade/${d}">${decName(d)}</a></h2><div class="grid">${[...groupBy(as, a => a.year)].map(([y, v]) => tile('#/year/' + y, mosaic(v), y || 'Unbekannt', nAlb(v.length)))}</div>`)}`,
   year: y => html`${head(+y || 'Unbekannt', '', 'years')}${grid(L.shelf().filter(a => a.year === +y).sort(byArtist))}`,
@@ -788,11 +788,14 @@ const withYou = () => wide.matches ? 'in deiner Mediathek' : 'bei dir';
 const labelUrl = n => '#/label/' + encodeURIComponent(n);
 const labelTile = (name, albums, { img = '' } = {}) => tile(labelUrl(name), labelArt(name, albums.length ? albums.map(a => a.img) : [img]), name, html`${labelGenres(name, albums).slice(0, 2).join(', ')}<br>${albums.length ? `${nAlb(albums.length)} ${withYou()}` : ''}`);
 const tipTile = x => tile(labelUrl(x.name), labelArt(x.name, x.img), x.name, html`${(x.g.length ? x.g : labelGenres(x.name, x.albums || [])).slice(0, 2).join(', ')}${x.place ? ` · ${x.place}` : ''}<br>${x.own ? `${nAlb(x.own)} ${withYou()}` : x.who.length ? `Mit ${x.who.slice(0, 2).join(' und ')}` : 'Neu für dich'}`);
+const ago = t => { const m = Math.round((Date.now() - t) / 6e4); return m < 2 ? 'gerade eben' : m < 60 ? `vor ${m} Minuten` : m < 1440 ? `vor ${Math.round(m / 60)} Std.` : `vor ${Math.round(m / 1440)} ${m < 2160 ? 'Tag' : 'Tagen'}`; };
+/** Kommt der Abgleich länger nicht durch, soll das zu sehen sein */
+const lateText = () => lib.synced && lib.tried > lib.synced && Date.now() - lib.synced > 36e5 ? `Letzter Abgleich ${ago(lib.synced)}` : '';
 const stuckText = () => { const n = L.stuck(); return `${n === 1 ? 'Eine Änderung wartet' : `${n} Änderungen warten`} auf Spotify`; };
 let labelsWarm = 0;
 /** Vorschläge, Infos und Logos im Hintergrund, höchstens einmal pro Stunde */
 function labelWarm(tick) {
-  B.quickLogos([...B.followed(), ...B.myLabels().slice(0, 120)].map(l => l.name), tick).catch(() => {});
+  B.quickLogos([...B.followed(), ...B.myLabels()].map(l => l.name), tick).catch(() => {});
   if (Date.now() - labelsWarm < 36e5 || !lib.albums.length) return; labelsWarm = Date.now(); let t = 0;
   LT.loadTips().then(() => { tick(); return LT.loadNear(); }).then(tick).catch(e => { labelsWarm = 0; console.warn(e.message); });
   B.warmInfos(() => { clearTimeout(t); t = setTimeout(tick, 700); }).catch(e => console.warn(e.message));
@@ -1443,7 +1446,7 @@ const ACT = {
     toast(`${nAlb(n)} gespeichert`);
   },
   'dlg-cancel': () => dlg.close(),
-  settings: (b, x, y) => openMenu(x, y, [{ title: lib.me?.name || 'Plattenkiste' }, { t: 'Jetzt synchronisieren', do: () => { toast('Synchronisiere …'); return syncNow(true); } }, { t: 'Aus Apple Musik importieren …', do: () => { location.hash = '#/import'; } }, W.connected() ? { t: `Discogs: ${W.own.user}`, do: () => { location.hash = '#/shelf'; } } : { t: 'Discogs verbinden …', do: () => ACT['dg-connect']() }, L.doubles().length && { t: `Doppelte Alben aufräumen (${L.doubles().length}) …`, do: () => { location.hash = '#/doubles'; } }, '-', { t: 'Genres und Notizen sichern …', do: exportGenres }, { t: 'Backup importieren …', do: importGenres }, '-',
+  settings: (b, x, y) => openMenu(x, y, [{ title: lib.synced ? 'Abgeglichen: ' + ago(lib.synced) : lib.me?.name || 'Plattenkiste' }, { t: 'Jetzt synchronisieren', do: () => { toast('Synchronisiere …'); return syncNow(true); } }, { t: 'Aus Apple Musik importieren …', do: () => { location.hash = '#/import'; } }, W.connected() ? { t: `Discogs: ${W.own.user}`, do: () => { location.hash = '#/shelf'; } } : { t: 'Discogs verbinden …', do: () => ACT['dg-connect']() }, L.doubles().length && { t: `Doppelte Alben aufräumen (${L.doubles().length}) …`, do: () => { location.hash = '#/doubles'; } }, '-', { t: 'Genres und Notizen sichern …', do: exportGenres }, { t: 'Backup importieren …', do: importGenres }, '-',
     { t: 'Spotify-Verbrauch heute …', do: () => { const u = Object.entries(sp.usage()).sort((a, b) => b[1] - a[1]); return ask(`${u.reduce((n, x) => n + x[1], 0)} Anfragen heute`, { text: (u.map(([k, n]) => `${k}: ${n}`).join(', ') || 'Noch keine.') + '. Spotify zählt Mac und iPhone zusammen und nennt keine genaue Grenze.' + (L.waiting() ? ` Noch nicht bei Spotify angekommen: ${L.waiting()} ${L.waiting() === 1 ? 'Änderung' : 'Änderungen'}. Das geht von selbst raus.` : ''), ok: 'Gut' }); } },
     { t: 'Quellen …', do: sourcesDialog }, { t: 'Abmelden', red: true, do: async () => { if (await ask('Abmelden?', { text: 'Der lokale Cache und eigene Genres, Notizen und die Warteschlange auf diesem Gerät werden gelöscht. Crates bleiben in Spotify.', ok: 'Abmelden', red: true })) { sp.forget(); ['pk.discogs', 'pk.ticketmaster', 'pk.gesucht'].forEach(k => localStorage.removeItem(k)); await db.clear(); location.reload(); } } }]),
 };
@@ -1531,7 +1534,7 @@ function genreTick() { if (!$('#side')) return; if (idle() && (['genres', 'genre
 const FRESH = 3 * 60000;
 async function syncNow(force, old = FRESH) {
   // Mit gespeichertem Stand ist ein misslungener Abgleich kein Drama: weiter anzeigen, später erneut
-  if (force || !lib.albums.length || Date.now() - lib.synced > old) try { await L.sync(force, onSync); } catch (e) { if (force || !lib.albums.length || e.auth) throw e; console.warn(e.message); return; }
+  if (force || !lib.albums.length || Date.now() - lib.synced > old) try { await L.sync(force, onSync); } catch (e) { if (force || !lib.albums.length || e.auth) throw e; console.warn(e.message); if (!e.offline) await B.resolveLabels().catch(() => {}); onSync(); return; } // was ankam, trotzdem zeigen
   sendArtists(); H.pull().catch(() => {}).then(() => sharePlays(true)).then(ok => { if (ok && ['home', 'history'].includes(route[0]) && idle()) render(true); }).catch(e => console.warn(e.message));
   try { await B.resolveLabels(); if (M.imp.rows.length) await M.markOwned(); onSync(); if (force) toast('Alles aktuell'); fillGenres(lib.albums, genreTick); setTimeout(() => D.checkReleases(relTick), IS_IOS ? 5000 : 0); await W.syncDiscogs(ownTick).catch(e => console.warn(e.message)); if (!IS_IOS) { await M.dripImport(); await W.dripRecords(ownTick); impTick(); await B.warmLabels(); } // das Handy lädt Labels erst beim Öffnen
   } catch (e) { if (e.auth || force) throw e; console.warn(e.message); }
@@ -1554,6 +1557,6 @@ async function syncNow(force, old = FRESH) {
   guard(() => syncNow());
   setTimeout(() => { Ke.check().catch(e => console.warn(e.message)); Le.pullLeute(() => { if (['home', 'releases'].includes(route[0]) && idle()) render(true); }).catch(e => console.warn(e.message)); }, 25000); // ganz am Ende, das hat keine Eile
   // Zurück aus einer anderen App oder vom Handy: nachsehen, ob dort etwas dazukam
-  const again = ms => { if (!document.hidden && sp.loggedIn() && lib.albums.length && !sp.paused() && Date.now() - lib.synced > ms) syncNow(false, ms).catch(e => console.warn(e.message)); };
+  const again = ms => { if (!document.hidden && sp.loggedIn() && lib.albums.length && !sp.resting() && Date.now() - Math.max(lib.synced, lib.tried) > ms) syncNow(false, ms).catch(e => console.warn(e.message)); };
   for (const [t, n] of [[document, 'visibilitychange'], [window, 'focus'], [window, 'pk:active']]) t.addEventListener(n, () => again(60000)); setInterval(() => again(9.5 * 60000), 60000); // pk:active kommt von der Mac-App
 })();

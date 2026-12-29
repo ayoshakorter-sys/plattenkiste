@@ -62,10 +62,12 @@ export async function token(force = false) {
 
 // Spotify zählt alle Anfragen eines Entwicklerkontos zusammen (Mac und iPhone) und bremst bei zu vielen. Deshalb:
 // Klicks haben Vorrang, Hintergrundarbeit (bg) läuft einzeln in den Pausen und hört bei einer Bremse sofort auf.
-const PAUSE = 'pk.pause', lim = { fg: 0, bg: 0, step: 0, ...JSON.parse(localStorage.getItem(PAUSE) || '{}') };
+const PAUSE = 'pk.pause', lim = { fg: 0, bg: 0, sync: 0, step: 0, ...JSON.parse(localStorage.getItem(PAUSE) || '{}') };
 let active = 0, lastFg = 0, bgLine = Promise.resolve();
 const running = new Map();
 export const paused = () => Date.now() < lim.bg;
+/** Der Abgleich zwischen den Geräten ruht nur kurz. Ist das Kontingent einer Gruppe leer, betrifft ihn das nur dort */
+export const resting = () => Date.now() < lim.sync;
 // Spotify führt getrennte Kontingente für Gruppen von Anfragen. Ist eins leer, wird nur diese Gruppe eine Weile nicht gefragt.
 const group = url => { const p = new URL(url).pathname.replace('/v1/', ''); return p.startsWith('me/player') ? 'player' : p.startsWith('artists/') && p.endsWith('/albums') ? 'artist-albums' : p.split('/').slice(0, p.startsWith('me/') ? 2 : 1).join('/') + (url.includes('ids=') ? '-many' : ''); };
 const shut = JSON.parse(localStorage.getItem('pk.shut') || '{}');
@@ -78,9 +80,9 @@ function spend(url) {
 }
 const limited = until => { const m = Math.ceil((until - Date.now()) / 60000); return Object.assign(new Error(until > Date.now() ? `Spotify macht gerade Pause, in etwa ${m} Min. geht es weiter.` : 'Spotify macht gerade kurz Pause.'), { status: 429, until: until > Date.now() ? until : Date.now() + 20000 }); };
 const offline = () => Object.assign(new Error('Keine stabile Verbindung zu Spotify. Bitte gleich noch einmal versuchen.'), { offline: true });
-async function calm() {
+async function calm(sync) {
   for (let i = 0; i < 40 && (active || Date.now() - lastFg < 1200); i++) await sleep(250);
-  if (paused()) throw limited(0);
+  if (sync ? resting() : paused()) throw limited(sync ? lim.sync : 0);
   await sleep(250);
 }
 
@@ -89,7 +91,7 @@ export function api(path, { method = 'GET', body, bg } = {}) {
   const url = path.startsWith('http') ? path : 'https://api.spotify.com/v1' + path;
   if (!url.startsWith('https://api.spotify.com/')) return Promise.reject(new Error('Unerwartete Adresse'));
   const go = () => request(url, method, body, bg);
-  const start = () => { if (!bg) return go(); const p = bgLine.then(async () => { await calm(); if (bg !== 'sync' && !spend(url)) throw limited(0); return go(); }); bgLine = p.catch(() => {}); return p; };
+  const start = () => { if (!bg) return go(); const p = bgLine.then(async () => { await calm(bg === 'sync'); if (bg !== 'sync' && !spend(url)) throw limited(0); return go(); }); bgLine = p.catch(() => {}); return p; };
   if (method !== 'GET') return start();
   const k = (bg ? 'bg ' : '') + url; // gleiche Anfrage nicht doppelt stellen
   if (!running.has(k)) running.set(k, start().finally(() => running.delete(k)));
@@ -98,8 +100,9 @@ export function api(path, { method = 'GET', body, bg } = {}) {
 async function request(url, method, body, bg) {
   const read = method === 'GET', g = group(url);
   for (let tries = 0, fresh = false; ; tries++) {
-    if (read && Date.now() < lim.fg) throw limited(lim.fg);
-    if (read && g !== 'player' && shut[g]?.until > Date.now()) throw limited(shut[g].until);
+    // Auch Änderungen warten eine Bremse ab: jeder weitere Versuch würde sie nur verlängern
+    if ((read || g !== 'player') && Date.now() < lim.fg) throw limited(lim.fg);
+    if (g !== 'player' && shut[g]?.until > Date.now()) throw limited(shut[g].until);
     const access = await token().catch(e => { throw e instanceof TypeError ? offline() : e; });
     let r, txt;
     if (!bg) { active++; lastFg = Date.now(); }
@@ -114,6 +117,7 @@ async function request(url, method, body, bg) {
     if (r.status === 429) {
       // Retry-After ist im Browser meist nicht lesbar, dann wird die Pause selbst geschätzt und jedes Mal verdoppelt
       const quota = (j?.error?.reason || j?.reason) === 'QUOTA_EXCEEDED', after = +r.headers.get('Retry-After') || 0;
+      if (!quota) lim.sync = Date.now() + Math.max(after * 1000, 45000);
       if (!paused()) lim.bg = Date.now() + Math.max(after * 1000, quota ? 36e5 : Math.min(18e5, 6e4 * 2 ** lim.step++));
       if (quota || tries >= 2) { const n = Math.min(5, (shut[g]?.n || 0) + 1); shut[g] = { n, until: Date.now() + (after * 1000 || (quota ? 12e4 : 3e4) * 2 ** (n - 1)) }; localStorage.setItem('pk.shut', JSON.stringify(shut)); }
       else if (after > 5) lim.fg = Date.now() + after * 1000;
