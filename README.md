@@ -44,6 +44,7 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/lists.js`, `data/listen.json`: „Best of“-Listen des Jahres (Pitchfork, Bandcamp Daily, Resident Advisor, Musikexpress), sichtbar vom 15. November bis 15. Januar, gebaut mit `tools/build-lists.mjs`
 - `js/stoebern.js`: Kiste durchblättern, Zeitmaschine, Dir fehlt, Mitwirkende, Im Radio, Songtexte, Rückblick, „Noch hören“ (Crate `📦 Noch hören`)
 - `js/credits.js` (Mitwirkende und Samples, MusicBrainz), `js/lyrics.js` (Songtexte, LRCLIB), `js/kexp.js` (Radio-Playlist, KEXP), `js/needle.js` (Reinhören)
+- `js/laeden.js`: Links zur Suche von Plattenläden für Neuware (Albumseite, „Kaufen“)
 - `js/vinyl.js`: Vinyl-Pressungen und Preise von Discogs, nur mit eigenem Discogs-Schlüssel, nicht dauerhaft gespeichert
 - Künstler: gleicher Name in der Mediathek gilt als ein Künstler, auch wenn Spotify zwei Nummern führt (`folk()` in `js/library.js`). „Aus Mediathek entfernen“ nimmt alle Alben, das Folgen und den Stern weg; zum Entfolgen braucht die Anmeldung `user-follow-modify`
 - `js/keller.js`: Seiten Plattenladen, Preisalarm, Wert, Ungehört und Künstler-Netz. Dazu gehören `js/barcode.js` (eigener Strichcode-Leser, Kamera nur im Browser und auf dem iPhone), `js/alarm.js` (Preisalarm und Wert) und `js/netz.js` (Verbindungen aus MusicBrainz)

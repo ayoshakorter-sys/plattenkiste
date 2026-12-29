@@ -28,11 +28,13 @@ export function stoebern(ui) {
   const personUrl = p => `#/person/${p.id}/${encodeURIComponent(p.name)}`;
   /** Block auf der Albumseite. Lädt erst, wenn man danach fragt, denn MusicBrainz antwortet langsam. */
   function creditBlock(a) {
-    const c = cachedCredits(a), busy = crOpen.has(a.id); if (!c) return html`<h2>Wer steckt dahinter?</h2><button class="pill" data-act="credits" data-id="${a.id}" ${busy ? html`disabled` : ''}>${I.artist}${busy ? 'Suche Mitwirkende …' : 'Mitwirkende und Samples zeigen'}</button>`;
+    const c = cachedCredits(a), busy = crOpen.has(a.id); if (!c) return html`<button class="pill" data-act="credits" data-id="${a.id}" ${busy ? html`disabled` : ''}>${I.artist}${busy ? 'Suche Mitwirkende …' : 'Mitwirkende und Samples zeigen'}</button>`;
     const made = c.people.filter(p => p.r.includes('Produktion')).slice(0, 4);
     const all = crOpen.has(a.id + '+'), l = all ? c.people : c.people.slice(0, 12), smp = (t, l) => l.length ? html`<h3 class="sm">${t}</h3><div class="smps">${l.map(s => html`<button data-act="sample" data-rec="${s.rec}" data-artist="${s.artist}" data-title="${s.title}"><b>${s.title}</b><span>${s.artist}</span><small>in „${s.t}“</small></button>`)}</div>` : '';
-    return html`<h2>Wer steckt dahinter?</h2>${made.length ? html`<p class="made">Produziert von ${made.map((p, i) => html`${i ? (i === made.length - 1 ? ' und ' : ', ') : ''}<a href="${personUrl(p)}">${p.name}</a>`)}</p>` : ''}${l.length ? html`<div class="creds">${l.map(p => html`<a href="${personUrl(p)}"><b>${p.name}</b><span>${p.r.join(', ')}</span></a>`)}</div>${c.people.length > l.length ? html`<button class="link" data-act="credits-all" data-id="${a.id}">Alle ${c.people.length} zeigen</button>` : ''}` : html`<p class="hint">Zu diesem Album hat bei MusicBrainz noch niemand Mitwirkende eingetragen.</p>`}${c.dg ? html`<p class="hint slim">Mitwirkende laut Discogs.</p>` : ''}${smp('Darin gesampelt', c.from)}${smp('Von anderen gesampelt', c.by)}${leads(c).map(p => alsoBy(p, a))}`;
+    return html`${made.length ? html`<p class="made">Produziert von ${made.map((p, i) => html`${i ? (i === made.length - 1 ? ' und ' : ', ') : ''}<a href="${personUrl(p)}">${p.name}</a>`)}</p>` : ''}${l.length ? html`<div class="creds">${l.map(p => html`<a href="${personUrl(p)}"><b>${p.name}</b><span>${p.r.join(', ')}</span></a>`)}</div>${c.people.length > l.length ? html`<button class="link" data-act="credits-all" data-id="${a.id}">Alle ${c.people.length} zeigen</button>` : ''}` : html`<p class="hint">Zu diesem Album hat bei MusicBrainz noch niemand Mitwirkende eingetragen.</p>`}${c.dg ? html`<p class="hint slim">Mitwirkende laut Discogs.</p>` : ''}${smp('Darin gesampelt', c.from)}${smp('Von anderen gesampelt', c.by)}${leads(c).map(p => alsoBy(p, a))}`;
   }
+  /** Eine Zeile für den zugeklappten Zustand */
+  const creditLine = a => { const c = cachedCredits(a), m = c?.people.filter(p => p.r.includes('Produktion')).slice(0, 2).map(p => p.name) || []; return m.length ? 'Produziert von ' + m.join(' und ') : c?.people.length ? `${c.people.length} Mitwirkende` : ''; };
   /** Die zwei, von denen man am ehesten mehr hören will: wer produziert hat und wer am meisten mitspielt */
   const leads = c => [...new Set([c.people.find(p => p.r.includes('Produktion')), c.people.find(p => p.p && !p.r.includes('Produktion'))].filter(Boolean))];
   function alsoBy(p, a) {
@@ -43,11 +45,12 @@ export function stoebern(ui) {
   let quietT; function quiet(id, morph) {
     clearTimeout(quietT); quietT = setTimeout(async () => {
       const on = () => here('album') && route()[1] === id; if (!on()) return; const a = await L.meta(id); if (!a.name) return;
-      try { if (!cachedCredits(a)) await loadCredits(id, morph); const c = cachedCredits(a); if (!c) return; for (const p of leads(c)) { if (!on()) return; if (!cachedWorks(p.id)) await works(p.id); const b = $('#cred'); if (b && on()) morph(b, creditBlock(a)); } } catch { /* dann eben auf Knopfdruck */ }
+      try { if (!cachedCredits(a)) await loadCredits(id, morph); const c = cachedCredits(a); if (!c) return; for (const p of leads(c)) { if (!on()) return; if (!cachedWorks(p.id)) await works(p.id); if (on()) paintCred(a, morph); } } catch { /* dann eben auf Knopfdruck */ }
     }, 1400);
   }
+  const paintCred = (a, m) => { const b = $('#cred'), k = $('#credk'); if (!b) return; m(b, creditBlock(a)); if (k) k.textContent = creditLine(a); };
   async function loadCredits(id, morph) {
-    const a = await L.meta(id), draw = () => { const b = $('#cred'); if (b && route()[1] === id) morph(b, creditBlock(a)); };
+    const a = await L.meta(id), draw = () => { if (route()[1] === id) paintCred(a, morph); };
     crOpen.add(id); draw(); try { if (!await credits(a)) throw new Error('MusicBrainz antwortet gerade nicht. Bitte gleich noch einmal versuchen.'); } finally { crOpen.delete(id); draw(); }
   }
   async function personView(id, name, put) {
@@ -167,7 +170,7 @@ export function stoebern(ui) {
   }
 
   return {
-    creditBlock, quiet, loadCredits, personView, digView, digStep, timeView, gapsView, kexpView, lyricsView, lyTick, reviewView, laterBar, clearHeard, toggleLater, inLater, addLater, isLater: p => L.crateName(p) === LATER,
+    creditBlock, creditLine, quiet, loadCredits, personView, digView, digStep, timeView, gapsView, kexpView, lyricsView, lyTick, reviewView, laterBar, clearHeard, toggleLater, inLater, addLater, isLater: p => L.crateName(p) === LATER,
     moreCredits: (id, morph) => { crOpen.add(id + '+'); return L.meta(id).then(a => { const b = $('#cred'); if (b) morph(b, creditBlock(a)); }); }, moreGaps: () => { gapMax += 12; render(true); }, albumOfRec, freshDeck: () => { deck.src = null; render(); },
   };
 }
