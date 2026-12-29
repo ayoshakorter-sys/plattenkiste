@@ -244,7 +244,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         if a.shouldPerformDownload { return d(.download) }
         if u.absoluteString.hasPrefix(base) || u.scheme == "blob" || u.scheme == "about" { return d(.allow) }
         if u.scheme == "https", u.host == "sdk.scdn.co", a.targetFrame?.isMainFrame == false { return d(.allow) }
-        if ["spotify", "https"].contains(u.scheme), a.targetFrame?.isMainFrame != false { NSWorkspace.shared.open(u) }
+        if ["spotify", "https", "mailto", "tel"].contains(u.scheme), a.targetFrame?.isMainFrame != false { NSWorkspace.shared.open(u) }
         d(.cancel)
     }
     func webView(_ w: WKWebView, navigationAction a: WKNavigationAction, didBecome d: WKDownload) { d.delegate = self }

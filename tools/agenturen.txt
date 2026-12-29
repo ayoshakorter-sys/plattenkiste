@@ -1,0 +1,100 @@
+# Booking-Agenturen für tools/build-booking.mjs. Eine Zeile je Agentur, getrennt durch „ | “:
+# Name | Stadt, Land | Richtung | Künstlerliste | Kontaktseite | allgemeine Adresse | Leseregel
+# Richtung: elektronik, indie, jazz, hiphop, global, pop, metal (die wichtigste zuerst), dazu „underground“ für Club, Techno, House, Bass, Ambient und Experimentelles.
+# Künstlerliste: {1-13} oder {a,b,c} steht für mehrere Seiten. Adresse: nur info@, booking@ und Ähnliches, nie die einer Person. „-“ heißt: gibt es nicht.
+# Leseregel: „link Muster“ nimmt alle Links, deren Pfad zum Muster passt. „re Ausdruck“ sucht im Quelltext: (?<n>Name), auf Wunsch (?<u>Link) und (?<g>Gebiet).
+# Vor dem Eintragen prüfen: robots.txt erlaubt es, die Nutzungsbedingungen verbieten das Auslesen nicht, die Namen stehen im Quelltext. ZEIG=1 node tools/build-booking.mjs Name zeigt, was gelesen wird.
+
+# ---- Elektronik, Club, Experimentelles: Berlin ----
+Outer Agency | Berlin, DE | elektronik, underground | https://outer-agency.com/ | - | info@outer-agency.com | re <h1[^>]*>(?<n>[^<]+)</h1>
+Triangle Agency | Berlin, DE | elektronik, underground | https://triangleagency.com/ | https://triangleagency.com/contact/ | info@triangleagency.com | link /[^/]+
+Futura Artists | Berlin, DE | elektronik, underground | https://futura-artists.com/ | https://futura-artists.com/contact/ | info@futura-artists.com | re <a [^>]*transition-500[^>]*>(?<n>[^<]+)<
+LittleBig | Berlin, DE | elektronik, underground, indie | https://www.lb-agency.net/ | https://www.lb-agency.net/contact | - | link /artists/[^/]+
+DISK Agency | Berlin, DE | elektronik, underground | https://www.disk-agency.de/ | - | - | link /artists/\w/[^/]+
+Altar | Berlin, DE | elektronik, underground | https://www.altaragency.com/artist | - | - | re <div class="project-title">(?<n>[^<]+)<
+Return | Berlin, DE | elektronik, underground | https://return-booking.com/artists/ | https://return-booking.com/contact/ | info@return-booking.com | re <h3>(?<n>[^<]+)</h3>
+Stil vor Talent | Berlin, DE | elektronik, underground | https://stilvortalent.de/booking/ | https://stilvortalent.de/imprint/ | - | re <div>(?<n>[^<]{2,40})</div>
+BPitch | Berlin, DE | elektronik, underground | https://www.bpitch.de/booking/ | https://www.bpitch.de/impressum/ | office@bpitch.de | re bookable-artist-name">\s*<h1>(?<n>[^<]+)<
+Planet Rock | Berlin, DE | global, underground, elektronik | https://planetrock-booking.de/ | https://planetrock-booking.de/6-0-About-us.html | - | link /[^/]+
+Selective Artists | Berlin, DE | indie, elektronik | https://selectiveartists.com/ | https://selectiveartists.com/contact/ | info@selectiveartists.com | re <h2[^>]*>\s*<a href="(?<u>[^"]+)"[^>]*>(?<n>[^<]{2,60})</a>
+Wilde Agency | Berlin, DE | elektronik, underground | https://wilde-agency.com/ | https://wilde-agency.com/contact | booking@wilde-agency.com | re <a href="(?<u>[^"]+)"[^>]*>\s*<span class="info">\s*<span class="name">(?<n>[^<]+)<
+Swamp Booking | Berlin, DE | indie, elektronik, underground | https://swampbooking.com/roster/ | https://swampbooking.com/contact/ | - | link /[^/]+
+Audiolith Booking | Berlin, DE | elektronik, indie, hiphop | https://audiolithbooking.net/artists/ | https://audiolithbooking.net/kontakt/ | booking@audiolith.net | link /artist/[^/]+
+3000Grad | Wustrow, DE | elektronik, underground | https://www.3000grad.com/artist/ | https://www.3000grad.com/kontakt/ | - | link /portfolio/[^/]+
+# ---- Elektronik: Europa und Welt ----
+Octopus Agents | Amsterdam, NL | elektronik, underground | https://octopus-agents.com/ | - | info@octopus-agents.com | link /artist/[^/]+
+Minor AM | Amsterdam, NL | elektronik, underground | https://www.minor-am.com/bookings | - | - | re fs-cmsselect-element="text-value">(?<n>[^<]+)<
+RVLT | Rotterdam, NL | elektronik, underground | https://rvltagency.com/ | https://rvltagency.com/contact/ | bookings@rvltagency.com | link /artists/[^/]+
+David Lewis Productions | Amsterdam, NL | elektronik | https://www.davidlewis.nl/ | https://www.davidlewis.nl/contact | bookings@davidlewis.nl | link /artists/[^/]+
+STORM Agency | Rotterdam, NL | elektronik | https://stormagency.nl/ | - | info@stormagency.nl | re <h1>(?<n>[^<]+)</h1>
+Odyssey Booking | Paris, FR | elektronik, metal | https://www.odysseybooking.com/roster | https://www.odysseybooking.com/contact | - | re <a href='/roster/\d+/[^']*'>(?<n>[^<]+)<
+Elite Music Management | Brighton, GB | elektronik, underground | https://www.elitemm.co.uk/ | - | hq@elitemm.co.uk | link /artist/[^/]+
+NGE | Devizes, GB | elektronik | https://nge-booking.com/artists | - | enquiries@nge-booking.com | link /artists/[^/]+
+ESP Agency | London, GB | elektronik, underground | https://esp-agency.com/ | https://esp-agency.com/contact | info@esp-agency.com | link /[^/]+
+Warm Agency | London, GB | elektronik, underground | https://warmagency.com/ | - | - | re <li[^>]*>(?<n>[^<]+)</li>
+Qu Junktions | Bristol, GB | elektronik, underground, jazz | https://qujunktions.com/artists/live | - | - | link /artists?/[^/]+/[^/]+
+Bi:Pole | Marseille, FR | elektronik, underground, global | https://www.bi-pole.org/artists/ | https://www.bi-pole.org/contact/ | - | link /artists/[^/]+
+Dskonnect | Barcelona, ES | elektronik, underground | https://dskonnect.com/roster/ | https://dskonnect.com/contact/ | info@dskonnect.com | link /roster/[^/]+
+Stelar Booking | Barcelona, ES | elektronik, underground | https://www.stelarbooking.com/ | - | booking@stelarbooking.com | link /[^/]+
+Filho Único | Lissabon, PT | elektronik, underground, global | https://filhounico.com/booking | https://filhounico.com/contactos | info@filhounico.com | link /booking/[^/]+
+Interwave | -, - | elektronik, underground | https://interwave.live/ | - | booking@interwave.live | link /artist/[^/]+
+Liaison Artists | San Francisco, US | elektronik, underground | https://www.liaisonartists.com/roster/ | - | - | link /(?:artists?|roster)/[^/]+
+Front Porch Productions | New York, US | elektronik, underground | https://www.frontporchproductions.org/ | https://www.frontporchproductions.org/contact | - | link /artists/[^/]+
+Heavy Trip | Los Angeles, US | elektronik, underground, indie | https://heavy-trip.com/ | - | - | link /[^/]+
+Good Direction | -, - | elektronik, underground | https://www.good-direction.agency/ | - | - | re header-nav-folder-item-content">(?<n>[^<]+)<
+WAT Artists | Melbourne, AU | elektronik, underground | https://www.watartists.com/artists- | https://www.watartists.com/contact | info@watartists.com | re <div class="project-title">(?<n>[^<]+)<
+Spin Artist Agency | Los Angeles, US | elektronik | https://www.spinartistagency.com/roster | - | info@spinartistagency.com | link /[^/]+
+# ---- Deutschsprachig, quer durch ----
+Goodlive Artists | Berlin, DE | indie, elektronik, hiphop | https://goodliveartists.com/artists | https://goodliveartists.com/impressum | - | link /artists/[^/]+
+Emerged Agency | Düsseldorf, DE | indie, elektronik, global | https://emerged-agency.com/artists | https://emerged-agency.com/imprint | - | re home-tile letter-\S+ (?<g>(?:region-\w+ )*)[^>]*>\s*<a href="(?<u>[^"]+)".*?artist-name label">(?<n>[^<]+)<
+Landstreicher Booking | Berlin, DE | hiphop, indie, pop | https://landstreicher-booking.de/artists | https://landstreicher-booking.de/kontakt | booking@landstreicher.com | re jsArtistName[^>]*>(?<n>[^<]+)<
+Powerline | Berlin, DE | indie, elektronik | https://powerline-agency.com/artists/ | https://powerline-agency.com/contact/ | mail@powerline-agency.com | link /artists?/[^/]+
+Puschen | Berlin, DE | indie, elektronik, global | https://puschen.net/artists/ | https://puschen.net/contact/ | hello@puschen.net | link /artists/[^/]+
+KKT | Berlin, DE | indie | https://kkt.berlin/ | https://kkt.berlin/impressum/ | - | link /artist/[^/]+
+Buback | Hamburg, DE | hiphop, indie, global | https://buback.de/booking | https://buback.de/kontakt | info@buback.de | link /artist/[^/]+/\d+
+F-Cat Productions | Berlin, DE | global, jazz | https://f-cat.de/artists | https://f-cat.de/team | office@f-cat.de | link /artist/[^/]+
+handshake booking | Berlin, DE | jazz, global | https://www.handshake-booking.com/de/ | https://www.handshake-booking.com/de/contact/ | office@handshake-booking.com | link /de/artist/[^/]+
+Asphalt Tango | Berlin, DE | global | https://asphalt-tango.de/artists | - | - | link /artists/[^/]+
+Kingstar | Hamburg, DE | metal, indie | https://www.kingstar-music.com/artists-list/ | https://www.kingstar-music.com/contact/ | info@kingstar-music.com | link /portfolio-items/[^/]+
+a.s.s. concerts | Hamburg, DE | pop, indie | https://www.assconcerts.com/artists.html | https://www.assconcerts.com/contact.html | info@assconcerts.com | link /artists-details/[^/]+
+All Artists Agency | Köln, DE | indie, pop, hiphop | https://allartists.agency/artists/ | https://allartists.agency/kontakt/ | info@allartists.agency | link /artists/[^/]+
+Contra Promotion | Bochum, DE | metal | https://contrapromotion.com/artists | https://contrapromotion.com/kontakt | mail@contrapromotion.com | link /artists/[^/]+
+Chimperator Live | Stuttgart, DE | hiphop, pop | https://www.chimperator-live.de/artists | - | mail@chimperator-live.de | link /artists/[^/]+
+Jazzhaus Artists | Freiburg, DE | global, jazz | https://www.jazzhausartists.com/ | https://www.jazzhausartists.com/impressum | info@jazzhausartists.com | re <h2[^>]*>(?<n>[^<]+)</h2>
+Just Jazz International | Köln, DE | jazz | https://www.justjazz.de/ | https://www.justjazz.de/contact/ | info@justjazz.de | link /project/[^/]+
+Bremme + Hohensee | Heidelberg, DE | jazz | https://bremme-hohensee.de/kuenstler-bremme-hohensee/ | https://bremme-hohensee.de/kontakt/ | - | re <strong[^>]*>(?<n>[^<]{3,60})</strong>
+Nova Concerts | Lalinde, FR | jazz, global | https://novaconcerts.com/ | https://novaconcerts.com/legal-notice/ | - | link /artists/[^/]+
+GRIOT | Helmstorf, DE | global, jazz | https://griot.de/artists/ | https://griot.de/contact/ | info@griot.de | re <h3[^>]*>(?<n>[^<]+)</h3>
+Delicious Tunes | München, DE | global | https://www.delicioustunes.com/ | https://www.delicioustunes.com/contact | contact@delicioustunes.com | re header-nav-folder-item-content">(?<n>[^<]+)<
+Spoon Agency | Wien, AT | indie, hiphop, elektronik | https://www.spoon-agency.at/artists/ | https://www.spoon-agency.at/kontakt/ | - | link /artist/[^/]+
+Saudades Tourneen | Innsbruck, AT | jazz | https://www.saudades.at/en/artists/artists-abc.html | https://www.saudades.at/en/contact/team.html | info@saudades.at | re <a href="[^"]*tournr=\d+">(?<n>[^<]+)<
+Sound of Liberation | Laudenbach, DE | metal | https://soundofliberation.com/artists | https://soundofliberation.com/contact | sol@soundofliberation.com | re <h2[^>]*sans_bold[^>]*>(?<n>[^<]+)<
+M.A.D. Tourbooking | Berlin, DE | metal | https://mad-tourbooking.de/artists/ | https://mad-tourbooking.de/impressum/ | info@mad-tourbooking.de | link /artist/[^/]+
+# ---- Europa ----
+Toutpartout | Gent, BE | indie, elektronik, jazz | https://toutpartout.be/all-artists/page/{1-13}/ | - | - | link /artist/[^/]+
+Live Nation Belgium Agency | Brüssel, BE | pop, indie | https://agency.livenation.be/roster | - | - | link /roster/[^/]+
+Rockoco | Antwerpen, BE | indie, jazz, elektronik | https://rockoco.be/ | - | info@rockoco.be | link /projects/[^/]+
+Radar Agency | Amsterdam, NL | indie, global | https://radar-agency.com/ | https://radar-agency.com/contact/ | - | re artist-name">(?<n>[^<]+)<
+Treetop Agency | Utrecht, NL | indie | https://www.treetopagency.com/ | - | info@treetopagency.com | link /artists/[^/]+
+Black Rice | -, NL | indie | https://www.blackricebooking.com/ | https://www.blackricebooking.com/contact | info@blackricebooking.com | re <strong>(?<n>[^<]{2,60})</strong><br>\s*Territory: (?<g>[^<]+)
+Earth Agency | London, GB | elektronik, hiphop, global, jazz | https://earth-agency.com/site-map/ | https://earth-agency.com/contact/ | info@earth-agency.com | link /artists?/[^/]+
+Pitch & Smith | Stockholm, SE | indie, elektronik, global | https://pitchandsmith.com/ | https://pitchandsmith.com/contact | - | link /roster/[^/]+
+13 Artists | Brighton, GB | indie | https://www.13artists.com/artist-roster/ | https://www.13artists.com/contact | - | link /[^/]+
+X-Ray Touring | London, GB | indie, pop, metal | https://xraytouring.com/ | - | info@xraytouring.com | re <li>(?<n>[^<]+)</li>
+Mother Artists | London, GB | indie | https://www.motherartists.com/live/ | - | info@motherartists.com | re aria-label="(?<n>[^"]+) on (?:website|instagram|spotify)"
+Free Trade Agency | London, GB | indie | https://www.freetradeagency.co.uk/ | https://www.freetradeagency.co.uk/contact | info@freetradeagency.co.uk | re <a [^>]*>(?<n>[^<]{2,60})</a>
+Midnight Mango | Glastonbury, GB | global, indie | https://www.midnightmango.co.uk/artists/?view=grid | https://www.midnightmango.co.uk/contact/ | - | link /artists?/[^/]+
+Runway Artists | London, GB | indie | https://runwayartists.com/roster/ | https://runwayartists.com/contact-us/ | contact@runwayartists.com | link /artist/[^/]+
+3D Family | Paris, FR | global, jazz | https://www.3dfamily.org/artistes/ | https://www.3dfamily.org/contact/ | info@3dfamily.org | link /artists/[^/]+
+Furax | Paris, FR | global, hiphop | https://furax.fr/artistes | https://furax.fr/mentions-legales | contact@furax.fr | link /artistes?/[^/]+
+Zamora | Montreuil, FR | global, jazz, pop | https://zamoraprod.com/fr | https://zamoraprod.com/fr/contact | bookingfrance@zamoraprod.com | re artist_name[^>]*>(?<n>[^<]+)<
+Mad Minute Music | Paris, FR | global | https://www.madminutemusic.com/ | https://www.madminutemusic.com/contact/ | - | link /artistes/[^/]+
+Musicalista | Turin, IT | global | https://www.musicalista.it/artisti/ | - | - | link /artisti/[^/]+
+Rarely Unable | -, GB | metal, indie | https://www.rarelyunable.com/ | https://www.rarelyunable.com/contact/ | - | re <h3 class="widget-title">(?<n>[^<]+)</h3>
+# ---- Nordamerika ----
+Ground Control Touring | New York, US | indie, elektronik | https://groundcontroltouring.com/artists | - | - | link /artists/[^/]+
+High Road Touring | Sausalito, US | indie, global | https://www.highroadtouring.com/artists/ | - | info@highroadtouring.com | link /artists/[^/]+
+TBA Agency | -, US | indie, elektronik | https://tbaagency.com/roster/ | https://tbaagency.com/contact/ | hello@tbaagency.com | link /artist/[^/]+
+Panache | Brooklyn, US | indie | https://www.panacherock.com/artists | https://www.panacherock.com/contact | - | link /artists/[^/]+
+Space Agency | Los Angeles, US | indie, global | https://spaceagencybooking.com/ | - | - | re <div class="project-title">(?<n>[^<]+)<
+Kurland Agency | Boston, US | jazz | https://www.thekurlandagency.com/ | https://www.thekurlandagency.com/contact/ | agents@thekurlandagency.com | re artist-name">(?<n>[^<]+)<
