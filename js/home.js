@@ -28,12 +28,15 @@ export function anniversaries(n) {
     .filter(x => x[1] > 0).sort((x, y) => (y[1] % 10 === 0) - (x[1] % 10 === 0) || (y[1] % 5 === 0) - (x[1] % 5 === 0) || y[1] - x[1]).slice(0, n);
 }
 const json = async (u, o) => { const r = await fetch(u, { signal: AbortSignal.timeout(20000), ...o }).catch(() => null); return r?.ok ? r.json().catch(() => null) : null; };
-/** Künstler, zu denen Ähnliches gesucht wird: gerade Gehörtes, Favoriten und viel Gesammeltes */
-function seeds(n, mixed) {
+/** Künstler, zu denen Ähnliches gesucht wird: gerade Gehörtes, Favoriten und viel Gesammeltes, das Wichtigste zuerst */
+export function ranked() {
   const w = new Map(), up = (a, v) => { if (!a?.id || !a.name || /^various artists$/i.test(a.name)) return; const e = w.get(a.id) || { id: a.id, name: a.name, w: 0 }; e.w += v; w.set(a.id, e); };
   hist.list.filter(x => x.t > Date.now() - 21 * DAY).forEach(x => up(x.artists[0], 1));
   const fav = favArtistIds(); artists().forEach(a => up(a, Math.min(4, a.count || 0) + (fav.has(a.id) ? 4 : 0)));
-  const top = [...w.values()].sort((a, b) => b.w - a.w).slice(0, 40); return mixed ? top.sort(() => Math.random() - 0.5).slice(0, n) : daily(top, n, 'seeds');
+  return [...w.values()].sort((a, b) => b.w - a.w);
+}
+function seeds(n, mixed) {
+  const top = ranked().slice(0, 40); return mixed ? top.sort(() => Math.random() - 0.5).slice(0, n) : daily(top, n, 'seeds');
 }
 export const home = { day: '', rows: [], busy: false };
 let tried = 0; // bringt ein Versuch nichts, erst später wieder

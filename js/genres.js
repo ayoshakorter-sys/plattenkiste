@@ -141,11 +141,11 @@ async function lookup(name, bg) {
   return { mbw: tags, mbid: hit?.id || '', mbDone: true, ...(hit?.country && { mcc: hit.country }) };
 }
 
-export async function artistMbid(a) {
+export async function artistMbid(a, bg) {
   const known = genres.artists[a.id];
   if (known?.mbid !== undefined) return known.mbid;
   for (let i = 0; i < 6; i++) {
-    try { const r = await lookup(a.name); genres.artists[a.id] = merge({ ...known, ...r, cc: known?.cc || r.mcc || '' }); await db.set('genres', genres.artists); return r.mbid; }
+    try { const r = await lookup(a.name, bg); genres.artists[a.id] = merge({ ...known, ...r, cc: known?.cc || r.mcc || '' }); await db.set('genres', genres.artists); return r.mbid; }
     catch { if (searchDown()) return ''; await sleep(1800); }
   }
   return '';

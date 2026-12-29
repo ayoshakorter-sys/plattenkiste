@@ -29,6 +29,7 @@ import { place } from './stand.js';
 import { ordered, moved, keep } from './startseite.js';
 import * as K from './press.js';
 import * as G from './concerts.js';
+import * as Ge from './geschmack.js';
 import * as Te from './termine.js';
 import { acts, bill, headliner, pieces } from './acts.js';
 import * as LT from './labeltipps.js';
@@ -318,7 +319,8 @@ const folds = new Set(), fold = (k, t, inner, key = k, n = 0) => html`<details c
 document.addEventListener('toggle', e => { const k = e.target.dataset?.fold; if (k) e.target.open ? folds.add(k) : folds.delete(k); if (k?.startsWith('kauf') && e.target.open && W.connected() && route[0] === 'album' && !vinylOpen.has(route[1])) guard(() => vinylLoad(route[1])); }, true); // Preise erst laden, wenn jemand nachsieht
 /** Die wichtigsten Alben, damit man bei großen Diskografien weiß, wo man anfängt. Nur was noch fehlt, das Neueste zuerst */
 const missing = (id, name, own) => (cachedEssentials(id)?.top || []).filter(x => !own.has(twin(x.title)) && !L.mineOf({ name: x.title, artists: [{ name }], lp: true })).sort((a, b) => (b.year || 0) - (a.year || 0));
-const mustRow = (t, l, name, real) => row(t, l.map(x => { const a = real.get(twin(x.title)), sub = String(x.year || a?.year || ''); return a ? card(a, sub) : shelfCard({ ...x, artist: name, sub }); }), { hint: 'Ausgewählt nach Bewertungen und Hörerzahlen bei MusicBrainz und ListenBrainz, die neuesten zuerst.' });
+const mustCard = (name, real) => x => { const a = real.get(twin(x.title)), sub = String(x.year || a?.year || ''); return a ? card(a, sub) : shelfCard({ ...x, artist: name, sub }); };
+const mustRow = (t, l, name, real) => row(t, l.map(mustCard(name, real)), { hint: 'Ausgewählt nach Bewertungen und Hörerzahlen bei MusicBrainz und ListenBrainz, die neuesten zuerst.' });
 /** Kommen Daten nach, bleibt stehen, was gerade im Bild ist. what: worum es geht; ändert es sich, wird nicht festgehalten */
 function still(box, what, f) {
   const same = box.dataset.was === what, up = box.getBoundingClientRect().top, a = same && box.scrollTop > 0 ? [...box.querySelectorAll('.card,.fold,h2')].find(x => x.getBoundingClientRect().top >= up && !x.closest('.fold:not([open])>div')) : null, y = a?.getBoundingClientRect().top;
@@ -327,6 +329,15 @@ function still(box, what, f) {
 /** Ähnliche Künstler nach dem, was andere zusammen hören. Eigene stehen mit dabei und sind markiert */
 const likeBlock = id => { const l = (cachedSimilar(id) || []).map(x => { const own = L.artistId(x.name), i = own || x.id; return { id: i || '~' + x.name, name: x.name, img: (i && (lib.images[i] || face(i))) || x.img, own: own && L.inLibrary(own) }; });
   return l.length > 3 ? html`<h2>Ähnliche Künstler</h2><div class="shelf faces" data-shelf="aehnlich">${l.map(a => html`<a class="facet" href="${artistUrl(a)}">${a.img ? cover(a.img, 'round') : html`<span class="cover round empty">${I.artist}</span>`}<span>${a.name}</span>${a.own ? html`<small aria-label="In deiner Mediathek">${I.check}${a.own.count ? nAlb(a.own.count) : 'Gefolgt'}</small>` : ''}</a>`)}</div>` : ''; };
+// Alles, was man von einem gesammelten Künstler noch nicht hat, in einer Reihe: oben wählt man die Art, „Alle ansehen“ macht daraus ein Raster
+const moreSel = new Map(); let moreDraw = null; // Künstler → { k: Art, all }
+function moreOf(id, name, l, item) {
+  if (!l.length) return ''; const s = moreSel.get(id) || {}, [k, , x] = l.find(y => y[0] === s.k) || l[0], cards = x.map(a => item(k, a));
+  return html`<h2 class="rowh">Mehr von ${name}${x.length > (wide.matches ? 4 : 2) ? html`<button class="link" data-act="more-all" aria-expanded="${s.all ? 'true' : 'false'}">${s.all ? 'Als Reihe' : 'Alle ansehen'}</button>` : ''}</h2>
+    <div class="chips subs nav mehrt" role="group" aria-label="Art">${l.map(([v, t, y]) => html`<button data-act="more-tab" data-k="${v}" class="${v === k ? 'yes' : ''}" aria-pressed="${v === k ? 'true' : 'false'}">${t} <small>${y.length}</small></button>`)}</div>
+    <div id="mehr" data-k="${k}" data-id="${id}">${s.all ? html`<div class="grid">${cards}</div>` : html`<div class="shelf" data-shelf="mehr-${id}-${k}">${cards}</div>`}</div>`;
+}
+const moreSet = o => { const id = $('#mehr')?.dataset.id; if (!id) return; moreSel.set(id, { ...moreSel.get(id), ...o }); moreDraw?.(); const s = $('#mehr>.shelf'); if (s) s.scrollLeft = 0; };
 async function artistDetail(id, put) {
   const loose = id.startsWith('~'), entry = L.inLibrary(id), known = !loose && entry; if (known && known.id !== id) return location.replace(artistUrl(known)); // derselbe Künstler unter einer zweiten Nummer
   const ids = L.artistIds(id); let name = loose ? id.slice(1) : known?.name || L.artistName(id);
@@ -335,21 +346,22 @@ async function artistDetail(id, put) {
   const have = loose ? [] : L.albumsBy(id), real = new Map(have.map(a => [twin(a.name), a])), own = new Set(mine.map(a => twin(a.name))), ownLp = new Set(mine.filter(a => a.type !== 'single' || a.total > 3).map(a => twin(a.name))); // wer nur die Single hat, dem fehlt das gleichnamige Album noch
   let cat0 = []; // Alben aus dem Katalog, daraus kommen Genres, wenn sonst nichts bekannt ist
   let bioWait = true; // Platz für den Infoblock freihalten, solange er noch kommt
-  let last = null; const redraw = () => draw(...last);
+  let last = null; const redraw = () => draw(...last); moreDraw = () => { if (last && route[1] === id) redraw(); };
   const draw = (disc, o = {}) => {
     const { busy, more, note } = o; last = [disc, o]; const shows = name ? G.gigsOf(name) : [], must = missing(id, name, ownLp), top = new Set(must.map(x => twin(x.title))), rest = (disc || []).map(a => real.get(twin(a.name)) || a).filter((a, i, l) => !(a.type === 'single' ? own : ownLp).has(twin(a.name)) && !(a.type !== 'single' && top.has(twin(a.name))) && l.indexOf(a) === i).sort(newest), other = new Set(cachedEssentials(id)?.other || []), side = a => a.type === 'compilation' || LIVE.test(a.name) || other.has(twin(a.name));
     // Mit eigenen Alben ist alles andere zugeklappt, beim Stöbern steht es offen da. Jedes Album kommt nur einmal vor.
     const mein = mine.length > 0, zu = (k, t, inner, n) => fold(k, t, inner, `${k}/${id}`, n), year = a => String(a.year || '');
-    const sec = (k, t, f) => { const x = rest.filter(f); return !x.length ? '' : mein ? zu(k, t, grid(x, year), x.length) : html`<h2>${t}</h2>${grid(x, year)}`; };
-    const parts = html`${sec('weitere', mein || must.length ? 'Weitere Alben' : 'Alben', a => a.type !== 'single' && !side(a) && !isComp(a))}${sec('live', 'Livealben', a => a.type !== 'single' && side(a) && !isComp(a))}${sec('singles', 'Singles und EPs', a => a.type === 'single')}${sec('comps', 'Compilations', isComp)}`, about = wide.matches ? '' : zu('bio', `Über ${name}`, bioBlock(id, name));
+    const teile = [['weitere', mein || must.length ? 'Weitere Alben' : 'Alben', a => a.type !== 'single' && !side(a) && !isComp(a)], ['live', 'Livealben', a => a.type !== 'single' && side(a) && !isComp(a)], ['singles', 'Singles und EPs', a => a.type === 'single'], ['comps', 'Compilations', isComp]].map(([k, t, f]) => [k, t, rest.filter(f)]).filter(x => x[2].length);
+    const parts = mein ? moreOf(id, name, [...(must.length ? [['must', 'Wichtige Alben', must]] : []), ...teile], (k, a) => k === 'must' ? mustCard(name, real)(a) : card(a, year(a))) : teile.map(([, t, x]) => html`<h2>${t}</h2>${grid(x, year)}`), about = wide.matches ? '' : zu('bio', `Über ${name}`, bioBlock(id, name));
     still(rolle(), 'artist/' + id + mein, () => put(html`${wide.matches ? '' : navBar(name, 'artists')}<div class="ahead">${lib.images[id] ? cover(lib.images[id], 'round') : ''}<div><h1>${name}</h1><div class="chips subs small tops" id="tops">${artistTags(id, cat0)}</div><div class="pills"><button class="pill" data-act="${loose ? 'play-artist' : 'play'}" data-name="${name}" data-ctx="spotify:artist:${id}">${I.play}Wiedergabe</button><button class="pill" data-act="radio-artist" data-id="${id}" data-name="${name}">${I.radio}Radio</button>${star('artist', id, favA.has(id), name)}<a class="icon tint" href="${Ke.netUrl('', name).replace('~', encodeURIComponent(id))}" title="Künstler-Netz" aria-label="Künstler-Netz">${I.net}</a><button class="icon tint" data-act="artist-menu" data-id="${id}" data-name="${name}" aria-label="Mehr">${I.more}</button></div></div></div>${neuZeilen(id, neu.von.get(id), neu.bald.get(id))}
       ${wide.matches ? html`<div id="bio" class="${mein ? 'knapp' : ''} ${bioWait && !cachedBio(id) && !noBio(id) && (mein || cat0.length) ? 'wart' : ''}">${bioBlock(id, name)}</div>` : ''}
       ${shows.length ? html`<h2>Live in Berlin</h2><div class="gigs">${shows.map(g => gigRow({ ...g, a: [name] }, true))}</div>` : ''}
       ${mine.length ? html`<h2>In deiner Mediathek</h2>${grid(mine, a => `${a.year} · ${genres.of(a)}`, '', true)}
-      <div class="folds">${Be.popFold(id, name)}${must.length ? zu('must', 'Wichtige Alben, die dir fehlen', mustRow('Wichtige Alben', must, name, real), must.length) : ''}${parts}${about}</div>`
+      <div class="folds oben">${Be.popFold(id, name)}</div>${parts}`
       : html`<div class="folds oben">${Be.popFold(id, name)}</div><div id="must">${mustRow('Wichtige Alben', must, name, real)}</div>${parts}`}
-      ${busy ? spinner : note ? html`<p class="hint">${note}</p>` : ''}${more ? html`<button class="pill wide" data-act="disco" data-full="1" data-id="${id}">Alle Veröffentlichungen laden</button>` : ''}${mein || !about ? '' : html`<div class="folds">${about}</div>`}
+      ${busy ? spinner : note ? html`<p class="hint">${note}</p>` : ''}${more ? html`<button class="pill wide" data-act="disco" data-full="1" data-id="${id}">Alle Veröffentlichungen laden</button>` : ''}
       <div id="like">${likeBlock(id)}</div>
+      ${about ? html`<div class="folds">${about}</div>` : ''}
       ${Bo.block(id, name)}`));
   };
   if (known) genreNow(known)?.then(ok => { if (ok && route[1] === id && idle()) render(true); });
@@ -606,6 +618,7 @@ async function genreOfDay() {
   if (today.day === O.day()) return; const cs = subCounts(L.shelf()).slice(0, 25).map(x => x[0]); if (!cs.length) return;
   for (const g of O.daily(cs, 8, 'genre')) { const m = await X.landmarks(g), l = [...m.top, ...m.old, ...m.mid, ...m.late].filter(x => !L.ownedBy(x.artist, x.title)); if (l.length > 5) { today = { day: O.day(), g, list: l.slice(0, 14) }; homeTick(); return; } }
 }
+const liveTick = () => { if ((route[0] === 'home' || (route[0] === 'gigs' && route[1] === 'tipps')) && idle()) render(true); };
 const homeTick = () => { if (route[0] === 'home' && idle()) render(true); };
 /** Kleine Kachel: Cover links, Text rechts */
 const quick = (href, art, name, sub, attr = '') => html`<a class="quick" href="${href}" ${attr}>${art}<span><b>${name}</b><small>${sub}</small></span></a>`;
@@ -629,6 +642,7 @@ async function goOn(id) {
 // Bereiche der Startseite in Standardreihenfolge: [Kennung, Name in „Startseite anpassen“, Hinweis dort, Inhalt, was dafür geladen wird]
 const pullPlays = () => H.pull().then(ok => { if (ok) homeTick(); }).catch(() => {}), warmLabels = () => labelWarm(homeTick), suggest = () => O.suggestAlbums(homeTick).catch(e => console.warn(e.message));
 const whyRow = i => { const r = O.home.rows[i]; return r ? row(html`Weil du ${r.name} hörst`, r.items.map(shelfCard), { more: ['#/artist/' + r.id, 'Zum Künstler'] }) : ''; };
+const pullLive = () => G.pullGigs(homeTick).catch(() => {}).then(() => Ge.pullTipps(liveTick)).catch(e => console.warn(e.message));
 const HOME = [
   ['weiter', 'Weiterhören', 'Angefangene Alben', () => row('Weiterhören', We.items().map(weiterCard), { cls: 'wtrs' }), pullPlays, () => We.fill(homeTick).catch(e => console.warn(e.message))],
   ['zuletzt', 'Zuletzt gehört', '', () => { const last = H.recentAlbums(wide.matches ? 8 : 6); return html`${last.length ? html`<h2 class="rowh">Zuletzt gehört<a class="link" href="#/history">Verlauf</a></h2><div class="quicks">${last.map(x => quickAlbum(histAlbum(x), `${x.artists[0]?.name || ''} · ${since(x.t)}`))}</div>` : ''}${H.hist.denied ? histAsk : ''}`; }, pullPlays],
@@ -639,6 +653,7 @@ const HOME = [
   ['best', 'Best of des Jahres', 'Mitte November bis Mitte Januar', () => bestRow('Alle Listen')],
   ['termine', 'Gemerkte Termine', 'Konzerte', () => { const l = Te.marked().slice(0, wide.matches ? 6 : 10); return l.length ? html`<h2 class="rowh">Gemerkte Termine<a class="link" href="#/gigs/merk">Alle</a></h2><div class="gigs wisch" data-shelf="termine">${l.map(g => gigRow(g))}</div>` : ''; }],
   ['gigs', 'Deine Künstler in Berlin', 'Konzerte', () => { const live = G.mine().slice(0, wide.matches ? 6 : 10); return live.length ? html`<h2 class="rowh">Deine Künstler in Berlin<a class="link" href="#/gigs">Alle Konzerte</a></h2><div class="gigs wisch" data-shelf="konzerte">${live.map(g => gigRow(g))}</div>` : ''; }, () => G.pullGigs(homeTick).catch(e => console.warn(e.message))],
+  ['live', 'Live in Berlin, passt zu dir', 'Konzerte von Künstlern, die du noch nicht kennst', () => row('Live in Berlin, passt zu dir', Ge.current().slice(0, 16).map(liveCard), { more: ['#/gigs/tipps', 'Alle'], cls: 'big live' }), pullLive],
   ['weil1', 'Weil du … hörst', 'Vorschläge, erste Reihe', () => whyRow(0), suggest],
   ['labels', 'Kennst du diese Labels?', '', () => row('Kennst du diese Labels?', LT.suggest(10).map(tipTile), { more: ['#/labels', 'Alle Labels'] }), warmLabels],
   ['playlists', 'Deine Playlists', '', () => row('Deine Playlists', listTiles(), { more: ['#/playlists', 'Alle'], cls: 'small' })],
@@ -744,18 +759,31 @@ const gigRow = (g, here) => {
   const k = gigKey(g), who = g.who || g.a.map(name => ({ id: '', name })), art = G.art(g), fest = art === 'f' && !g.who && here !== true, plain = s => AP.bare((s || '').replace(/\b(tour|live|berlin|20\d\d)\b/gi, '')), names = who.slice(0, 3).map(x => plain(x.name)), rest = art !== 'k' && here !== true && who.length > 3 ? `+${who.length - 3}` : '', more = (fest ? [who.slice(0, 3).map(x => x.name).join(', '), rest] : [who.length && !names.includes(plain(g.n)) ? art === 'k' ? billed(g.n, g) : g.n : '', g.x && billed(g.x, g, true)]).filter(Boolean).map((x, i) => html`${i ? fest ? ' ' : ' · ' : ''}${x}`), tags = here === true ? [] : gigTags(g);
   return html`<div class="gig" data-gig="${k}">${cal(g.d)}<span class="tt"><span><span class="gn">${fest ? g.n : who.length ? artistLinks(who.slice(0, 3)) : g.c ? g.n : billed(g.n, g)}${who[0]?.w > 1 ? html` <i class="fv" title="${who[0].w === 3 ? 'Favorit' : 'Du folgst'}">${I.starOn}</i>` : ''}${rest && !fest ? html` <i class="mehr">${rest}</i>` : ''}</span>${tags.length ? html` <span class="gg">${tags.map(t => html`<a class="${tonOf(t) && 'ton-' + tonOf(t)}" href="${exp(t)}">${pretty(t)}</a> `)}</span>` : ''}</span>${more.length ? html`<small class="gx">${more}</small>` : ''}<small>${g.weg ? html`<b class="weg">Steht nicht mehr im Programm</b> · ` : ''}${[GIGONE[art], g.p, gigWhen(g)].filter(Boolean).join(' · ')}</small></span>${markBtn(g)}${here === true ? '' : html`<button class="icon tint" data-act="gig-info" aria-expanded="${gigOpen.has(k) ? 'true' : 'false'}" aria-label="${art === 'k' ? 'Wer ist das?' : 'Line-up zeigen'}" title="${art === 'k' ? 'Wer ist das?' : 'Line-up zeigen'}">${I.down}</button>`}${/^https:/.test(g.u) ? web(g.u, g.s === 'tm' || g.s === 'so36' ? 'Tickets' : 'Infos', 'link') : ''}${here !== true && gigOpen.has(k) ? gigInfo(g) : ''}</div>`;
 };
+/** Vorschlag als Kachel: Bild mit Datum und Abspielknopf, darunter wer, wo und warum */
+const gigTone = l => l.map(t => html`<a class="${tonOf(t) && 'ton-' + tonOf(t)}" href="${exp(t)}">${pretty(t)}</a> `);
+const liveCard = x => {
+  const g = x.gig, url = artistUrl({ id: x.aid || L.artistId(x.n), name: x.n }), t = new Date(g.d + 'T12:00'), tags = (g.g?.length ? g.g : x.g || []).slice(0, 2);
+  return html`<div class="card lv" data-gig="${gigKey(g)}"><a class="art" href="${url}" draggable="false" aria-label="${x.n}">${cover(x.img)}${cal(g.d)}</a><button class="fab play" data-act="play-artist" data-name="${x.n}" data-ap="${x.ap || ''}" aria-label="${x.n} anhören">${I.play}</button>${markBtn(g)}
+    <a class="t" href="${url}" draggable="false">${x.n}</a><div class="s"><button data-act="gig-p" data-p="${g.p}">${g.p}</button> · ${t.toLocaleDateString('de-DE', { weekday: 'short' })}${g.h ? ' ' + g.h : ''}</div>${x.wie ? html`<div class="s">Ähnlich wie <a href="${artistUrl(x.wie)}">${x.wie.name}</a></div>` : ''}${tags.length ? html`<div class="gg">${gigTone(tags)}</div>` : ''}</div>`;
+};
+function tippsView() {
+  pullLive(); const l = Ge.current().sort((a, b) => (a.gig.d + a.gig.h).localeCompare(b.gig.d + b.gig.h));
+  return html`${l.length ? html`<p class="hint slim">Künstler, die du noch nicht sammelst, die aber zu deiner Musik passen. Jeden Tag neu, kleine Läden zuerst ausgesucht.</p>${[...groupBy(l, x => x.gig.d.slice(0, 7))].map(([m, x]) => html`<h2>${new Date(m + '-15').toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</h2><div class="grid live">${x.map(liveCard)}</div>`)}` : Ge.tipps.busy || G.gigs.busy ? html`${spinner}<p class="hint">Ich vergleiche das Berliner Programm mit deiner Musik …</p>` : empty('Noch keine Vorschläge', 'Sobald ein paar Alben in deiner Mediathek sind, suche ich hier passende Konzerte aus.')}`;
+}
 let gigMax = 60, gigG = '', gigK = '';
 // Ein Club zeigt immer sein ganzes Programm, eigene Künstler tragen darin den Stern
 function showClub(p) { prefs.gigP = p; if (p) prefs.gigPs = [p, ...(prefs.gigPs || []).filter(x => x !== p)].slice(0, 4); gigMax = 60; savePrefs(); if (route[1] === 'all') render(); else location.hash = '#/gigs/all'; setTimeout(() => $('.srcs .yes')?.scrollIntoView({ inline: 'center', block: 'nearest' }), 150); }
 function gigsView(tab) {
   const tick = () => { if (route[0] === 'gigs' && idle()) render(true); }; G.pullGigs(tick).catch(e => console.warn(e.message));
-  const all = tab === 'all', kept = Te.marked(), own = tab === 'merk', base = own ? kept : all ? G.upcoming() : G.mine(), arts = ['k', 'c', 'f'].filter(k => base.some(g => G.art(g) === k)), art = arts.length > 1 && arts.includes(gigK) ? gigK : '', places = G.places(art), at = all && places.some(x => x[0] === prefs.gigP) ? prefs.gigP : '', near = [...new Set([...(prefs.gigPs || []).filter(p => places.some(x => x[0] === p)), ...[...places].sort((a, b) => b[1] - a[1]).map(x => x[0])])].slice(0, 8).map(p => places.find(x => x[0] === p)), l0 = base.filter(g => (!at || g.p === at) && (!art || G.art(g) === art)), kinds = countGrob(l0.map(g => grobOfTags(gigTags(g)))), kind = kinds.some(x => x[0] === gigG) ? gigG : '', l = kind ? l0.filter(g => grobOfTags(gigTags(g)).has(kind)) : l0, months = groupBy(l.slice(0, gigMax), g => g.d.slice(0, 7));
-  return html`${head('Konzerte in Berlin', html`<a class="link" href="#/agencies">Agenturen</a>`, wide.matches ? '' : 'library')}<div class="filters"><div class="seg"><a href="#/gigs" class="${all || own ? '' : 'on'}">Deine Künstler</a><a href="#/gigs/all" class="${all ? 'on' : ''}">Ganz Berlin</a><a href="#/gigs/merk" class="${own ? 'on' : ''}">Gemerkt${kept.length ? html` <small>${kept.length}</small>` : ''}</a></div>${arts.length > 1 ? html`<div class="seg gart" role="group" aria-label="Art"><button data-act="gig-k" data-k="" aria-pressed="${art ? 'false' : 'true'}" class="${art ? '' : 'on'}">Alles</button>${arts.map(k => html`<button data-act="gig-k" data-k="${k}" aria-pressed="${art === k ? 'true' : 'false'}" class="${art === k ? 'on' : ''}">${GIGART[k]}</button>`)}</div>` : ''}</div>
+  const all = tab === 'all', kept = Te.marked(), own = tab === 'merk', tip = tab === 'tipps', base = own ? kept : all ? G.upcoming() : G.mine(), arts = ['k', 'c', 'f'].filter(k => base.some(g => G.art(g) === k)), art = arts.length > 1 && arts.includes(gigK) ? gigK : '', places = G.places(art), at = all && places.some(x => x[0] === prefs.gigP) ? prefs.gigP : '', near = [...new Set([...(prefs.gigPs || []).filter(p => places.some(x => x[0] === p)), ...[...places].sort((a, b) => b[1] - a[1]).map(x => x[0])])].slice(0, 8).map(p => places.find(x => x[0] === p)), l0 = base.filter(g => (!at || g.p === at) && (!art || G.art(g) === art)), kinds = countGrob(l0.map(g => grobOfTags(gigTags(g)))), kind = kinds.some(x => x[0] === gigG) ? gigG : '', l = kind ? l0.filter(g => grobOfTags(gigTags(g)).has(kind)) : l0, months = groupBy(l.slice(0, gigMax), g => g.d.slice(0, 7));
+  const top = html`${head('Konzerte in Berlin', html`<a class="link" href="#/agencies">Agenturen</a>`, wide.matches ? '' : 'library')}<div class="filters"><div class="seg"><a href="#/gigs" class="${all || own || tip ? '' : 'on'}">Deine Künstler</a><a href="#/gigs/tipps" class="${tip ? 'on' : ''}">Für dich</a><a href="#/gigs/all" class="${all ? 'on' : ''}">Ganz Berlin</a><a href="#/gigs/merk" class="${own ? 'on' : ''}">Gemerkt${kept.length ? html` <small>${kept.length}</small>` : ''}</a></div>${!tip && arts.length > 1 ? html`<div class="seg gart" role="group" aria-label="Art"><button data-act="gig-k" data-k="" aria-pressed="${art ? 'false' : 'true'}" class="${art ? '' : 'on'}">Alles</button>${arts.map(k => html`<button data-act="gig-k" data-k="${k}" aria-pressed="${art === k ? 'true' : 'false'}" class="${art === k ? 'on' : ''}">${GIGART[k]}</button>`)}</div>` : ''}</div>`;
+  if (tip) return html`${top}${tippsView()}`;
+  return html`${top}
     ${!own && (places.length || kinds.length > 1) ? html`<div class="chips subs nav srcs">${kinds.length > 1 ? html`<select data-pref="gigG" aria-label="Nach Genre filtern" class="${kind ? 'set' : ''}"><option value="">Genre</option>${kinds.map(([k, n]) => html`<option value="${k}" ${k === kind ? html`selected` : ''}>${k} (${n})</option>`)}</select>` : ''}${places.length > 8 ? html`<select data-pref="gigP" aria-label="Ort wählen" class="${at ? 'set' : ''}"><option value="">Ort</option>${places.map(([p, n]) => html`<option value="${p}" ${at === p ? html`selected` : ''}>${p} (${n})</option>`)}</select>` : ''}<button data-act="gig-p" data-p="" class="${all && !at ? 'yes' : ''}">Alle Orte</button>${near.map(([p, n]) => html`<button data-act="gig-p" data-p="${p}" class="${at === p ? 'yes' : ''}">${p} <small>${n}</small></button>`)}</div>` : ''}
     ${G.gigs.error ? html`<p class="hint">${G.gigs.error}</p>` : ''}${kind && all ? html`<p class="hint">Abende, zu denen ich kein Genre kenne, fehlen in dieser Auswahl.</p>` : ''}
     ${[...months].map(([m, x]) => html`<h2>${new Date(m + '-15').toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}</h2><div class="gigs">${x.map(g => gigRow(g))}</div>`)}${l.length > gigMax ? html`<button class="pill wide" data-act="gig-more">Mehr anzeigen</button>` : ''}
     ${l.length ? '' : G.gigs.busy ? spinner : own ? empty('Noch nichts gemerkt', 'Tippe bei einem Termin auf das Lesezeichen. Er steht dann hier und auf der Startseite, auf allen deinen Geräten.') : empty('Gerade kein Termin', all ? 'Ich habe keine kommenden Konzerte gefunden.' : `Von Künstlern, denen du folgst oder die in deiner Mediathek sind, kenne ich gerade keinen Termin${at ? ' an diesem Ort' : ' in Berlin'}.`)}
-    <p class="hint">Gesammelt aus den Programmen der Clubs, von ${web('https://www.digitalinberlin.de/', 'Digital in Berlin', 'link')} und MusicBrainz, jeden Tag frisch. Verglichen wird nur auf diesem Gerät, niemand erfährt, wen du hörst. Noch mehr Überblick: ${web('https://www.tip-berlin.de/event/musik+konzert/', 'tip Berlin', 'link')}. ${G.hasKey() ? html`<button class="link" data-act="tm-off">Ticketmaster trennen</button>` : html`<button class="link" data-act="tm-connect">Ticketmaster dazunehmen</button>`}</p>`;
+    <p class="hint">Gesammelt aus den Programmen der Clubs, von ${web('https://www.digitalinberlin.de/', 'Digital in Berlin', 'link')} und MusicBrainz, die freie Szene aus dem ${web('https://radar.squat.net/en/events/city/Berlin', 'Radar', 'link')}, jeden Tag frisch. Verglichen wird nur auf diesem Gerät, niemand erfährt, wen du hörst. Noch mehr Überblick: ${web('https://www.tip-berlin.de/event/musik+konzert/', 'tip Berlin', 'link')} und für Clubs ${web('https://de.ra.co/events/de/berlin', 'Resident Advisor', 'link')}. ${G.hasKey() ? html`<button class="link" data-act="tm-off">Ticketmaster trennen</button>` : html`<button class="link" data-act="tm-connect">Ticketmaster dazunehmen</button>`}</p>`;
 }
 async function ticketDialog() {
   dlg.innerHTML = html`<form method="dialog"><h3>Ticketmaster verbinden</h3><p>Leg auf <a class="link" href="https://developer-account.ticketmaster.com/user/register" target="_blank" rel="noopener">developer.ticketmaster.com</a> ein kostenloses Konto an. Unter „My Apps“ steht dann ein „Consumer Key“, den du hier einfügst. Er bleibt auf diesem Gerät.</p><input name="v" type="password" required autocomplete="off" aria-label="Ticketmaster-Schlüssel" placeholder="Consumer Key"><div class="btns"><button type="button" data-act="dlg-cancel">Abbrechen</button><button class="ok" value="ok">Verbinden</button></div></form>`;
@@ -1015,7 +1043,7 @@ function importView() {
 let st, moreQ = '', found = null; // found: zuletzt gezeigtes Ergebnis, zum Auffrischen ohne neue Suche
 function searchView() {
   $('#view').dataset.at = '';
-  $('#view').innerHTML = html`${head('Suchen')}<label class="searchbox big">${I.search}<input id="q-main" type="search" placeholder="Alben, Künstler, Labels" value="${query}" autocomplete="off" spellcheck="false" aria-label="Suchen"></label><div id="results"></div>`;
+  $('#view').innerHTML = html`${head('Suchen')}<label class="searchbox big">${I.search}<input id="q-main" type="search" placeholder="Alben, Künstler, Playlists" value="${query}" autocomplete="off" spellcheck="false" aria-label="Suchen"></label><div id="results"></div>`;
   results();
 }
 /** Was zuletzt gesucht und auch geöffnet wurde, nur auf diesem Gerät */
@@ -1032,7 +1060,10 @@ function results() {
   if (!q) { searchIdle(box, me); return; }
   const words = q.split(/\s+/), hit = s => { const n = norm(s); return words.every(w => n.includes(w)); };
   const ar = L.artistShelf().filter(a => hit(a.name)).slice(0, 8), al = L.shelf().filter(a => hit(`${a.name} ${artistNames(a)} ${a.label} ${notes.of(a.id)} ${genres.subs(a).join(' ')}`)).slice(0, 40), lb = [...new Map([...B.followed(), ...B.myLabels()].map(l => [B.key(l.name), l])).values()].filter(l => hit(l.name)).slice(0, 8);
-  const draw = r => morph(box, html`${lb.length || q.length > 2 ? html`<h2>Labels</h2><div class="chips subs nav">${lb.map(l => html`<a href="#/label/${encodeURIComponent(l.name)}">${l.name}</a>`)}${lb.some(l => B.key(l.name) === B.key(query)) ? '' : html`<a href="#/label/${encodeURIComponent(query.trim())}">Label „${query.trim()}“ öffnen</a>`}</div>` : ''}${ar.length ? html`<h2>Künstler in deiner Mediathek</h2><div class="arows">${ar.map(artistRow)}</div>` : ''}${al.some(a => L.saved(a.id)) ? html`<h2>Alben in deiner Mediathek</h2>${grid(al.filter(a => L.saved(a.id)), null, '', true)}` : ''}${r}`);
+  // Playlists und Crates nach Name, dazu Playlists, in denen ein passender Titel steckt
+  const byName = L.plainPlaylists().filter(p => hit(p.name)), song = p => (lib.items[p.id]?.items || []).find(t => hit(`${t.name} ${t.artists}`)), pl = [...byName.map(p => [p, p.ownerName]), ...(q.length > 2 ? L.plainPlaylists().filter(p => !byName.includes(p)).map(p => [p, song(p)]).filter(x => x[1]).map(([p, t]) => [p, `mit „${t.name}“`]) : [])];
+  const pls = [...pl.map(([p, s]) => tile('#/playlist/' + p.id, cover(p.img), p.name, s)), ...S.smarts().filter(p => hit(S.smartName(p))).map(p => tile('#/smart/' + p.id, mosaic(smartAlbums(p)), S.smartName(p), 'Smarte Crate')), ...L.crates().filter(p => hit(L.crateName(p))).map(p => tile('#/crate/' + p.id, mosaic(L.crateAlbums(p)), L.crateName(p), 'Crate', p.id))].slice(0, 24);
+  const draw = r => morph(box, html`${lb.length || q.length > 2 ? html`<h2>Labels</h2><div class="chips subs nav">${lb.map(l => html`<a href="#/label/${encodeURIComponent(l.name)}">${l.name}</a>`)}${lb.some(l => B.key(l.name) === B.key(query)) ? '' : html`<a href="#/label/${encodeURIComponent(query.trim())}">Label „${query.trim()}“ öffnen</a>`}</div>` : ''}${ar.length ? html`<h2>Künstler in deiner Mediathek</h2><div class="arows">${ar.map(artistRow)}</div>` : ''}${row('Playlists und Crates', pls, { cls: 'small' })}${al.some(a => L.saved(a.id)) ? html`<h2>Alben in deiner Mediathek</h2>${grid(al.filter(a => L.saved(a.id)), null, '', true)}` : ''}${r}`);
   draw(spinner);
   st = setTimeout(async () => {
     let r; const full = moreQ === query, asked4 = query;
@@ -1043,7 +1074,7 @@ function results() {
       s?.artists.forEach(a => { if (!ar.some(x => x.id === a.id)) who.set(norm(a.name), a); });
       l.forEach(a => { const n = a.main || a.artists[0].name; if (hit(n) && !who.has(norm(n))) who.set(norm(n), { id: L.artistId(n) || '~' + n, name: n, img: a.img }); });
       const key = a => AP.bare(a.artists[0]?.name) + '|' + AP.bare(a.name), seen = new Set(al.map(key)), a2 = [...(s?.albums || []), ...l].filter(a => !seen.has(key(a)) && seen.add(key(a))), r2 = [...who.values()].filter(Boolean).slice(0, 12);
-      const list = () => html`${r2.length ? html`<h2>Künstler</h2><div class="arows">${r2.map(artistRow)}</div>` : ''}${a2.length ? html`<h2>Alben</h2>${grid(a2)}` : ''}${a2.length + r2.length + al.length + ar.length ? '' : empty('Nichts gefunden', `Keine Treffer für „${query}“.`)}${full ? '' : html`<button class="pill wide" data-act="more-search">${I.search}Auch direkt bei Spotify suchen</button>`}`;
+      const list = () => html`${r2.length ? html`<h2>Künstler</h2><div class="arows">${r2.map(artistRow)}</div>` : ''}${a2.length ? html`<h2>Alben</h2>${grid(a2)}` : ''}${a2.length + r2.length + al.length + ar.length + pls.length ? '' : empty('Nichts gefunden', `Keine Treffer für „${query}“.`)}${full ? '' : html`<button class="pill wide" data-act="more-search">${I.search}Auch direkt bei Spotify suchen</button>`}`;
       r = list(); if (me === seq) found = { q: asked4, draw: () => draw(list()) };
     } catch (e) { r = html`<p class="hint">${e.message}</p>`; }
     if (me === seq) { draw(r); L.artistImages(faces4, [...box.querySelectorAll('.arow')].map(x => x.dataset.id)).catch(() => {}); }
@@ -1157,7 +1188,7 @@ function drawPlayer() {
     setArt($('.lart', bar), img); $('.lart', bar).href = album; redraw($('.lt b', bar), html`${t.name}`); redraw($('.lt span', bar), html`${artistLinks(t.artists)} – <a href="${album}">${t.album.name}</a>`);
     setArt($('.big', now), img); $('.big', now).classList.toggle('paused', !player.playing); const bg = img.startsWith('https://') ? `url("${encodeURI(img)}")` : ''; if ($('.bg', now).dataset.src !== bg) { $('.bg', now).dataset.src = bg; $('.bg', now).style.backgroundImage = bg; }
     redraw($('.ti', now), html`<a href="${album}">${t.name}</a><div>${artistLinks(t.artists)}</div>`); redraw($('.ctl', now), ctl); const st = trackStar(nowTrack()); redraw($('.nstar', now), st); redraw($('.lstar', bar), st); redraw($('.npf [data-act=devices] span', now), html`${player.device?.name || 'Gerät wählen'}`);
-    setArt($('.mart', m), img); redraw($('.mt', m), html`<b>${t.name}</b><small>${t.artists.map(a => a.name).join(', ')}</small>`); if (!wide.matches) farbe(img).then(c => { if (lastArt.img !== img) return; nowCol = c; now.style.setProperty('--np', c); if (now.classList.contains('open')) streifen(c); }); redraw($('[data-act=toggle]', m), html`${pp}`);
+    setArt($('.mart', m), img); redraw($('.mt', m), html`<b>${t.name}</b><small>${t.artists.map(a => a.name).join(', ')}</small>`); if (!wide.matches) farbe(img).then(c => { if (lastArt.img !== img) return; nowCol = c; now.style.setProperty('--np', c); if (now.classList.contains('open') && !now.classList.contains('zieht')) streifen(c); }); redraw($('[data-act=toggle]', m), html`${pp}`);
     document.querySelectorAll('.seek').forEach(s => { if (!s.classList.contains('dragging')) s.max = t.ms || 1; });
   }
   if (lastUri !== t?.uri) { lastUri = t?.uri; if (route[0] === 'queue') openQueue(); if (route[0] === 'lyrics') render(true); }
@@ -1192,7 +1223,13 @@ function tick() {
 }
 setInterval(() => { if (player.playing && !document.hidden) tick(); }, 500);
 let nowCol = '';
-function showNow(on) { const n = $('#now'); if (!n || n.classList.contains('open') === !!on) return; n.classList.toggle('open', on); n.inert = !on; if (!wide.matches) streifen(on ? nowCol || GRAU : ''); }
+let stripT = 0;
+/** Der Streifen mit der Uhrzeit trägt die Farbe des Players nur, solange der ihn wirklich bedeckt: beim Öffnen erst, wenn er oben ankommt, beim Wegziehen sofort nicht mehr */
+function strip() { clearTimeout(stripT); const n = $('#now'); if (wide.matches || !n?.classList.contains('open') || n.classList.contains('zieht')) return streifen(''); stripT = setTimeout(() => streifen(nowCol || GRAU), 300); }
+function showNow(on) { const n = $('#now'); if (!n || n.classList.contains('open') === !!on) return; n.classList.toggle('open', on); n.inert = !on; strip(); }
+let dragT = 0;
+/** Player hängt am Finger: runde Ecken, dahinter die Seite */
+function dragNow(on) { const n = $('#now'); clearTimeout(dragT); if (on) { n.classList.add('zieht'); return strip(); } dragT = setTimeout(() => { n.classList.remove('zieht'); }, 380); if (n.classList.contains('open')) { clearTimeout(stripT); stripT = setTimeout(() => { if (n.classList.contains('open')) streifen(nowCol || GRAU); }, 300); } }
 
 /** Leiste beim Reinhören: welcher Titel gerade angespielt wird */
 onNeedle(() => {
@@ -1432,7 +1469,7 @@ const ACT = {
     } catch (e) { if (!e.none && !soft(e)) throw e; const w = woke.get(id) || { n: 0 }; woke.set(id, w); if (e.none) w.none = true; else w.until = Math.max(e.until || 0, Date.now() + 15000); if (!$('#grey')) throw e; greyNote(id); $('#grey').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); const x = L.peek(id); if (x && !e.none) wake(id, x); }
     finally { b.classList.remove('wait'); }
   },
-  'play-artist': async b => { P.prime(); const e = await C.artistEntry(b.dataset.name).catch(() => null), t = (e?.albums || []).flatMap(a => a.tracks.filter(x => x.uri)); if (!t.length) return startRadio(b.dataset.name, '~' + b.dataset.name); return P.playList(mixed(t).slice(0, 60).map(x => x.uri)); },
+  'play-artist': async b => { P.prime(); const e = await C.artistEntry(b.dataset.name).catch(() => null), t = (e?.albums || []).flatMap(a => a.tracks.filter(x => x.uri)); if (!t.length) { if (b.dataset.ap) try { return await playAlbum(b.dataset.ap); } catch (e) { if (!e.none && !/nicht gefunden/.test(e.message)) throw e; } return startRadio(b.dataset.name, '~' + b.dataset.name); } return P.playList(mixed(t).slice(0, 60).map(x => x.uri)); },
   'more-search': () => { moreQ = query; results(); },
   toggle: () => P.toggle(), next: () => P.next(), prev: () => P.prev(), shuffle: () => P.setShuffle(), repeat: () => P.setRepeat(),
   now: () => showNow(true), 'now-close': () => showNow(false),
@@ -1562,8 +1599,9 @@ const ACT = {
     } finally { b.classList.remove('wait'); }
   },
   'best-new': () => { prefs.bestNew = !prefs.bestNew; savePrefs(); render(true); }, 'best-more': () => { bestMax += 40; render(true); },
+  'more-tab': b => moreSet({ k: b.dataset.k }), 'more-all': b => moreSet({ all: b.getAttribute('aria-expanded') !== 'true' }),
   'press-set': b => { prefs[b.dataset.k] = b.dataset.v; pressMax = 40; savePrefs(); render(); }, 'press-more': () => { pressMax += 40; render(true); }, 'label-mix': () => { LT.another(); render(true); }, 'gig-p': b => showClub(b.dataset.p), 'gig-k': b => { gigK = b.dataset.k; gigMax = 60; render(true); }, 'gig-more': () => { gigMax += 60; render(true); },
-  'gig-mark': async b => { const g = gigBy(b.closest('.gig').dataset.gig); if (!g) return; const on = !Te.has(g); document.querySelectorAll('.gig').forEach(r => { if (r.dataset.gig === gigKey(g)) { const x = r.querySelector('.mk'); x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); x.innerHTML = String(on ? I.markOn : I.mark); } }); await Te.toggle(g); toast(on ? 'Gemerkt' : 'Nicht mehr gemerkt'); if (route[0] === 'gigs') render(true); },
+  'gig-mark': async b => { const g = gigBy(b.closest('[data-gig]').dataset.gig); if (!g) return; const on = !Te.has(g); document.querySelectorAll('[data-gig]').forEach(r => { if (r.dataset.gig === gigKey(g)) { const x = r.querySelector('.mk'); x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); x.innerHTML = String(on ? I.markOn : I.mark); } }); await Te.toggle(g); toast(on ? 'Gemerkt' : 'Nicht mehr gemerkt'); if (route[0] === 'gigs') render(true); },
   'gig-cal': (b, x, y) => { const g = gigBy(b.closest('.gig').dataset.gig); if (!g) return; if (IS_APP) return Te.open(g); openMenu(x, y, [{ t: 'Apple Kalender', do: () => Te.open(g) }, { t: 'Google Kalender', do: () => window.open(Te.google(g), '_blank', 'noopener') }, Te.canShare(g) && { t: 'Als Datei teilen', do: () => Te.share(g) }].filter(Boolean)); },
   'gig-info': async b => {
     const row = b.closest('.gig'), k = row.dataset.gig, find = () => gigBy(k) || G.gigs.list.find(x => gigKey(x) === k), show = () => { document.querySelectorAll('.gig').forEach(r => { if (r.dataset.gig === k) { r.querySelector('.gi')?.remove(); const g = find(); if (g && gigOpen.has(k)) r.insertAdjacentHTML('beforeend', String(gigInfo(g))); r.querySelector('[data-act=gig-info]')?.setAttribute('aria-expanded', gigOpen.has(k)); } }); };
@@ -1671,7 +1709,7 @@ document.addEventListener('dragend', () => document.querySelectorAll('.drop').fo
 // ---------- Wischgesten ----------
 swipes({
   active: () => !wide.matches, blocked: () => !menu.hidden || dlg.open || !!sel || !!$('.moving'),
-  canBack: () => !TABS.some(t => t[0] === route[0]), back: () => ACT.back(), open: showNow,
+  canBack: () => !TABS.some(t => t[0] === route[0]), back: () => ACT.back(), open: showNow, drag: dragNow,
   next: () => guard(() => P.next()), prev: () => guard(() => P.prev()), queue: uri => TR.has(uri) && guard(() => toQueue([TR.get(uri)])), dig: keep => guard(() => St.digStep(keep)),
 });
 
@@ -1696,7 +1734,7 @@ async function syncNow(force, old = FRESH) {
 (async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   let err; try { await sp.handleRedirect(); } catch (e) { err = e; }
-  await L.loadCache(); await genres.load(); await M.loadImport(); await notes.load(); await B.loadLabels(); await D.loadReleases(); await H.loadHistory(); await O.loadHome(); await We.loadWeiter(); await K.loadPress(); await Y.loadBest(); await G.loadGigs(); await Te.loadTermine(); await W.loadOwn(); await Le.loadLeute(); await Ke.load(); await Bo.load();
+  await L.loadCache(); await genres.load(); await M.loadImport(); await notes.load(); await B.loadLabels(); await D.loadReleases(); await H.loadHistory(); await O.loadHome(); await We.loadWeiter(); await K.loadPress(); await Y.loadBest(); await G.loadGigs(); await Ge.loadTipps(); await Te.loadTermine(); await W.loadOwn(); await Le.loadLeute(); await Ke.load(); await Bo.load();
   await Q.loadQueue(() => { if (route[0] === 'queue' && !$('.moving')) render(true); else if ($('#side')) drawSide(); });
   if (IS_APP) document.body.classList.add('macapp');
   addEventListener('pk:logout', () => { shell(); toast('Bitte melde dich neu bei Spotify an.'); });
