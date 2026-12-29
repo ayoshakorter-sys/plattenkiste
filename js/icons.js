@@ -3,6 +3,7 @@ const S = (d, x = '') => raw(`<svg viewBox="0 0 24 24" aria-hidden="true" ${x}>$
 const L = d => S(d, 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"');
 const F = d => S(d, 'fill="currentColor"');
 export const I = {
+  mark: L('<path d="M6.5 4h11v16L12 15.8 6.5 20z"/>'), markOn: S('<path d="M6.5 4h11v16L12 15.8 6.5 20z"/>', 'fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"'), kal: L('<rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.500 3.5v4M12 12.500v5M9.500 15h5"/>'),
   home: L('<path d="M4 10.8 12 4l8 6.800v8.200a1.500 1.500 0 0 1-1.500 1.500h-4V14.500h-5v6h-4A1.500 1.500 0 0 1 4 19z"/>'),
   clock: L('<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5.300l3.500 2"/>'),
   load: L('<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500v8.500M8.500 12.700 12 16.200l3.500-3.500"/>'),

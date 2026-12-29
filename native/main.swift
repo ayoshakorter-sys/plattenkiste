@@ -208,6 +208,11 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
             NSSharingServicePicker(items: [item]).show(relativeTo: NSRect(x: p.x, y: p.y, width: 1, height: 1), of: web, preferredEdge: .minY)
             reply(true, nil)
         case "zoom": win.performZoom(nil); reply(true, nil)
+        case "ics": // Termin in den Kalender: die App legt ihn als Datei ab, Kalender fragt selbst noch einmal nach
+            guard let t = b["text"] as? String, t.hasPrefix("BEGIN:VCALENDAR"), t.utf8.count < 100_000 else { return reply(nil, "Kein Termin") }
+            let f = FileManager.default.temporaryDirectory.appendingPathComponent("Termin.ics")
+            do { try t.write(to: f, atomically: true, encoding: .utf8) } catch { return reply(nil, error.localizedDescription) }
+            reply(NSWorkspace.shared.open(f), nil)
         case "open":
             guard let s = b["url"] as? String, s.hasPrefix("https://accounts.spotify.com/"), let u = URL(string: s) else { return reply(nil, "Nicht erlaubt") }
             reply(NSWorkspace.shared.open(u), nil)
