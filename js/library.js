@@ -177,11 +177,13 @@ export const inLibrary = id => folk().of.get(id);
 /** Titel einer Playlist; wird nur neu geladen, wenn Spotify eine andere Version meldet. */
 export async function playlistItems(p, opts) {
   const c = lib.items[p.id];
-  if (c && c.snap === p.snap && c.raw !== undefined) return c.items;
+  // Nach einer eigenen Änderung nennt Spotify die Version der ganzen Liste. Kam vorher auf einem anderen Gerät etwas dazu, fehlt es hier trotzdem:
+  // deshalb zählt auch die Länge, und der nächste Abgleich lädt eine hier geänderte Liste einmal nach.
+  if (c && c.snap === p.snap && c.raw !== undefined && (c.total ?? c.raw) === p.total && !(opts && c.mine && Date.now() - c.mine > 60000)) return c.items;
   const raw = await all(`/playlists/${p.id}/items?limit=100`, opts);
   const items = raw.map((i, pos) => ({ t: i.item || i.track, pos })).filter(({ t }) => t?.type === 'track' && t.uri)
     .map(({ t, pos }) => ({ pos, ...slimTrack(t), aid: t.artists?.[0]?.id, album: t.album ? slimAlbum(t.album) : null }));
-  lib.items[p.id] = { snap: p.snap, items, raw: raw.length };
+  lib.items[p.id] = { snap: p.snap, items, raw: raw.length, total: p.total };
   await db.set('items', lib.items);
   return items;
 }
@@ -364,7 +366,7 @@ run.folg = o => api('/me/library?uris=' + encodeURIComponent('spotify:artist:' +
 async function afterChange(p, snap, items, raw = items.length) {
   if (snap) p.snap = snap;
   p.total = raw;
-  lib.items[p.id] = { snap: p.snap, items, raw };
+  lib.items[p.id] = { snap: p.snap, items, raw, mine: Date.now() };
   await db.set('items', lib.items); await persist();
 }
 export const createCrate = name => createList(CRATE_PREFIX + name, 'Album-Crate aus Plattenkiste');
@@ -375,6 +377,11 @@ export async function updateList(p, name, desc) {
   await persist();
 }
 export async function createList(name, description) {
+  // Eigene Sammellisten (⭐) gibt es nur einmal. Vielleicht hat sie ein anderes Gerät gerade angelegt: erst nachsehen, sonst entsteht eine zweite
+  if (name.startsWith('⭐')) {
+    const x = (await all('/me/playlists?limit=50')).filter(Boolean).map(slimPlaylist).find(p => p.owner === lib.me.id && p.name === name);
+    if (x) { lib.playlists = [x, ...lib.playlists.filter(p => p.id !== x.id)]; return x; }
+  }
   const p = slimPlaylist(await api('/me/playlists', { method: 'POST', body: { name, public: false, description } }));
   p.owner ||= lib.me.id; p.desc = description;
   edits.set(p.id, { v: { desc: description }, until: Date.now() + 300000 });
