@@ -49,11 +49,19 @@ export const second = () => html`<h3>Zweites Gerät einrichten</h3><p class="sub
   <div class="btns"><button data-act="dlg-cancel">Fertig</button></div>`;
 
 // ---------- Neue Version der Mac-App ----------
-export let newer = '';
-/** Die Mac-App bringt ihre Dateien mit und erneuert sich nicht von selbst. Einmal am Tag nachsehen reicht. */
-export async function checkVersion() {
-  if (!IS_APP) return false;
-  const get = u => fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(8000) }).then(r => r.ok ? r.json() : null).catch(() => null);
-  const [mine, web] = await Promise.all([get('version.json'), get(WEB + 'version.json')]);
-  newer = mine?.build && web?.build > mine.build ? String(web.version) : ''; return !!newer;
+/** Die Mac-App lädt Neues selbst (Update in native/main.swift). s: 'bereit' gilt ab dem nächsten Start, 'dmg' braucht einmal eine neue App */
+export let update = null;
+const native = m => window.webkit.messageHandlers.pk.postMessage(m);
+export const ready = () => { if (IS_APP) native({ cmd: 'ready' }).catch(() => {}); };
+export const restart = () => native({ cmd: 'restart' });
+export async function checkUpdate() {
+  if (!IS_APP || update?.s === 'dmg') return false;
+  const r = await native({ cmd: 'update' }).catch(() => null), old = update?.version; if (['bereit', 'dmg'].includes(r?.s)) update = r;
+  return update?.version !== old;
 }
+// ---------- Erster Tag ----------
+const FIRST = 'pk.neu';
+export const newcomer = () => localStorage.setItem(FIRST, '1');
+export const isNew = () => { const y = !!localStorage.getItem(FIRST); localStorage.removeItem(FIRST); return y; };
+export const welcome = () => html`<h3>Schön, dass du da bist</h3><p>Die App holt jetzt deine Alben von Spotify. Am ersten Tag kann das haken, denn Spotify lässt nur eine begrenzte Zahl von Anfragen zu.</p><p>Steht da „Spotify macht gerade Pause“, ist nichts kaputt. Nach ein paar Minuten geht es von selbst weiter. Kritiken, Konzerte und Genres kannst du so lange schon anschauen.</p>
+  <div class="btns"><button type="button" data-act="help">Mehr erfahren</button><button type="button" class="ok" data-act="dlg-cancel" autofocus>Los geht’s</button></div>`;

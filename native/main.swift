@@ -1,6 +1,7 @@
 // Plattenkiste als Mac-App: natives Fenster, eingebauter Server nur auf 127.0.0.1, Zugriff auf Apple Musik.
 import AppKit
 import AVFoundation
+import CryptoKit
 import Network
 import WebKit
 import iTunesLibrary
@@ -9,10 +10,10 @@ let port = UInt16(ProcessInfo.processInfo.environment["PK_PORT"] ?? "") ?? 5173 
 let base = "http://127.0.0.1:\(port)/"
 
 final class Server {
-    let root = Bundle.main.resourceURL!.appendingPathComponent("web").standardizedFileURL
+    var root = Update.newest()
     var listener: NWListener?
     var onLogin: ((String) -> Void)?
-    let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "json": "application/json", "png": "image/png", "webmanifest": "application/manifest+json"]
+    let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "json": "application/json", "png": "image/png", "webmanifest": "application/manifest+json", "gz": "application/gzip"]
 
     func start(_ done: @escaping (Bool) -> Void) {
         let p = NWParameters.tcp
@@ -59,6 +60,74 @@ final class Server {
     private func send(_ c: NWConnection, _ status: String, _ type: String, _ body: Data) {
         let h = "HTTP/1.1 \(status)\r\nContent-Type: \(type); charset=utf-8\r\nContent-Length: \(body.count)\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
         c.send(content: Data(h.utf8) + body, completion: .contentProcessed { _ in c.cancel() })
+    }
+}
+
+/// Erneuert die Oberfläche von selbst: lädt geänderte Dateien einer neuen Fassung von GitHub, prüft jede gegen ihre Prüfsumme
+/// (dateien.json, gebaut mit tools/build-dateien.mjs) und legt sie neben die App. Die App selbst bleibt unverändert, darum fragt macOS nicht nach.
+enum Update {
+    static let env = ProcessInfo.processInfo.environment
+    static let test = env["PK_UPDATE"].flatMap { $0.hasPrefix("http://127.0.0.1:") ? $0 : nil } // nur zum Prüfen auf diesem Mac
+    static let pages = test ?? "https://ayoshakorter-sys.github.io/plattenkiste/"
+    static let tags = test ?? "https://raw.githubusercontent.com/ayoshakorter-sys/plattenkiste/"
+    static let shipped = Bundle.main.resourceURL!.appendingPathComponent("web").standardizedFileURL
+    static let native = Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0
+    static let store = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(port == 5173 ? "Plattenkiste" : "Plattenkiste-\(port)").standardizedFileURL
+    static var busy = false
+
+    struct Info: Decodable { let version: String, build: Int, native: Int? }
+    struct List: Decodable { let build: Int, files: [String: String] }
+    struct Bad: Error {}
+
+    static func info(_ dir: URL) -> Info? { (try? Data(contentsOf: dir.appendingPathComponent("version.json"))).flatMap { try? JSONDecoder().decode(Info.self, from: $0) } }
+    static func fails(_ b: Int) -> Int { UserDefaults.standard.integer(forKey: "webFails\(b)") }
+    static func setFails(_ b: Int, _ n: Int) { UserDefaults.standard.set(n, forKey: "webFails\(b)") }
+    /// Neueste Fassung auf diesem Mac. Startet eine geladene mehrmals nicht, gilt wieder die mitgelieferte.
+    static func newest() -> URL {
+        var best = shipped, build = max(info(shipped)?.build ?? 0, native)
+        for d in (try? FileManager.default.contentsOfDirectory(at: store, includingPropertiesForKeys: nil)) ?? [] where d.lastPathComponent.hasPrefix("web-") {
+            if let i = info(d), "web-\(i.build)" == d.lastPathComponent, i.build > build, i.native ?? 0 <= native, fails(i.build) < 3 { best = d.standardizedFileURL; build = i.build }
+        }
+        return best
+    }
+    static func tidy(keep: URL) {
+        for d in (try? FileManager.default.contentsOfDirectory(at: store, includingPropertiesForKeys: nil)) ?? [] where d.lastPathComponent.range(of: #"^(web-\d+|neu-[0-9A-F-]+)$"#, options: .regularExpression) != nil && d.standardizedFileURL.path != keep.path { try? FileManager.default.removeItem(at: d) }
+    }
+    static func get(_ s: String) async throws -> Data {
+        guard let u = URL(string: s) else { throw Bad() }
+        let (d, r) = try await URLSession.shared.data(for: URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30))
+        guard (r as? HTTPURLResponse)?.statusCode == 200 else { throw Bad() }
+        return d
+    }
+    static func sum(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
+
+    /// s: "aktuell", "bereit" (liegt da, gilt ab dem nächsten Start) oder "dmg" (braucht eine neue App)
+    static func check(from root: URL) async throws -> [String: Any] {
+        let i = try JSONDecoder().decode(Info.self, from: await get(pages + "version.json"))
+        guard i.version.range(of: #"^\d+(\.\d+){1,2}$"#, options: .regularExpression) != nil, i.build > max(info(root)?.build ?? 0, info(shipped)?.build ?? 0) else { return ["s": "aktuell"] }
+        if i.native ?? 0 > native || fails(i.build) >= 3 { return ["s": "dmg", "version": i.version] }
+        let ready: [String: Any] = ["s": "bereit", "version": i.version], dir = store.appendingPathComponent("web-\(i.build)")
+        if info(dir)?.build == i.build { return ready }
+        let l = try JSONDecoder().decode(List.self, from: await get(tags + "v\(i.version)/dateien.json"))
+        guard l.build == i.build, l.files["index.html"] != nil, l.files.keys.allSatisfy({ $0.range(of: #"^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$"#, options: .regularExpression) != nil }) else { throw Bad() }
+        let fm = FileManager.default, tmp = store.appendingPathComponent("neu-\(UUID().uuidString)")
+        try fm.createDirectory(at: store, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmp) }
+        try fm.copyItem(at: root, to: tmp) // kostet auf dem Mac kaum Platz, Gleiches wird geteilt
+        let todo = l.files.filter { f, h in (try? Data(contentsOf: tmp.appendingPathComponent(f))).map(sum) != h }
+        try await withThrowingTaskGroup(of: Void.self) { g in
+            var it = todo.makeIterator()
+            func next() { if let (f, h) = it.next() { g.addTask {
+                let d = try await get(tags + "v\(i.version)/" + f), to = tmp.appendingPathComponent(f)
+                guard sum(d) == h else { throw Bad() }
+                try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true); try d.write(to: to)
+            } } }
+            for _ in 0..<6 { next() }
+            while try await g.next() != nil { next() }
+        }
+        guard info(tmp)?.build == i.build else { throw Bad() }
+        try? fm.removeItem(at: dir); try fm.moveItem(at: tmp, to: dir)
+        return ready
     }
 }
 
@@ -161,13 +230,23 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
             self.show()
         }
         server.start { ok in
-            if ok { self.web.load(URLRequest(url: URL(string: base)!)); self.show(); return }
+            if ok { Update.tidy(keep: self.server.root); self.probe(); self.web.load(URLRequest(url: URL(string: base)!)); self.show(); return }
             let a = NSAlert(); a.messageText = "Plattenkiste kann nicht starten"
             a.informativeText = "Port \(port) ist belegt. Wahrscheinlich läuft noch die Browser-Version. Schließ ihr Terminalfenster und öffne die App erneut."
             a.runModal(); NSApp.terminate(nil)
         }
     }
     func show() { win.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
+    /// Eine geladene Fassung muss sich melden (cmd "ready"). Bleibt sie stumm, kommt die mitgelieferte zurück.
+    var waiting = 0
+    func probe() {
+        guard server.root != Update.shipped, let b = Update.info(server.root)?.build else { waiting = 0; return }
+        waiting = b; Update.setFails(b, Update.fails(b) + 1)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (Update.test == nil ? 45 : 4)) {
+            guard self.waiting == b else { return }
+            self.waiting = 0; self.server.root = Update.shipped; self.web.load(URLRequest(url: URL(string: base)!))
+        }
+    }
     /// Zurück in der App: nachsehen, ob auf dem iPhone etwas dazukam
     func applicationDidBecomeActive(_ n: Notification) { if web != nil { js("dispatchEvent(new Event('pk:active'))") } }
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows v: Bool) -> Bool { show(); return true }
@@ -220,6 +299,17 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
             guard let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.spotify.client") else { return reply(false, nil) }
             let o = NSWorkspace.OpenConfiguration(); o.activates = false; o.hides = true; o.addsToRecentItems = false
             NSWorkspace.shared.openApplication(at: u, configuration: o) { app, _ in DispatchQueue.main.async { reply(app != nil, nil) } }
+        case "ready": if waiting > 0 { Update.setFails(waiting, 0); waiting = 0 }; reply(true, nil)
+        case "update":
+            guard !Update.busy else { return reply(["s": "aktuell"], nil) }
+            Update.busy = true; let root = server.root
+            Task.detached(priority: .utility) {
+                let r = try? await Update.check(from: root)
+                await MainActor.run { Update.busy = false; reply(r, r == nil ? "Keine neue Fassung geladen" : nil) }
+            }
+        case "restart": // neue Fassung sofort zeigen
+            let n = Update.newest(); reply(n != server.root, nil)
+            if n != server.root { server.root = n; probe(); web.reload() }
         case "tv":
             // Künstlerliste für WatchLog auf dem Fernseher (js/tv.js)
             guard let l = b["artists"] as? [[String: Any]], l.count < 20_000, let d = try? JSONSerialization.data(withJSONObject: ["artists": l]) else { return reply(nil, "Keine Künstler") }

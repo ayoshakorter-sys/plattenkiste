@@ -442,4 +442,4 @@ dialog:has(.bkform){max-height:calc(92*var(--vh));overflow-y:auto}.bkform label{
 .setup{display:block;overflow-y:auto;text-align:left;padding:calc(48px + var(--sat)) 24px calc(48px + var(--sab))}.setup>div{max-width:560px;margin:0 auto}.setup h1{font-size:28px;margin-bottom:8px}
 .setup ol{list-style:none;padding:0;margin:28px 0 12px;counter-reset:s}.setup li{counter-increment:s;position:relative;padding:0 0 28px 44px}.setup li::before{content:counter(s);position:absolute;left:0;top:-2px;width:28px;height:28px;border-radius:50%;background:var(--pill);display:grid;place-items:center;font-weight:600;font-size:14px}
 .setup h2{font-size:17px;margin-bottom:3px}.login.setup p{font-size:15px;line-height:1.45;margin:0 0 10px}.login.setup p b{color:var(--text);font-weight:600}.login.setup .iderr{margin-top:6px}
-#side>.neuv{display:block;color:var(--tint);font-weight:600;padding:8px;margin-top:10px}
+#side>.neuv{display:block;text-align:left;color:var(--tint);font-weight:600;padding:8px;margin-top:10px}

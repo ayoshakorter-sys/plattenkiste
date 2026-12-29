@@ -5,8 +5,10 @@ import { key, isFollowed, myLabels, entryOf } from './labels.js';
 import { grobOf } from './grob.js';
 import { bare } from './shard.js';
 
+const LIVE = 'https://raw.githubusercontent.com/ayoshakorter-sys/plattenkiste/main/data/labeltipps.json'; // im Netz immer neu, die mitgelieferte Liste nur für den Notfall
+const get = u => fetch(u, { cache: 'no-cache', signal: AbortSignal.timeout(15000) }).then(r => r.ok ? r.json() : Promise.reject(new Error('Labels laden gerade nicht.')));
 let tips = null, job = null, near = [], turn = 0;
-export const loadTips = () => job ||= fetch('data/labeltipps.json').then(r => r.ok ? r.json() : Promise.reject(new Error('Labels laden gerade nicht.'))).then(l => tips = l).catch(e => { job = null; throw e; });
+export const loadTips = () => job ||= get(LIVE).catch(() => get('data/labeltipps.json')).then(l => tips = l).catch(e => { job = null; throw e; });
 export const tipOf = name => tips?.find(x => key(x.n) === key(name));
 export const another = () => { turn++; };
 const noise = /^(\[?no label\]?|unknown|self.?released|independent|distrokid|cd baby|tunecore|believe|the orchard|ditto|awal|amuse|recordjet|various)\b|^\d+$|\b(universal|sony|warner|emi|bmg|virgin|capitol|columbia|atlantic|interscope|polydor)\b/i;

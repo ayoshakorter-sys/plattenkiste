@@ -172,7 +172,7 @@ function drawSide() {
     ${L.crates().map(p => item('#/crate/' + p.id, L.crateName(p), I.crate, html`data-drop="${p.id}"`))}${S.smarts().map(p => item('#/smart/' + p.id, S.smartName(p), I.smart))}
     ${L.crates().length + S.smarts().length ? '' : html`<button class="ghost" data-act="new-crate">Erste Crate anlegen</button>`}
     <h2>Playlists</h2>${favT.size ? item('#/favorites', 'Favoriten', I.star) : ''}${L.plainPlaylists().map(p => item('#/playlist/' + p.id, p.name, I.list, L.editable(p) ? html`data-drop="${p.id}"` : ''))}
-    ${Ei.newer ? html`<a class="neuv" href="${Ei.GUIDE}#neu" target="_blank" rel="noopener">Version ${Ei.newer} laden</a>` : ''}<div class="foot">${lib.progress ? `Lade Alben: ${lib.progress[0]} von ${lib.progress[1]}` : W.own.busy ? W.own.busy : L.stuck() ? stuckText() : lateText() || (genres.pending ? `Genres: noch ${genres.pending} Künstler` : lib.me?.name)}${gear}</div>`;
+    ${!Ei.update ? '' : Ei.update.s === 'dmg' ? html`<a class="neuv" href="${Ei.GUIDE}#neu" target="_blank" rel="noopener">Version ${Ei.update.version} laden</a>` : html`<button class="neuv" data-act="update-now">Jetzt auf ${Ei.update.version} wechseln</button>`}<div class="foot">${lib.progress ? `Lade Alben: ${lib.progress[0]} von ${lib.progress[1]}` : W.own.busy ? W.own.busy : L.stuck() ? stuckText() : lateText() || (genres.pending ? `Genres: noch ${genres.pending} Künstler` : lib.me?.name)}${gear}</div>`;
   const tab = { smart: 'crates', crate: 'crates', crates: 'crates', playlist: 'playlists', playlists: 'playlists', search: 'search', home: 'home', start: 'home' }[route[0]] || 'library';
   $('#tabs').innerHTML = html`${TABS.map(([r, t, ic]) => html`<a href="#/${r}" class="${tab === r ? 'on' : ''}">${ic}<span>${t}</span>${r === 'library' && neu.n ? dot : ''}</a>`)}`;
 }
@@ -1503,8 +1503,9 @@ const ACT = {
   login: () => sp.login(),
   setup: b => { Ei.open(b.dataset.v); shell(); $('main.login')?.scrollTo(0, 0); },
   'setup-copy': b => copy(b.dataset.v),
-  'setup-login': () => { const id = Ei.readField(); if (!id) return; Ei.setId(id); return enter(); },
-  'setup-default': () => { Ei.keepId(); return enter(); },
+  'setup-login': () => { const id = Ei.readField(); if (!id) return; Ei.setId(id); Ei.newcomer(); return enter(); },
+  'setup-default': () => { Ei.keepId(); Ei.newcomer(); return enter(); },
+  help: () => { dlg.close(); openWeb(Ei.GUIDE + '#spotify'); }, 'update-now': () => Ei.restart(),
   second: () => { dlg.innerHTML = Ei.second(); dlg.returnValue = ''; dlg.showModal(); },
   retry: () => render(), back: () => history.length > 1 ? history.back() : (location.hash = '#/home'),
   play: b => {
@@ -1693,7 +1694,7 @@ const ACT = {
   'dlg-cancel': () => dlg.close(),
   settings: (b, x, y) => openMenu(x, y, [{ title: lib.synced ? 'Abgeglichen: ' + ago(lib.synced) : lib.me?.name || 'Plattenkiste' }, { t: 'Jetzt synchronisieren', do: () => { toast('Synchronisiere …'); return syncNow(true); } }, { t: 'Startseite anpassen …', do: () => { location.hash = '#/start'; } }, { t: 'Auflegen: nach Tempo und Tonart', do: () => { location.hash = '#/dj'; } }, { t: prefs.tempo === false ? 'Tempo und Tonart anzeigen' : 'Tempo und Tonart ausblenden', do: () => { prefs.tempo = prefs.tempo === false; savePrefs(); render(true); } }, { t: 'Aus Apple Musik importieren …', do: () => { location.hash = '#/import'; } }, W.connected() ? { t: `Discogs: ${W.own.user}`, do: () => { location.hash = '#/shelf'; } } : { t: 'Discogs verbinden …', do: () => ACT['dg-connect']() }, L.doubles().length && { t: `Doppelte Alben aufräumen (${L.doubles().length}) …`, do: () => { location.hash = '#/doubles'; } }, '-', { t: 'Genres und Notizen sichern …', do: exportGenres }, { t: 'Backup importieren …', do: importGenres }, '-',
     { t: 'Spotify-Verbrauch heute …', do: () => { const u = Object.entries(sp.usage()).sort((a, b) => b[1] - a[1]); return ask(`${u.reduce((n, x) => n + x[1], 0)} Anfragen heute`, { text: (u.map(([k, n]) => `${k}: ${n}`).join(', ') || 'Noch keine.') + '. Spotify zählt Mac und iPhone zusammen und nennt keine genaue Grenze.' + (L.waiting() ? ` Noch nicht bei Spotify angekommen: ${L.waiting()} ${L.waiting() === 1 ? 'Änderung' : 'Änderungen'}. Das geht von selbst raus.` : ''), ok: 'Gut' }); } },
-    { t: 'Zweites Gerät einrichten …', do: () => ACT.second() }, { t: 'Quellen …', do: sourcesDialog }, { t: 'Abmelden', red: true, do: async () => { if (await ask('Abmelden?', { text: 'Der lokale Cache und eigene Genres, Notizen und die Warteschlange auf diesem Gerät werden gelöscht. Crates bleiben in Spotify.', ok: 'Abmelden', red: true })) { sp.forget(); ['pk.discogs', 'pk.ticketmaster', 'pk.gesucht'].forEach(k => localStorage.removeItem(k)); await db.clear(); location.reload(); } } }]),
+    { t: 'Zweites Gerät einrichten …', do: () => ACT.second() }, { t: 'Hilfe und Funktionen …', do: () => openWeb(Ei.GUIDE) }, { t: 'Quellen …', do: sourcesDialog }, { t: 'Abmelden', red: true, do: async () => { if (await ask('Abmelden?', { text: 'Der lokale Cache und eigene Genres, Notizen und die Warteschlange auf diesem Gerät werden gelöscht. Crates bleiben in Spotify.', ok: 'Abmelden', red: true })) { sp.forget(); ['pk.discogs', 'pk.ticketmaster', 'pk.gesucht'].forEach(k => localStorage.removeItem(k)); await db.clear(); location.reload(); } } }]),
 };
 // Fehlt ein Cover im offenen Archiv, kommt der Platzhalter
 document.addEventListener('error', e => { const x = e.target; if (x.matches?.('img.cover')) { broken.set(x.getAttribute('src'), Date.now() + 6e5); const o = document.createElement('template'); o.innerHTML = blank(x.className.replace(/\bcover\b| ph( ph\d)?/g, '').trim(), x.dataset.n || ''); x.replaceWith(o.content); } }, true);
@@ -1796,7 +1797,15 @@ async function syncNow(force, old = FRESH) {
   if (IS_APP) document.body.classList.add('macapp');
   addEventListener('pk:logout', e => { shell(); toast(e.detail || 'Bitte melde dich neu bei Spotify an.'); });
   if (sp.loggedIn()) Ei.keepId();
-  if (!shell()) { if (err) toast(err.message); return; }
+  const da = shell(); Ei.ready();
+  // Neue Fassung der Mac-App: lädt im Hintergrund und kommt beim nächsten Start, oder sobald die App eine halbe Stunde unbenutzt ist
+  if (IS_APP) {
+    let used = Date.now(); const fresh = () => Ei.checkUpdate().then(y => { if (y && $('#side')) drawSide(); });
+    for (const t of ['focus', 'blur', 'pointerdown', 'keydown']) addEventListener(t, () => { used = Date.now(); }, true);
+    setTimeout(fresh, 8000); setInterval(fresh, 6 * 36e5);
+    setInterval(() => { if (P.player.playing) used = Date.now(); else if (Ei.update?.s === 'bereit' && !document.hasFocus() && !dlg.open && Date.now() - used > 18e5) Ei.restart(); }, 60000);
+  }
+  if (!da) { if (err) toast(err.message); return; }
   // Hat ein Album seine Spotify-Nummer bekommen, wandern eigene Angaben mit
   L.onLink(async (a, b) => { if (genres.overrides[a] && !genres.overrides[b]) { await genres.set(b, genres.overrides[a]); await genres.set(a, null); } if (notes.of(a) && !notes.of(b)) { await notes.set(b, notes.of(a)); await notes.set(a, ''); } for (const [k, v] of Object.entries(W.own.marks[a] || {})) await W.mark(b, k, v); });
   L.onFlush(() => { if ($('#side')) { if (idle()) render(true); else drawSide(); } }, e => toast(e.message));
@@ -1804,7 +1813,7 @@ async function syncNow(force, old = FRESH) {
   if (route[0] === 'queue') openQueue();
   const send = () => { if (!document.hidden && sp.loggedIn()) L.flush().catch(() => {}); else if (document.hidden && sp.loggedIn() && H.unsent(Date.now() - 36e5).length) sharePlays().catch(() => {}); }; send(); addEventListener('online', send); document.addEventListener('visibilitychange', send); // Gemerktes gleich abschicken
   guard(() => syncNow());
-  const fresh = () => Ei.checkVersion().then(y => { if (y && $('#side')) drawSide(); }); setTimeout(fresh, 8000); setInterval(fresh, 864e5);
+  if (Ei.isNew()) { dlg.innerHTML = Ei.welcome(); dlg.returnValue = ''; dlg.showModal(); }
   setTimeout(() => { Ke.check().catch(e => console.warn(e.message)); Le.pullLeute(() => { if (['home', 'releases'].includes(route[0]) && idle()) render(true); }).catch(e => console.warn(e.message)); }, 25000); // ganz am Ende, das hat keine Eile
   // Zurück aus einer anderen App oder vom Handy: nachsehen, ob dort etwas dazukam
   const again = ms => { if (!document.hidden && sp.loggedIn() && lib.albums.length && !sp.resting() && Date.now() - Math.max(lib.synced, lib.tried) > ms) syncNow(false, ms).catch(e => console.warn(e.message)); };

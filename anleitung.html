@@ -3,39 +3,74 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Plattenkiste einrichten</title>
-<meta name="description" content="So bekommst du die Plattenkiste auf deinen Mac und dein iPhone.">
-<meta property="og:title" content="Plattenkiste einrichten">
-<meta property="og:description" content="So bekommst du die Plattenkiste auf deinen Mac und dein iPhone.">
-<meta property="og:image" content="https://ayoshakorter-sys.github.io/plattenkiste/icons/icon-512.png">
+<title>Plattenkiste</title>
+<meta name="description" content="Stöbere in deinen Spotify-Alben wie im Plattenladen, entdecke Labels und Konzerte in Berlin.">
+<meta property="og:title" content="Plattenkiste">
+<meta property="og:description" content="Stöbere in deinen Spotify-Alben wie im Plattenladen, entdecke Labels und Konzerte in Berlin.">
+<meta property="og:image" content="https://ayoshakorter-sys.github.io/plattenkiste/bilder/konzerte-mac.jpg">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<style>
-:root{color-scheme:light dark;--bg:#fff;--text:#1d1d1f;--sub:#6e6e73;--line:#0000001a;--fill:#f5f5f7;--pill:#e8e8ed;--tint:#d9203e;--solid:#e0213f}
-@media(prefers-color-scheme:dark){:root{--bg:#1c1c1e;--text:#f5f5f7;--sub:#a1a1a6;--line:#ffffff1f;--fill:#2a2a2c;--pill:#3a3a3d;--tint:#ff5168}}
-*{box-sizing:border-box}html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-body{margin:0;background:var(--bg);color:var(--text);font:17px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
-main{max-width:640px;margin:0 auto;padding:56px 24px 96px}
-h1,h2,h3,p,ol{margin:0}a{color:var(--tint)}:focus-visible{outline:3px solid color-mix(in srgb,var(--tint) 55%,transparent);outline-offset:3px;border-radius:6px}
-header img{width:88px;border-radius:20px;display:block;margin-bottom:20px}h1{font-size:34px;line-height:1.15;letter-spacing:-.01em}header p{color:var(--sub);font-size:19px;margin-top:10px}
-.btn{display:inline-block;background:var(--solid);color:#fff;font-weight:600;text-decoration:none;padding:12px 24px;border-radius:10px}
-.act{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;margin-top:24px}.act small{color:var(--sub);font-size:15px}
-section{border-top:1px solid var(--line);margin-top:48px;padding-top:32px}h2{font-size:24px;line-height:1.25;scroll-margin-top:24px}h2+p{margin-top:8px}section>p{color:var(--sub)}section>p b{color:var(--text)}
-ol{list-style:none;padding:0;margin-top:22px;counter-reset:s}li{counter-increment:s;position:relative;padding:0 0 22px 44px}li:last-child{padding-bottom:0}li::before{content:counter(s);position:absolute;left:0;top:-1px;width:28px;height:28px;border-radius:50%;background:var(--pill);display:grid;place-items:center;font-weight:600;font-size:15px}
-li .btn{margin-top:10px}
-.cp{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--fill);border-radius:10px;padding:9px 9px 9px 14px;margin-top:10px}.cp span{min-width:0}.cp small{display:block;color:var(--sub);font-size:13px}.cp code{font:14px/1.4 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
-.cp button{font:inherit;font-size:15px;font-weight:600;color:var(--tint);background:var(--pill);border:0;border-radius:8px;padding:0 14px;min-height:40px;min-width:92px;cursor:pointer;flex:none}
-details{border-bottom:1px solid var(--line)}details:first-of-type{margin-top:16px}summary{padding:14px 0;font-weight:600;cursor:pointer}details p{color:var(--sub);padding-bottom:16px}
-</style>
+<link rel="stylesheet" href="seite.css">
 </head>
 <body>
 <main>
 <header>
 <img src="icons/icon-512.png" alt="">
-<h1>Plattenkiste einrichten</h1>
-<p>Deine Spotify-Alben zum Stöbern wie im Plattenladen, auf dem Mac und dem iPhone.</p>
-<div class="act"><a class="btn" href="https://github.com/ayoshakorter-sys/plattenkiste/releases/latest/download/Plattenkiste.dmg">Für den Mac laden</a><small>ab macOS 14, mit Spotify Premium</small></div>
+<h1>Was ist die Plattenkiste?</h1>
+<p>Eine App für Mac und iPhone, mit der du in deinen Spotify-Alben stöberst wie im Plattenladen. Die Musik läuft über Spotify. Neue Alben, Labels und Konzerte findest du hier.</p>
+<div class="act"><a class="btn" href="#einrichten">Jetzt einrichten</a><small>kostenlos, du brauchst Spotify Premium</small></div>
 </header>
+<figure class="breit"><img src="bilder/konzerte-mac.jpg" width="1600" height="1009" alt="Startseite auf dem Mac mit Konzerten deiner Künstler und Vorschlägen in Berlin"></figure>
+
+<section>
+<h2>Konzerte in Berlin</h2>
+<p>Die App kennt das Programm von Clubs, Konzerthäusern und Festivals in Berlin und vergleicht es mit deiner Musik.</p>
+<ul>
+<li><b>Deine Künstler</b><span>Hast du Alben von jemandem gespeichert, folgst du ihnen oder gibst du ihnen einen Stern, siehst du ihre Berliner Termine auf der Startseite.</span></li>
+<li><b>Tipps für dich</b><span>Konzerte von Leuten, die du noch nicht kennst, die aber zu deinem Geschmack passen. Kleine Läden kommen zuerst.</span></li>
+<li><b>Vorhören</b><span>Hör in die Bands des Abends oder Wochenendes rein und entscheide dann. Zu manchen ganz kleinen Bands gibt es noch keine Musik.</span></li>
+<li><b>Merken</b><span>Ein Tipp auf das Lesezeichen, und der Termin steht auf allen deinen Geräten. In den Kalender geht er auch.</span></li>
+</ul>
+<figure class="paar"><img src="bilder/konzerte-iphone.jpg" width="600" height="1298" loading="lazy" alt="Konzerttipps auf dem iPhone"><img src="bilder/player-iphone.jpg" width="600" height="1298" loading="lazy" alt="Player auf dem iPhone in der Farbe des Covers"></figure>
+</section>
+
+<section>
+<h2>Labels folgen</h2>
+<p>Folge einem Label, und seine neuen Platten erscheinen bei deinen Neuerscheinungen. Dazu schlägt dir die App unabhängige Labels vor, die zu deiner Musik passen, mit allem, was dort erschienen ist.</p>
+<figure class="breit"><img src="bilder/labels.jpg" width="1600" height="1009" loading="lazy" alt="Seite mit Label-Vorschlägen"></figure>
+</section>
+
+<section>
+<h2>Neue Musik finden</h2>
+<ul>
+<li><b>Neuerscheinungen</b><span>Neues von deinen Künstlern und Labels, nach Datum.</span></li>
+<li><b>Kritiken und Bestenlisten</b><span>Was Pitchfork, Musikexpress, Resident Advisor, Bandcamp Daily und ByteFM empfehlen, zum direkten Anhören.</span></li>
+<li><b>Genres und Länder</b><span>Wichtige Alben von Dubstep bis Bossa Nova, oder Brasilien in den Siebzigern.</span></li>
+<li><b>Vorschläge und Radio</b><span>Ähnliche Künstler und Alben, ausgehend von dem, was du hörst.</span></li>
+</ul>
+</section>
+
+<section>
+<h2>Deine Sammlung</h2>
+<ul>
+<li><b>Sortieren und filtern</b><span>Alben nach Künstler, Genre, Jahr oder Label. In Crates stellst du Alben zusammen wie in Plattenkisten.</span></li>
+<li><b>Künstlerseiten</b><span>Oben deine Alben, darunter alles andere, dazu die wichtigsten Platten und Infos zur Person.</span></li>
+<li><b>Echte Platten</b><span>Verbinde Discogs, fotografiere Strichcode oder Katalognummer und sieh, ob du die Platte schon hast.</span></li>
+<li><b>Zum Auflegen</b><span>Tempo und Tonart der Titel, Playlists lassen sich danach sortieren.</span></li>
+</ul>
+<figure class="breit"><img src="bilder/kuenstler.jpg" width="1600" height="1009" loading="lazy" alt="Künstlerseite auf dem Mac"></figure>
+</section>
+
+<section>
+<h2>Gleich auf allen Geräten</h2>
+<p>Speicherst du in der Plattenkiste ein Album, ist es auch in Spotify gespeichert, und umgekehrt. Playlists, Crates, Lieblinge, Labels, gemerkte Konzerte und dein Verlauf wandern über dein eigenes Spotify-Konto zwischen Mac und iPhone. Dafür legt die App dort ein paar private Playlists an. Lass sie einfach stehen.</p>
+</section>
+
+<section>
+<h2 id="einrichten">So richtest du sie ein</h2>
+<p>Einmal machen, dauert ein paar Minuten. Am besten fängst du am Computer an.</p>
+<div class="act"><a class="btn" href="https://github.com/ayoshakorter-sys/plattenkiste/releases/latest/download/Plattenkiste.dmg">Für den Mac laden</a><small>ab macOS 14</small></div>
+</section>
 
 <section>
 <h2>1. App auf den Mac holen</h2>
@@ -44,7 +79,7 @@ details{border-bottom:1px solid var(--line)}details:first-of-type{margin-top:16p
 <li>Lade die App mit dem Knopf oben und öffne <b>Plattenkiste.dmg</b>.</li>
 <li>Ziehe <b>Plattenkiste</b> auf den Ordner <b>Programme</b>.</li>
 <li>Öffne sie aus dem Ordner Programme. Der Mac meldet, dass er die App nicht überprüfen konnte. Klicke auf <b>Fertig</b>, nicht auf „In den Papierkorb legen“.</li>
-<li>Öffne <b>Systemeinstellungen</b> und dort <b>Datenschutz &amp; Sicherheit</b>. Weiter unten steht ein Hinweis zur Plattenkiste. Klicke auf <b>Dennoch öffnen</b> und bestätige mit deinem Passwort. Das ist nur beim ersten Mal nötig.</li>
+<li>Öffne <b>Systemeinstellungen</b> und dort <b>Datenschutz &amp; Sicherheit</b>. Weiter unten steht ein Hinweis zur Plattenkiste. Klicke auf <b>Dennoch öffnen</b> und bestätige mit deinem Passwort. Das ist nur beim ersten Mal nötig. <a href="#mac">Warum warnt der Mac?</a></li>
 </ol>
 </section>
 
@@ -87,8 +122,25 @@ details{border-bottom:1px solid var(--line)}details:first-of-type{margin-top:16p
 </section>
 
 <section>
+<h2 id="spotify">Warum es bei Spotify manchmal hakt</h2>
+<p>Ab und zu steht da <b>„Spotify macht gerade Pause“</b>. Dann ist nichts kaputt. Spotify erlaubt privaten Apps nur eine begrenzte Zahl von Anfragen und macht danach kurz zu.</p>
+<ul>
+<li><b>Am ersten Tag passiert das am ehesten</b><span>Da holt die App deine ganze Mediathek. Je mehr Alben du hast, desto länger dauert es. Danach wird es deutlich ruhiger.</span></li>
+<li><b>Einfach warten</b><span>Die App macht von selbst weiter, sobald Spotify wieder antwortet. Ständiges Neuladen verlängert die Pause eher.</span></li>
+<li><b>Stöbern geht trotzdem</b><span>Kritiken, Konzerte, Genres und Labels kommen aus anderen Quellen.</span></li>
+</ul>
+</section>
+
+<section>
+<h2 id="mac">Warum der Mac beim ersten Öffnen warnt</h2>
+<p>Dein Mac sagt beim ersten Mal, dass er die App nicht überprüfen konnte. Das macht er bei jeder App, die nicht bei Apple angemeldet ist, und diese Anmeldung kostet jedes Jahr Geld. Die Plattenkiste ist ein privates Projekt, der Programmcode ist <a href="https://github.com/ayoshakorter-sys/plattenkiste">offen einsehbar</a>.</p>
+<p>So öffnest du sie: auf <b>Fertig</b> klicken, dann <b>Systemeinstellungen</b>, <b>Datenschutz &amp; Sicherheit</b> und weiter unten <b>Dennoch öffnen</b>. Danach kommt die Warnung nicht mehr.</p>
+</section>
+
+<section>
 <h2 id="neu">Neue Version</h2>
-<p>Auf dem iPhone kommt sie von selbst. Auf dem Mac steht links unten „Version … laden“, sobald es eine gibt. Lade die App dann noch einmal hier, beende die Plattenkiste mit ⌘Q und ziehe die neue auf Programme. Wähle <b>Ersetzen</b>. Deine Daten bleiben erhalten.</p>
+<p>Konzerte, Kritiken und Bestenlisten werden zweimal am Tag erneuert. Auch Updates kommen von selbst, auf dem iPhone und auf dem Mac. Die App lädt sie im Hintergrund, beim nächsten Öffnen sind sie da.</p>
+<p>Nur ganz selten braucht der Mac eine frische App. Dann steht links unten „Version … laden“. Lade sie hier, beende die Plattenkiste mit ⌘Q, ziehe die neue auf Programme und wähle <b>Ersetzen</b>. Deine Daten bleiben erhalten.</p>
 <div class="act"><a class="btn" href="https://github.com/ayoshakorter-sys/plattenkiste/releases/latest/download/Plattenkiste.dmg">Neueste Version laden</a></div>
 </section>
 
@@ -97,7 +149,7 @@ details{border-bottom:1px solid var(--line)}details:first-of-type{margin-top:16p
 <details><summary>„INVALID_CLIENT: Invalid client“</summary><p>Die Client ID stimmt nicht. Kopiere sie noch einmal aus dem Dashboard und wähle in der App „Andere Client ID verwenden“.</p></details>
 <details><summary>„Invalid redirect URI“</summary><p>Eine der beiden Adressen aus Schritt 2 fehlt oder ist anders geschrieben. Öffne im Dashboard deine App, dann Basic Information und Edit, und kopiere beide Adressen noch einmal hinein.</p></details>
 <details><summary>„Dieses Spotify-Konto passt nicht zu dieser Client ID“</summary><p>Du bist im Browser mit einem anderen Spotify-Konto angemeldet als im Dashboard. Melde dich auf spotify.com ab und in der App neu an.</p></details>
-<details><summary>„Spotify macht gerade Pause“</summary><p>Spotify erlaubt nur eine bestimmte Zahl von Anfragen. Das passiert am ehesten am ersten Tag und geht von selbst vorbei. Stöbern kannst du trotzdem.</p></details>
+<details><summary>„Spotify macht gerade Pause“</summary><p>Spotify erlaubt nur eine bestimmte Zahl von Anfragen. Das passiert am ehesten am ersten Tag und geht von selbst vorbei. Stöbern kannst du trotzdem. <a href="#spotify">Mehr dazu</a></p></details>
 <details><summary>Auf dem iPhone spielt nichts</summary><p>Öffne die Spotify-App, starte dort kurz einen Titel und geh zurück in die Plattenkiste.</p></details>
 <details><summary>Der Mac lässt die App nicht öffnen</summary><p>„Dennoch öffnen“ erscheint erst, wenn du die App einmal vergeblich geöffnet hast, und verschwindet nach etwa einer Stunde wieder. Öffne sie dann einfach noch einmal. Der Hinweis kommt, weil die App nicht bei Apple geprüft wurde. Der Programmcode ist <a href="https://github.com/ayoshakorter-sys/plattenkiste">offen einsehbar</a>.</p></details>
 <details><summary>Kein Mac?</summary><p>Am Computer läuft die Plattenkiste auch in Chrome, unter derselben Adresse wie auf dem iPhone. Richte sie dort genauso ein.</p></details>
@@ -105,7 +157,7 @@ details{border-bottom:1px solid var(--line)}details:first-of-type{margin-top:16p
 
 <section>
 <h2>Gut zu wissen</h2>
-<p>Deine Anmeldung, Notizen und Einstellungen bleiben auf deinem Gerät. Crates und Lieblinge liegen als private Playlists in deinem eigenen Spotify-Konto, so sind Mac und iPhone gleich. Niemand sonst sieht sie. Konzerte zeigt die App bisher nur für Berlin.</p>
+<p>Deine Anmeldung, Notizen und Einstellungen bleiben auf deinem Gerät. Crates und Lieblinge liegen als private Playlists in deinem eigenen Spotify-Konto, so sind Mac und iPhone gleich. Niemand sonst sieht sie.</p>
 </section>
 </main>
 <script>

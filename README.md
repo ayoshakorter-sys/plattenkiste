@@ -4,9 +4,11 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 
 **Mac-App:** `native/build.sh` baut `Plattenkiste.app` und installiert sie nach `/Applications` (braucht nur die Command Line Tools). Nach Änderungen am Code erneut ausführen.
 
-**Für Freunde:** [Anleitung](https://ayoshakorter-sys.github.io/plattenkiste/anleitung.html) (`anleitung.html`). Jeder legt sich einen eigenen Spotify-Zugang an, die Schritte zeigt die App beim ersten Start (`js/einrichten.js`). Die Mac-App zum Laden baut `zsh native/dmg.sh`, danach mit `gh release create v3.3 Plattenkiste.dmg` hochladen. Der Dateiname muss gleich bleiben, der Link zeigt immer auf die neueste Version.
+**Für Freunde:** [Erklärung und Anleitung](https://ayoshakorter-sys.github.io/plattenkiste/anleitung.html) (`anleitung.html`, `seite.css`). Jeder legt sich einen eigenen Spotify-Zugang an, die Schritte zeigt die App beim ersten Start (`js/einrichten.js`). Die Bilder in `bilder/` zeigen eine erfundene Mediathek.
 
-**Version:** steht nur in `version.json`. Die Mac-App vergleicht sie einmal am Tag mit der auf GitHub und bietet eine neuere zum Laden an. Deshalb die Release-Datei hochladen, bevor `version.json` online geht.
+**Neue Version veröffentlichen:** `version` und `build` in `version.json` und `CACHE` in `sw.js` hochzählen, alles committen, dann `zsh native/release.sh`. Das Skript setzt den Tag, lädt `Plattenkiste.dmg` hoch und schiebt zuletzt `main`.
+
+**Automatische Updates:** iPhone über `sw.js`. Die Mac-App (`Update` in `native/main.swift`) sieht alle sechs Stunden in `version.json` nach, lädt geänderte Dateien des Tags, prüft sie gegen `dateien.json` und nimmt sie ab dem nächsten Start (oder nach einer halben Stunde ohne Benutzung). Meldet sich eine neue Fassung nicht, gilt wieder die mitgelieferte. `native` in `version.json` nennt den kleinsten Build der App, mit dem die Oberfläche läuft: nur erhöhen, wenn sie etwas Neues aus `main.swift` braucht. Ältere Apps zeigen dann „Version … laden“.
 
 **Browser-Version:** Doppelklick auf `start.command`, dann http://127.0.0.1:5173/. Nicht gleichzeitig mit der Mac-App, beide nutzen Port 5173.
 
