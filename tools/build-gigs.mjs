@@ -26,7 +26,7 @@ async function musicbrainz() {
 }
 const from = day(0), kept = s => old.filter(x => x.s === s && (x.e || x.d) >= from);
 async function source(s, f) {
-  const was = kept(s); try { const l = await f(); if (!l.length && was.length > 3) throw Error('nichts gefunden, Seite umgebaut?'); console.log(s.padEnd(16), l.length); return l; }
+  const was = kept(s); if (KLUBS[s]?.selten && was.length && new Date().getUTCHours() > 11) { console.log(s.padEnd(16), was.length, 'vom Morgen'); return was; } try { const l = await f(); if (!l.length && was.length > 3) throw Error('nichts gefunden, Seite umgebaut?'); console.log(s.padEnd(16), l.length); return l; }
   catch (e) { console.log(s.padEnd(16), 'FEHLER:', e.message, '- behalte', was.length); return was; }
 }
 // Fehlt nur das Line-up (Seite umgebaut), bleibt das vom letzten Mal
