@@ -1,13 +1,16 @@
-// Baut data/gigs.json: kommende Konzerte in Berlin von den Seiten der Clubs (tools/klubs.mjs) und aus MusicBrainz (CC0).
+// Baut data/gigs.json: kommende Konzerte in Berlin von den Seiten der Clubs (tools/klubs.mjs), Clubnächte mit Line-up (tools/nacht.mjs, c: 1) und MusicBrainz (CC0).
 // Aufruf: node tools/build-gigs.mjs (täglich genügt). Fällt eine Quelle aus, bleibt ihr letzter Stand.
 import { readFile, writeFile } from 'node:fs/promises';
 import { KLUBS, read } from './klubs.mjs';
 import { FESTIVALS, readFestival } from './festivals.mjs';
 import { acts } from '../js/acts.js';
 import { addGenres } from './gig-genres.mjs';
+import { NAECHTE, readNacht } from './nacht.mjs';
+import { bare } from '../js/shard.js';
 const FILE = new URL('../data/gigs.json', import.meta.url), UA = 'Plattenkiste/2.6 (private music library app)', sleep = ms => new Promise(r => setTimeout(r, ms)), day = plus => new Date(Date.now() + plus * 864e5).toISOString().slice(0, 10);
 const old = JSON.parse(await readFile(FILE, 'utf8').catch(() => '[]'));
-async function page(u, optional) {
+const got = new Map(), page = (u, optional) => got.get(u) || got.set(u, load(u, optional)).get(u); // Konzerte und Nächte desselben Hauses stehen oft auf einer Seite
+async function load(u, optional) {
   let why; for (let i = 0; i < 3; i++) { if (i) await sleep(4000 * i); const r = await fetch(u, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(30000) }).catch(e => ({ ok: false, status: e.message })); if (r.ok) return r.text(); why = r.status; if ([401, 403, 404, 410].includes(why)) break; }
   if (optional) return ''; throw Error(why);
 }
@@ -28,20 +31,23 @@ async function source(s, f) {
 }
 // Fehlt nur das Line-up (Seite umgebaut), bleibt das vom letzten Mal
 const festival = async k => { const l = await readFestival(k, page); for (const g of l) if (!g.a.length) g.a = kept(k).find(x => x.d === g.d)?.a || []; return l; };
-const lists = await Promise.all([...Object.keys(KLUBS).map(k => source(k, () => read(k, page))), ...Object.keys(FESTIVALS).map(k => source(k, () => festival(k))), source('mb', musicbrainz)]);
+const lists = await Promise.all([...Object.keys(NAECHTE).map(k => source(k, () => readNacht(k, page, old))), ...Object.keys(KLUBS).map(k => source(k, () => read(k, page))), ...Object.keys(FESTIVALS).map(k => source(k, () => festival(k))), source('mb', musicbrainz)]);
 // Derselbe Abend aus zwei Quellen: der erste (das Haus selbst) bleibt und übernimmt, was der zweite mehr weiß
 const days = new Map(), out = [], hall = s => (s || '').toLowerCase().replace(/[^a-zäöüß0-9]/g, '').slice(0, 6);
 // Sammelstellen nennen denselben Abend oft anders („Dustown XVIII“ statt „Dustown Fest“): hat das Haus an dem Tag genau ein Konzert, ist es das
-const only = (l, g) => { const h = g.s === 'mb' && g.p ? l.filter(x => x.s !== 'mb' && x.s !== 'dib' && hall(x.p) === hall(g.p)) : []; return h.length === 1 ? h[0] : null; };
+const only = (l, g) => { const h = g.s === 'mb' && g.p ? l.filter(x => !x.c && x.s !== 'mb' && x.s !== 'dib' && hall(x.p) === hall(g.p)) : []; return h.length === 1 ? h[0] : null; };
+const place = (x, g) => !x.p || !g.p || hall(x.p) === hall(g.p) || g.s === 'dib', hour = x => +x.h.slice(0, 2) + (x.h < '08' ? 24 : 0);
+// Konzert am Abend und Clubnacht danach bleiben zwei Einträge, auch wenn jemand auf beiden spielt. Dieselbe Nacht ist es bei gleicher Seite, gleichem Namen oder zwei gemeinsamen Namen
+const same = (x, g, mine) => { const both = acts(x).filter(k => mine.includes(k)).length; return !x.c === !g.c ? place(x, g) && both > 0 : x.u === g.u || (place(x, g) && !(x.h && g.h && Math.abs(hour(x) - hour(g)) > 2) && (both > 1 || bare(x.n) === bare(g.n))); };
 for (const g of lists.flat()) {
   if (g.f) { if (g.s !== 'mb' || !out.some(x => x.f && x.d === g.d && hall(x.n) === hall(g.n))) out.push(g); continue; } // Festivals stehen für sich
-  const l = days.get(g.d) || days.set(g.d, []).get(g.d), mine = acts(g), twin = l.find(x => x.s !== g.s && (!x.p || !g.p || hall(x.p) === hall(g.p) || g.s === 'dib') && acts(x).some(k => mine.includes(k))) || only(l, g);
+  const l = days.get(g.d) || days.set(g.d, []).get(g.d), mine = acts(g), twin = l.find(x => x.s !== g.s && same(x, g, mine)) || only(l, g);
   if (!twin) { l.push(g); out.push(g); continue; }
-  if (!twin.a.length && g.a.length) twin.a = g.a; if (g.t) Object.assign(twin, { t: g.t, tu: g.u }); twin.h ||= g.h; twin.p ||= g.p;
+  if (g.a.length > twin.a.length && (!twin.a.length || g.c)) twin.a = g.a; if (g.c || twin.c) { twin.c = 1; delete twin.x; } else if (g.x) twin.x ||= g.x; if (g.t) Object.assign(twin, { t: g.t, tu: g.u }); twin.h ||= g.h; twin.p ||= g.p;
 }
 // Die Häuser nennen ein Festival oft noch einmal je Tag, ohne Namen („DESERTFEST“): dann genügt der Festival-Eintrag
 const core = n => n.toLowerCase().replace(/[^a-zäöüß ]/g, '').replace(/\b(festival|berlin|open air)\b/g, '').replace(/ /g, ''), fests = out.filter(x => x.f), again = g => !g.f && !g.a.length && !g.x && core(g.n) && fests.some(f => g.d >= f.d && g.d <= f.e && (core(f.n) === core(g.n) || (core(g.n).length > 4 && core(f.n).includes(core(g.n)))));
 for (let i = out.length; i--;) if (again(out[i])) out.splice(i, 1);
 out.sort((a, b) => (a.d + a.h).localeCompare(b.d + b.h) || a.p.localeCompare(b.p)); if (!out.length) throw Error('gar nichts gefunden, die alte Datei bleibt');
 await addGenres(out).catch(e => console.log('Genres:', e.message)); // ohne Genres ist die Liste trotzdem gut
-await writeFile(FILE, JSON.stringify(out)); console.log('Konzerte:', out.length, 'an', new Set(out.map(x => x.p)).size, 'Orten');
+await writeFile(FILE, JSON.stringify(out)); console.log('Konzerte:', out.filter(x => !x.c).length, 'Clubnächte:', out.filter(x => x.c).length, 'davon mit Line-up:', out.filter(x => x.c && x.a.length).length, 'an', new Set(out.map(x => x.p)).size, 'Orten');

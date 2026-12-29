@@ -58,7 +58,7 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - Seitenmenü: `NAV` und `DIG` in `js/app.js`, verwandte Seiten sind Reiter (`GROUPS`)
 - `js/grob.js`: grobe Genres (Ambient, Folk, Indie …) für den Filter oben rechts bei Künstlern und Alben
 - Lautstärke: `volume()` in `js/player.js` regelt dieses Gerät oder das gewählte Spotify-Connect-Gerät
-- `js/concerts.js`, `js/acts.js`, `data/gigs.json`: Konzerte in Berlin aus den Programmen der Clubs (`tools/klubs.mjs`), von Digital in Berlin und MusicBrainz (`node tools/build-gigs.mjs`), mit eigenem Schlüssel auch aus Ticketmaster. Fällt eine Quelle aus, bleibt ihr letzter Stand. Der Vergleich mit den eigenen Künstlern läuft nur auf dem Gerät
+- `js/concerts.js`, `js/acts.js`, `data/gigs.json`: Konzerte in Berlin aus den Programmen der Clubs (`tools/klubs.mjs`), Clubnächte mit Line-up (`tools/nacht.mjs`, Einträge mit `c: 1`), von Digital in Berlin und MusicBrainz (`node tools/build-gigs.mjs`), mit eigenem Schlüssel auch aus Ticketmaster. Fällt eine Quelle aus, bleibt ihr letzter Stand. Der Vergleich mit den eigenen Künstlern läuft nur auf dem Gerät
 - `.github/workflows/taeglich.yml`: holt Kritiken, Bestenlisten und Konzerte zweimal am Tag neu
 - `js/tv.js`: gibt die eigenen Künstler an WatchLog auf dem Fernseher weiter (Reiter „Musik“), nur Mac-App
 - `js/notes.js`: Notizen, nur lokal
