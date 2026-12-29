@@ -282,8 +282,8 @@ function mustBlock(id, name, real) {
   return row('Wichtige Alben', cards, { hint: 'Ausgewählt nach Bewertungen und Hörerzahlen bei MusicBrainz und ListenBrainz, die neuesten zuerst.' });
 }
 /** Ähnliche Künstler nach dem, was andere zusammen hören. Eigene stehen mit dabei und sind markiert */
-const likeBlock = id => { const l = (cachedSimilar(id) || []).map(x => { const own = L.artistId(x.name), i = own || x.id; return { id: i || '~' + x.name, name: x.name, img: (i && (lib.images[i] || face(i))) || x.img, own: !!(own && L.inLibrary(own)) }; });
-  return l.length > 3 ? html`<h2>Ähnliche Künstler</h2><div class="shelf faces" data-shelf="aehnlich">${l.map(a => html`<a class="facet" href="${artistUrl(a)}">${a.img ? cover(a.img, 'round') : html`<span class="cover round empty">${I.artist}</span>`}<span>${a.name}</span>${a.own ? html`<small>bei dir</small>` : ''}</a>`)}</div>` : ''; };
+const likeBlock = id => { const l = (cachedSimilar(id) || []).map(x => { const own = L.artistId(x.name), i = own || x.id; return { id: i || '~' + x.name, name: x.name, img: (i && (lib.images[i] || face(i))) || x.img, own: own && L.inLibrary(own) }; });
+  return l.length > 3 ? html`<h2>Ähnliche Künstler</h2><div class="shelf faces" data-shelf="aehnlich">${l.map(a => html`<a class="facet" href="${artistUrl(a)}">${a.img ? cover(a.img, 'round') : html`<span class="cover round empty">${I.artist}</span>`}<span>${a.name}</span>${a.own ? html`<small aria-label="In deiner Mediathek">${I.check}${a.own.count ? nAlb(a.own.count) : 'Gefolgt'}</small>` : ''}</a>`)}</div>` : ''; };
 async function artistDetail(id, put) {
   const loose = id.startsWith('~'), entry = L.inLibrary(id), known = !loose && entry; if (known && known.id !== id) return location.replace(artistUrl(known)); // derselbe Künstler unter einer zweiten Nummer
   const ids = L.artistIds(id); let name = loose ? id.slice(1) : known?.name || L.artistName(id);
