@@ -6,6 +6,7 @@ import * as N from './netz.js';
 import * as H from './history.js';
 import * as C from './catalog.js';
 import { scanImage, valid } from './barcode.js';
+import * as Z from './lesen.js';
 import { notes } from './notes.js';
 import { genres } from './genres.js';
 import { daily } from './home.js';
@@ -21,15 +22,15 @@ export function keller(ui) {
   const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 2 ? 'gerade eben' : m < 60 ? `vor ${m} Min.` : m < 1440 ? `vor ${Math.round(m / 60)} Std.` : `vor ${Math.round(m / 1440)} Tagen`; };
   const connect = text => empty('Erst Discogs verbinden', text, html`<button class="primary" data-act="dg-connect-here">Discogs verbinden</button>`);
 
-  // ---------- 1 Plattenladen ----------
-  const cam = { on: false, stream: null, last: '', n: 0, t: 0 }, shop = { busy: '', r: null, l: null, a: null, q: '', err: '' }; let past = null;
+  // ---------- 1 Platten scannen: Strichcode oder Katalognummer, schon in der Sammlung?, eintragen ----------
+  const cam = { on: false, stream: null, last: '', n: 0, t: 0 }, shop = { busy: '', foto: '', r: null, l: null, a: null, q: '', err: '' }; let past = null;
   const loadPast = async () => past ||= await db.get('scans').catch(() => null) || [];
   const canCam = () => !IS_APP && !!navigator.mediaDevices?.getUserMedia;
   function stopCam() { cam.stream?.getTracks().forEach(t => t.stop()); cam.stream = null; cam.on = false; clearTimeout(cam.timer); }
   async function startCam() {
     shop.err = ''; try { cam.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }); }
     catch (e) { throw new Error(e.name === 'NotAllowedError' ? 'Die Kamera ist nicht freigegeben. Erlaube sie in den Einstellungen oder tippe die Nummer unter dem Strichcode ein.' : 'Die Kamera lässt sich gerade nicht öffnen. Tippe die Nummer unter dem Strichcode ein.'); }
-    if (!here('scan')) return stopCam(); Object.assign(cam, { on: true, last: '', n: 0 }); Object.assign(shop, { r: null, l: null, a: null }); await render(true); look();
+    if (!here('scan')) return stopCam(); Object.assign(cam, { on: true, last: '', n: 0 }); Object.assign(shop, { r: null, l: null, a: null }); await render(true); look(); Z.vorladen().catch(() => {});
   }
   const cv = document.createElement('canvas'), detector = 'BarcodeDetector' in window ? new window.BarcodeDetector({ formats: ['ean_13', 'upc_a'] }) : null;
   async function look() {
@@ -43,6 +44,34 @@ export function keller(ui) {
     if (c && valid(c)) { cam.n = c === cam.last && Date.now() - cam.t < 2500 ? cam.n + 1 : 1; cam.last = c; cam.t = Date.now(); if (cam.n >= 2) { stopCam(); navigator.vibrate?.(60); return find(c).catch(e => toast(e.message)); } }
     cam.timer = setTimeout(look, 90);
   }
+  /** Der helle Rahmen im Kamerabild (style.css .cam b) als Bild in Graustufen */
+  function rahmen() {
+    const v = $('#camv'); if (!v?.videoWidth) return null; const vw = v.videoWidth, vh = v.videoHeight, bw = v.clientWidth || 4, bh = v.clientHeight || 3, k = Math.max(bw / vw, bh / vh), sw = bw * 0.84 / k, sh = bh * 0.34 / k, c = document.createElement('canvas'); c.width = 1000; c.height = Math.round(1000 * sh / sw);
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, c.width, c.height); const d = x.getImageData(0, 0, c.width, c.height), p = d.data, h = new Uint32Array(256);
+    for (let i = 0; i < p.length; i += 4) h[p[i] = Math.round(p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11)]++; const n = p.length / 4; let lo = 0, hi = 255, s = 0; while ((s += h[lo]) < n * .02) lo++; s = 0; while ((s += h[hi]) < n * .02) hi--;
+    const f = 255 / Math.max(30, hi - lo); for (let i = 0; i < p.length; i += 4) p[i] = p[i + 1] = p[i + 2] = (p[i] - lo) * f; x.putImageData(d, 0, 0); return c;
+  }
+  /** Nummer fotografieren: drei Bilder kurz nacheinander, eines davon ist meist scharf */
+  async function foto() {
+    if (!cam.on || shop.foto) return; shop.foto = 'Lese die Nummer …'; shop.err = ''; await render(true); const seen = [];
+    try {
+      for (let i = 0; i < 3 && cam.on; i++) {
+        const c = rahmen(); for (const nr of c ? await Z.lesen(c) : []) if (!seen.includes(nr)) { seen.push(nr); if (seen.length > 8) break; const l = await byNumber(nr); if (!cam.on) return; if (l.length) { shop.foto = ''; stopCam(); navigator.vibrate?.(60); return await waehle(l, nr); } }
+        await sleep(250);
+      }
+      shop.err = seen.length ? `Gelesen: „${seen.slice(0, 3).join('“, „')}“. Dazu finde ich keine Platte. Geh näher ran oder tippe die Nummer ein.` : 'Ich konnte keine Nummer lesen. Halte nur die Nummer in den Rahmen, nah und ohne Spiegelung.';
+    } finally { shop.foto = ''; if (here('scan')) await render(true); }
+  }
+  /** Platten mit genau dieser Katalognummer */
+  async function byNumber(nr) {
+    const k = Z.nackt(nr), eq = c => String(c || '').split(',').some(x => Z.nackt(x) === k); let fail = 0;
+    const d = W.connected() ? (await W.discogsCat(nr).catch(() => { fail++; return []; })).filter(x => eq(x.cat)) : []; if (d.length) return d.sort((a, b) => b.kinds.includes('vinyl') - a.kinds.includes('vinyl')).slice(0, 25);
+    const q = [...new Set([nr, k, nr.replace(/[\s.\-/]+/g, '').replace(/([A-Za-z])(\d)/, '$1 $2')])].map(x => `catno:"${x}"`).join(' OR '), m = await C.mb('release?' + new URLSearchParams({ query: q, limit: 25 }), 5); if (!m && (fail || !W.connected())) throw new Error('MusicBrainz antwortet gerade nicht. Bitte gleich noch einmal versuchen.');
+    return (m?.releases || []).map(x => ({ x, cat: (x['label-info'] || []).find(y => eq(y['catalog-number'])) })).filter(y => y.cat).map(({ x, cat }) => { const id = x['release-group']?.id, f = (x.media || []).map(y => y.format).filter(Boolean); return { mb: 1, id: x.id, title: x.title, artist: (x['artist-credit'] || []).map(c => c.name + (c.joinphrase || '')).join(''), year: +(x.date || '').slice(0, 4) || '', country: x.country || '', label: cat.label?.name || '', cat: cat['catalog-number'], img: id ? C.rgCover(id, 500) : '', rg: id ? C.rgId(id).slice(2) : '', formats: f, kinds: /vinyl/i.test(f.join()) ? ['vinyl'] : [] }; });
+  }
+  const asFound = r => ({ code: '', title: r.title, artist: r.artist, year: +r.year || 0, rg: r.rg || '', img: r.img, label: r.label, cat: r.cat, format: r.formats?.[0] || '', dg: r.mb ? null : r });
+  /** Eine Platte gleich zeigen, mehrere zur Wahl stellen */
+  async function waehle(l, nr) { Object.assign(shop, { q: nr, r: null, a: null, l: null, err: '' }); const one = new Set(l.map(x => who(x.artist) + '|' + twin(x.title))).size === 1; if (one) return show(asFound(l[0])); shop.l = l; shop.lt = `Welche ist es? Nummer ${nr}`; if (here('scan')) await render(true); }
   const code13 = q => { const d = q.replace(/[\s-]/g, ''); return /^\d{12,13}$/.test(d) && valid(d.padStart(13, '0')) ? d.padStart(13, '0') : ''; };
   async function byCode(code) {
     const alt = code[0] === '0' ? code.slice(1) : '', dg = async () => { if (!W.connected()) return []; const l = await W.discogsCode(alt || code); return l.length || !alt ? l : W.discogsCode(code); };
@@ -52,34 +81,49 @@ export function keller(ui) {
   }
   /** Kennt MusicBrainz nur die Platte bei Discogs, sucht der eigene Katalog nach dem Album */
   async function rgFor(r) { if (r.rg) return; const e = await C.artistEntry(r.artist).catch(() => null), x = e?.albums.find(y => twin(y.name) === twin(r.title)); if (x?.rg) r.rg = x.rg; }
-  async function price(r) { if (!r.dg || !W.connected()) return; r.price = await W.pressPrice(r.dg.id).catch(() => null); }
+  async function price(r) { if (!r.dg || !W.connected()) return; r.da = await W.inCollection(r.dg.id).catch(() => false); if (here('scan') && shop.r === r) render(true); r.price = await W.pressPrice(r.dg.id).catch(() => null); }
   async function remember(r) { const l = await loadPast(); past = [{ code: r.code || '', t: Date.now(), title: r.title, artist: r.artist, rg: r.rg, img: r.img, year: r.year, dg: r.dg }, ...l.filter(x => x.title !== r.title || x.artist !== r.artist)].slice(0, 60); await db.set('scans', past).catch(() => {}); }
   async function show(r) { await rgFor(r); shop.busy = ''; shop.r = r; if (here('scan')) await render(true); await remember(r); await price(r); if (here('scan')) render(true); }
   async function find(q) {
     q = q.trim(); if (!q) return; const code = code13(q); Object.assign(shop, { busy: code ? 'Suche die Platte …' : 'Suche …', r: null, l: null, a: null, q, err: '' }); await render(true);
     try {
-      if (code) { const r = await byCode(code); if (r) return await show(r); shop.err = 'Diesen Strichcode kennt noch niemand. Versuch es mit Titel oder Katalognummer.'; return; }
-      const [a, l] = await Promise.all([C.search(q).catch(() => null), W.connected() ? W.discogsWords(q).catch(() => null) : null]); shop.a = (a?.albums || a || []).slice(0, 14); shop.l = l || []; if (!shop.a.length && !shop.l.length) shop.err = 'Dazu habe ich nichts gefunden.';
+      if (code) { const r = await byCode(code); if (r) return await show(r); shop.err = 'Diesen Strichcode kennt noch niemand. Versuch es mit der Katalognummer oder dem Titel.'; return; }
+      if (/\d/.test(q) && q.length < 21) { const l = await byNumber(q).catch(() => []); if (l.length) { shop.busy = ''; return await waehle(l, q); } }
+      const [a, l] = await Promise.all([C.search(q).catch(() => null), W.connected() ? W.discogsWords(q).catch(() => null) : null]); shop.a = (a?.albums || a || []).slice(0, 14); shop.l = l || []; shop.lt = 'Vinyl bei Discogs'; if (!shop.a.length && !shop.l.length) shop.err = 'Dazu habe ich nichts gefunden.';
     } finally { shop.busy = ''; if (here('scan')) await render(true); }
   }
-  const albumId = r => { const o = L.ownedBy(r.artist, r.title); if (o) return o.id; if (!r.rg) return ''; const id = 'rg' + r.rg; if (!L.peek(id)) L.seed([{ id, rg: r.rg, uri: '', name: r.title, artists: [{ id: '', name: r.artist }], img: r.img, big: '', date: String(r.year || ''), year: r.year || 0, label: r.label || '', type: 'album', total: 0, added: '', tracks: null }]); return id; };
+  const seedOf = (r, id, uri, rg, img) => ({ id, ...(rg && { rg }), uri, name: r.title, artists: [{ id: '', name: r.artist }], img: r.img || img || '', big: '', date: String(r.year || ''), year: r.year || 0, label: r.label || '', type: 'album', total: 0, added: '', tracks: null });
+  const albumId = r => { const o = L.ownedBy(r.artist, r.title); if (o) return o.id; if (!r.rg) return ''; const id = 'rg' + r.rg; if (!L.peek(id)) L.seed([seedOf(r, id, '', r.rg)]); return id; };
   function found(r) {
     const id = albumId(r), mine = L.ownedBy(r.artist, r.title), has = W.has({ id: id || '-', name: r.title, artists: [{ name: r.artist }], type: '' }), kinds = Object.keys(has).map(k => W.KINDS[k]), p = r.price;
-    return html`<div class="fund"><a href="${id ? '#/album/' + id : '#/scan'}">${cover(r.img)}</a><div><p class="have ${kinds.length ? 'yes' : ''}">${kinds.length ? html`${I.check}Hast du schon: ${kinds.join(', ')}` : mine ? html`${I.check}Nur gestreamt, noch nicht als Platte` : 'Hast du noch nicht'}</p><h2>${r.title}</h2><div class="by">${artistLinks([{ id: '', name: r.artist }])}</div>
-      <p class="hint slim">${[r.year, r.label, r.dg?.cat, r.format].filter(Boolean).join(' · ')}</p>
-      ${r.dg ? p ? html`<p class="vsum">${p.price !== null ? html`<b>ab ${money(p.price, p.cur)}</b> ${num(p.n)} ${p.n === 1 ? 'Angebot' : 'Angebote'} für diese Pressung` : 'Diese Pressung bietet gerade niemand an.'} <a class="link" href="https://www.discogs.com/${p.n ? 'sell/release' : 'release'}/${+r.dg.id}" target="_blank" rel="noopener">Discogs</a></p>` : p === null ? '' : html`<p class="vsum">Frage den Preis ab …</p>` : W.connected() ? '' : html`<p class="hint slim">Mit <button class="link" data-act="dg-connect-here">Discogs</button> siehst du hier auch den Preis.</p>`}
-      <div class="row fbtns">${id ? html`<a class="chipb" href="#/album/${id}">${I.album}Zum Album</a><button class="chipb" data-act="needle" data-id="${id}">${I.disc}Reinhören</button><button class="chipb" data-act="scan-later" data-id="${id}">${I.clock}Noch hören</button>` : html`<button class="chipb" data-act="find" data-artist="${r.artist}" data-title="${r.title}">${I.search}Auf Spotify suchen</button>`}${has.vinyl ? '' : html`<button class="chipb" data-act="scan-own">${I.plus}Gekauft</button>`}</div></div></div>`;
+    const platte = kinds.length > 0 || r.da, st = (on, t) => html`<p class="have ${on ? 'yes' : ''}">${on ? I.check : I.plus}${t}</p>`;
+    return html`<div class="fund"><a href="${id ? '#/album/' + id : '#/scan'}">${cover(r.img, '', r.title)}</a><div>${st(platte, platte ? kinds.length ? `In deiner Sammlung: ${kinds.join(', ')}` : 'In deiner Sammlung' : 'Noch nicht in deiner Sammlung')}${st(!!mine, mine ? 'In deiner Mediathek' : 'Noch nicht in deiner Mediathek')}<h2>${r.title}</h2><div class="by">${artistLinks([{ id: '', name: r.artist }])}</div>
+      <p class="hint slim">${[r.year, r.label, r.dg?.cat || r.cat, r.format].filter(Boolean).join(' · ')}</p></div>
+      <div class="rein">${platte && mine ? '' : html`<button class="primary big" data-act="scan-rein" data-k="${platte ? 'm' : mine ? 's' : 'b'}" ${shop.rein ? html`disabled` : ''}>${shop.rein ? 'Trage ein …' : platte ? 'In die Mediathek' : mine ? 'In die Sammlung' : 'In Sammlung und Mediathek'}</button>${platte || mine ? '' : html`<div class="row"><button class="link" data-act="scan-rein" data-k="s">Nur Sammlung</button><button class="link" data-act="scan-rein" data-k="m">Nur Mediathek</button></div>`}`}
+      ${canCam() ? html`<button class="pill wide" data-act="scan-start">${I.scan}Nächste Platte</button>` : ''}
+      ${r.dg ? p ? html`<p class="vsum">${p.price !== null ? html`<b>ab ${money(p.price, p.cur)}</b> ${num(p.n)} ${p.n === 1 ? 'Angebot' : 'Angebote'} für diese Pressung` : 'Diese Pressung bietet gerade niemand an.'} <a class="link" href="https://www.discogs.com/${p.n ? 'sell/release' : 'release'}/${+r.dg.id}" target="_blank" rel="noopener">Discogs</a></p>` : p === null ? '' : html`<p class="vsum">Frage den Preis ab …</p>` : ''}
+      <div class="row fbtns">${id ? html`<a class="chipb" href="#/album/${id}">${I.album}Zum Album</a><button class="chipb" data-act="needle" data-id="${id}">${I.disc}Reinhören</button><button class="chipb" data-act="scan-later" data-id="${id}">${I.clock}Noch hören</button>` : html`<button class="chipb" data-act="find" data-artist="${r.artist}" data-title="${r.title}">${I.search}Auf Spotify suchen</button>`}</div></div></div>`;
   }
   async function scanView(put) {
-    await loadPast(); const line = (r, i, act) => html`<button class="irow" data-act="${act}" data-i="${i}">${cover(r.img)}<span class="tt"><span>${r.title}</span><small>${[r.artist, r.year, r.country, r.label, r.cat].filter(Boolean).join(' · ')}</small></span></button>`;
-    put(html`${head('Plattenladen', '', back())}<div class="lad">${cam.on ? html`<div class="cam"><video id="camv" playsinline muted autoplay></video><i></i></div><button class="pill wide" data-act="scan-stop">Kamera schließen</button>` : canCam() ? html`<button class="primary big" data-act="scan-start">${I.scan}Strichcode scannen</button>` : html`<p class="hint slim">Scannen geht mit der Kamera auf dem iPhone. Hier kannst du die Nummer eintippen.</p>`}
+    await loadPast(); const line = (r, i, act) => html`<button class="irow" data-act="${act}" data-i="${i}">${cover(r.img)}<span class="tt"><span>${r.title}</span><small>${[r.artist, r.year, r.country, r.label, r.cat, act === 'scan-pick' && r.formats?.slice(0, 2).join(', ')].filter(Boolean).join(' · ')}</small></span>${hatPlatte(r) ? html`<span class="hatp" title="In deiner Sammlung">${I.check}</span>` : ''}</button>`;
+    put(html`${head('Platten scannen', '', back())}<div class="lad">${cam.on ? html`<div class="cam"><video id="camv" playsinline muted autoplay></video><b></b><i></i>${shop.foto ? html`<span class="camt">${shop.foto}</span>` : ''}</div><p class="hint slim">Strichcode in den Rahmen halten, das geht von selbst. Ohne Strichcode die Katalognummer in den Rahmen nehmen (Rückseite, Rücken oder Label) und auslösen.</p><button class="primary big" data-act="scan-foto" ${shop.foto ? html`disabled` : ''}>Nummer fotografieren</button><button class="pill wide" data-act="scan-stop">Kamera schließen</button>` : shop.r ? '' : canCam() ? html`<button class="primary big" data-act="scan-start">${I.scan}Platte scannen</button><p class="hint slim">Strichcode oder Katalognummer. Du siehst sofort, ob du die Platte schon hast, und trägst sie sonst mit einem Tipp ein.</p>` : html`<p class="hint slim">Scannen geht mit der Kamera auf dem iPhone. Hier kannst du die Nummer eintippen.</p>`}
+      ${W.connected() ? '' : html`<p class="hint slim">Damit ich deine Sammlung kenne, muss Discogs auch auf diesem Gerät verbunden sein. Ohne merke ich mir Platten nur hier. <button class="link" data-act="dg-connect-here">Discogs verbinden</button></p>`}
       <label class="searchbox big">${I.search}<input id="scq" type="search" placeholder="Strichcode, Titel oder Katalognummer" value="${shop.q}" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-label="Platte suchen"></label></div>
       ${shop.busy ? html`<p class="hint">${shop.busy}</p>${spinner}` : ''}${shop.err ? html`<p class="hint">${shop.err}</p>` : ''}${shop.r ? found(shop.r) : ''}
-      ${shop.a?.length ? row('Alben', shop.a.map(a => { if (!L.peek(a.id) && !L.lib.byId.has(a.id)) L.seed([a]); return card(a, html`${artistNames(a)}<br>${a.year || ''}`); })) : ''}${shop.l?.length ? html`<h2>Vinyl bei Discogs</h2><div class="irows">${shop.l.map((r, i) => line(r, i, 'scan-pick'))}</div>` : ''}
+      ${shop.a?.length ? row('Alben', shop.a.map(a => { if (!L.peek(a.id) && !L.lib.byId.has(a.id)) L.seed([a]); return card(a, html`${artistNames(a)}<br>${a.year || ''}`); })) : ''}${shop.l?.length ? html`<h2>${shop.lt || 'Vinyl bei Discogs'}</h2><div class="irows">${shop.l.map((r, i) => line(r, i, 'scan-pick'))}</div>` : ''}
       ${!shop.busy && !shop.r && !shop.l && past.length ? html`<h2 class="rowh">Zuletzt angesehen<button class="link" data-act="scan-clear">Leeren</button></h2><div class="irows">${past.slice(0, 20).map((r, i) => line(r, i, 'scan-past'))}</div>` : ''}`);
     const v = $('#camv'); if (v && cam.stream && v.srcObject !== cam.stream) { v.srcObject = cam.stream; v.play().catch(() => {}); }
   }
-  async function bought() { const r = shop.r, a = { id: albumId(r), name: r.title, artists: [{ name: r.artist }], year: r.year, img: r.img }; if (r.dg && W.connected()) await W.addDiscogs(r.dg, a); else if (a.id) await W.mark(a.id, 'vinyl', true); else throw new Error('Diese Platte lässt sich ohne Discogs nicht eintragen.'); toast(r.dg && W.connected() ? 'In deiner Discogs-Sammlung' : 'Als Vinyl markiert'); render(true); }
+const hatPlatte = r => !!Object.keys(W.has({ id: L.ownedBy(r.artist, r.title)?.id || '-', name: r.title, artists: [{ name: r.artist }], type: '' })).length;
+  /** Eintragen. k: 's' Sammlung, 'm' Mediathek, 'b' beides. Klappt nur eins, bleibt das stehen und das andere wird genannt */
+  async function eintragen(k) {
+    const r = shop.r; if (!r || shop.rein) return; shop.rein = true; await render(true); const ok = [], bad = [];
+    try {
+      if (k !== 's') try { if (!L.ownedBy(r.artist, r.title)) { let id = albumId(r); if (!id) { const h = await W.findOne(r.artist, r.title, r.year); if (!h) throw new Error('auf Spotify finde ich sie nicht'); id = h.id; L.seed([seedOf(r, id, 'spotify:album:' + id, '', h.img)]); } if (!L.saved(id)) await L.toggleSaved(id); } ok.push('Mediathek'); } catch (e) { bad.push('Mediathek: ' + e.message); }
+      if (k !== 'm') try { const id = albumId(r), a = { id, name: r.title, artists: [{ name: r.artist }], year: r.year, img: r.img }; if (r.dg && W.connected()) { if (!await W.inCollection(r.dg.id).catch(() => false)) await W.addDiscogs(r.dg, a); r.da = true; ok.push('Sammlung'); } else if (id) { await W.mark(L.ownedBy(r.artist, r.title)?.id || id, 'vinyl', true); ok.push('Sammlung (nur auf diesem Gerät)'); } else throw new Error('ohne Discogs lässt sie sich nicht eintragen'); } catch (e) { bad.push('Sammlung: ' + e.message); }
+    } finally { shop.rein = false; if (here('scan')) await render(true); }
+    toast(bad.length ? (ok.length ? ok.join(' und ') + ' ist drin. ' : '') + bad.join('. ') : 'Eingetragen: ' + ok.join(' und '));
+  }
 
   // ---------- 2 Preisalarm ----------
   const link = x => `https://www.discogs.com/${x.n ? 'sell/release' : 'release'}/${+x.rel}`;
@@ -165,7 +209,7 @@ export function keller(ui) {
     leave: r => { if (r !== 'scan') stopCam(); if (r !== 'unheard') unMax = 40; if (r !== 'worth') sumOnce = false; }, submit: q => find(q),
     check: () => A.checkAlarms(() => { if (['home', 'alarm'].includes(route()[0]) && idle()) render(true); }),
     ACT: {
-      'scan-start': () => startCam(), 'scan-stop': () => { stopCam(); render(true); }, 'scan-pick': b => { const r = shop.l[+b.dataset.i]; return show({ code: '', title: r.title, artist: r.artist, year: +r.year || 0, rg: '', img: r.img, label: r.label, format: r.formats[0] || '', dg: r }); }, 'scan-past': b => { const r = { ...past[+b.dataset.i] }; delete r.price; return show(r); }, 'scan-clear': async () => { past = []; await db.set('scans', past); render(true); }, 'scan-later': b => ui.addLater(b.dataset.id), 'scan-own': () => bought(),
+      'scan-start': () => startCam(), 'scan-stop': () => { stopCam(); render(true); }, 'scan-pick': b => show(asFound(shop.l[+b.dataset.i])), 'scan-foto': () => foto(), 'scan-rein': b => eintragen(b.dataset.k), 'scan-past': b => { const r = { ...past[+b.dataset.i] }; delete r.price; return show(r); }, 'scan-clear': async () => { past = []; await db.set('scans', past); render(true); }, 'scan-later': b => ui.addLater(b.dataset.id),
       'alarm-check': () => A.checkAlarms(tick('alarm'), true), 'alarm-edit': (b, x, y) => { const k = b.dataset.key, i = A.alarms().find(z => z.key === k); ui.openMenu(x, y, [{ title: i.title || 'Preisalarm' }, { t: 'Preis ändern …', do: () => setAlarm(k, null, i.price, i.limit) }, i.rel && { t: 'Auf Discogs ansehen', do: () => ui.openWeb(link(i)) }, { t: 'Alarm löschen', red: true, do: async () => { await A.setAlarm(k, null); render(true); } }]); },
       'worth-count': () => { A.countWorth(W.own.discogs.map(d => d.id), tick('worth')).catch(e => toast(e.message)); render(true); }, 'worth-stop': () => A.stopCounting(),
       known: b => know([b.dataset.id]), 'known-page': () => know([...document.querySelectorAll('.unc .kn')].map(b => b.dataset.id)), 'un-more': () => { unMax += 60; render(true); }, 'week-next': async () => { pick = { w: week(), id: '', skip: Date.now() }; await render(true); },

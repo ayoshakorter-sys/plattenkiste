@@ -85,6 +85,12 @@ export async function searchDiscogs(artist, title, format) {
 const rowOf = x => ({ id: x.id, artist: (x.title.split(' - ')[0] || '').replace(/\s\(\d+\)$/, '').replace(/\*$/, ''), title: x.title.split(' - ').slice(1).join(' - ') || x.title, year: x.year || '', country: x.country || '', label: x.label?.[0] || '', cat: x.catno || '', img: x.cover_image || x.thumb || '', formats: x.format || [], kinds: kindsOf(x.format), master: x.master_id || 0 });
 /** Freie Suche nach Strichcode oder Worten (Titel, Künstler, Katalognummer) */
 export const discogsCode = async code => (await dg('/database/search?' + new URLSearchParams({ type: 'release', barcode: code, per_page: 10 }))).results.map(rowOf);
+/** Suche nach Katalognummer, in der üblichen Schreibweise und am Stück */
+export async function discogsCat(nr) { const l = [...new Set([nr, nr.replace(/[\s.\-/]+/g, ''), nr.replace(/[\s.\-/]+/g, '').replace(/([A-Za-z])(\d)/, '$1 $2')])], o = new Map(); for (const catno of l) { (await dg('/database/search?' + new URLSearchParams({ type: 'release', catno, per_page: 25 }))).results.forEach(x => o.set(x.id, rowOf(x))); if (o.size) break; } return [...o.values()]; }
+/** Steht genau diese Pressung schon in der Sammlung? Direkt nachgefragt, falls sie auf einem anderen Gerät dazukam */
+export async function inCollection(id) { if (own.discogs.some(d => d.id === +id)) return true; const r = await dg(`/users/${encodeURIComponent(own.user)}/collection/releases/${+id}`); return !!r?.releases?.length; }
+/** Eine Platte, die der offene Katalog nicht kennt, im Nummern-Verzeichnis nachschlagen: { id, uri, … } oder null */
+export async function findOne(artist, name, year) { const l = [{ artist, name, year, n: 0 }]; await findAll(l, () => true, () => {}); return l[0].hit || null; }
 export const discogsWords = async q => (await dg('/database/search?' + new URLSearchParams({ type: 'release', q, format: 'Vinyl', per_page: 25 }))).results.map(rowOf);
 /** Alle Vinyl-Pressungen einer Platte, die verbreitetsten zuerst. key: „m“ + Master oder „r“ + Pressung */
 export async function pressings(key) {

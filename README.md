@@ -34,7 +34,7 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `data/albums.json`: wichtige Alben je Genre, gebaut mit `tools/build-albums.mjs` (Aufruf steht oben in der Datei). Genre-Stimmen: MusicBrainz (CC BY-NC-SA 3.0), Hörerzahlen: ListenBrainz, Bekanntheit: Wikidata (CC0)
 - `js/home.js`, `js/history.js`: Startseite mit Vorschlägen (ListenBrainz, Albumkatalog) und Wiedergabeverlauf (lokal, ergänzt um die letzten 50 Titel von Spotify)
 - `js/weiter.js`, `js/stand.js`: „Weiterhören“, angefangene Alben aus dem gemeinsamen Verlauf. Die Regeln stehen oben in `js/stand.js`, Titellisten kommen nie von Spotify
-- `js/startseite.js`: „Startseite anpassen“ (`#/start`), Reihenfolge und Auswahl je Gerät. Neue Bereiche kommen in `js/app.js` in die Liste `HOME`, sie erscheinen überall an ihrer Standardstelle
+- `js/startseite.js`: „Startseite anpassen“ (`#/start`), Reihenfolge und Auswahl je Gerät: immer, im täglichen Wechsel (drei am Tag) oder aus. Ab Werk immer da ist, was in `FEST` steht. Neue Bereiche kommen in `js/app.js` in die Liste `HOME`, sie erscheinen überall an ihrer Standardstelle
 - `js/swipe.js`: Wischgesten auf dem iPhone (zurück, Warteschlange, Player)
 - `js/finger.js`: A–Z-Leiste zum Drüberziehen sowie Zeit- und Lautstärkebalken im Player, die man überall anfassen kann (auch bei quer gehaltenem iPhone)
 - `js/farbe.js`: dunkle Hauptfarbe aus dem Cover, färbt den Player und den Streifen mit der Uhrzeit
@@ -51,7 +51,7 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/laeden.js`: Links zur Suche von Plattenläden für Neuware (Albumseite, „Kaufen“)
 - `js/vinyl.js`: Vinyl-Pressungen und Preise von Discogs, nur mit eigenem Discogs-Schlüssel, nicht dauerhaft gespeichert
 - Künstler: gleicher Name in der Mediathek gilt als ein Künstler, auch wenn Spotify zwei Nummern führt (`folk()` in `js/library.js`). „Aus Mediathek entfernen“ nimmt alle Alben, das Folgen und den Stern weg; zum Entfolgen braucht die Anmeldung `user-follow-modify`
-- `js/keller.js`: Seiten Plattenladen, Preisalarm, Wert, Ungehört und Künstler-Netz. Dazu gehören `js/barcode.js` (eigener Strichcode-Leser, Kamera nur im Browser und auf dem iPhone), `js/alarm.js` (Preisalarm und Wert) und `js/netz.js` (Verbindungen aus MusicBrainz)
+- `js/keller.js`: Seiten „Platten scannen“ (Strichcode oder Katalognummer, zeigt ob die Platte in Sammlung und Mediathek ist, trägt sie mit einem Tipp in beides ein; Nummern liest `js/lesen.js` mit Tesseract aus `lib/ocr`, Apache-2.0, lädt erst beim ersten Scan), Preisalarm, Wert, Ungehört und Künstler-Netz. Dazu gehören `js/barcode.js` (eigener Strichcode-Leser, Kamera nur im Browser und auf dem iPhone), `js/alarm.js` (Preisalarm und Wert) und `js/netz.js` (Verbindungen aus MusicBrainz)
 - `js/labels.js`, `data/l/`: Label-Seiten. Nummer, Logo, Gründung und Links stehen im eigenen Verzeichnis (Wikidata, `node tools/build-labels.mjs`, jeden Montag neu), deshalb braucht die App die Suche von MusicBrainz kaum noch
 - `js/labeltipps.js`, `data/labeltipps.json`: „Kennst du schon?“, unabhängige Labels passend zur eigenen Musik. Die Auswahl steht in `tools/labeltipps.txt`, gerechnet wird nur auf dem Gerät
 - `js/leute.js`: Produzenten und Musikern folgen, ihre neuen Alben erscheinen unter „Neuerscheinungen“
@@ -61,6 +61,9 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - Lautstärke: `volume()` in `js/player.js` regelt dieses Gerät oder das gewählte Spotify-Connect-Gerät
 - `js/concerts.js`, `js/acts.js`, `data/gigs.json`: Konzerte in Berlin aus den Programmen der Clubs (`tools/klubs.mjs`), Clubnächte mit Line-up (`tools/nacht.mjs`, Einträge mit `c: 1`), von Digital in Berlin, visitBerlin, POP Frontal, Radar, Siegessäule und MusicBrainz (`node tools/build-gigs.mjs`), mit eigenem Schlüssel auch aus Ticketmaster. Fällt eine Quelle aus, bleibt ihr letzter Stand. Der Vergleich mit den eigenen Künstlern läuft nur auf dem Gerät
 - `js/geschmack.js`: Konzertvorschläge für Start und „Für dich“. Ähnliche Künstler (ListenBrainz) und eigene Genres gegen das Programm gehalten, kleine Läden zuerst, einmal am Tag neu. Gezeigt wird nur, wozu Bild und Musik gefunden sind
+- `js/vorhoeren.js`, `data/hoeren.json`: „Vorhören“ auf der Konzertseite, ein Titel von jeder Band im gewählten Zeitraum. Die Titel sucht `tools/gig-tracks.mjs` (eigener Katalog, MusicBrainz, ListenBrainz), täglich nach den Konzerten
+- `js/tempo.js`, `js/dj.js`: Tempo und Tonart (Quelle: ReccoBeats, 40 Titel je Anfrage, wird auf dem Gerät gemerkt), Seite „Auflegen“ (`#/dj`), „Passt dazu“ (`#/dj/mix/<Titel>`) und das Sortieren von Playlists nach Tempo oder Tonart
+- `js/laender.js`, `data/land/`: Alben nach Land und Jahrzehnt, gebaut mit `tools/build-laender.mjs` aus dem Katalog (Herkunft: MusicBrainz, Wikidata)
 - `js/booking.js`, `data/booking.json`: welche Booking-Agentur einen Künstler vertritt, gelesen aus den öffentlichen Künstlerlisten der Agenturen in `tools/agenturen.txt` (`node tools/build-booking.mjs`, einmal in der Woche über `.github/workflows/booking.yml`). Veröffentlicht werden nur Künstler, die ohnehin im Verzeichnis stehen, und allgemeine Adressen. Eigene Einträge bleiben auf dem Gerät und im Backup
 - `.github/workflows/taeglich.yml`: holt Kritiken, Bestenlisten und Konzerte zweimal am Tag neu
 - `js/tv.js`: gibt die eigenen Künstler an WatchLog auf dem Fernseher weiter (Reiter „Musik“), nur Mac-App
