@@ -1,7 +1,11 @@
 // Ähnliche Titel aus ListenBrainz (was Leute zusammen hören). Die liefern Spotify-Nummern gleich mit,
 // deshalb kostet das keine Anfragen bei Spotify.
 import { artistMbid } from './genres.js';
-import { norm } from './util.js';
+import { mbidOf } from './bio.js';
+import { artistEntry } from './catalog.js';
+import { preview } from './spotify.js';
+import { lib } from './library.js';
+import { db, norm } from './util.js';
 
 const LABS = 'https://labs.api.listenbrainz.org/', API = 'https://api.listenbrainz.org/1/';
 const ALG = 'session_based_days_9000_session_300_contribution_5_threshold_15_limit_50_skip_30';
@@ -22,24 +26,45 @@ export async function toTracks(mbids) {
   });
 }
 
-/** seed: { artist, aid, title? }. Ohne Titel wird es ein Künstler-Radio. */
-export async function radio({ artist, aid, title }) {
-  const recs = [];
-  let who = '';
+// ---- Ähnliche Künstler ----
+const SIM = 'session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30', like = new Map(); let store; const load = async () => store ||= await db.get('aehnlich').catch(() => null) || {}; load();
+/** Künstler, die dieselben Leute hören, die nächsten zuerst: [{ mbid, name }] */
+async function near(mbid) {
+  if (!like.has(mbid)) like.set(mbid, json(LABS + 'similar-artists/json?' + new URLSearchParams({ artist_mbids: mbid, algorithm: SIM })).then(l => { if (!l) like.delete(mbid); return (l || []).filter(x => x.artist_mbid !== mbid && x.name && !/^various artists$/i.test(x.name)).sort((a, b) => b.score - a.score).map(x => ({ mbid: x.artist_mbid, name: x.name })); }));
+  return like.get(mbid);
+}
+export const cachedSimilar = id => store?.[id]?.l || null;
+/** Zwanzig ähnliche Künstler samt Spotify-Nummer und Bild, einen Monat gemerkt. Kostet bei Spotify kein Kontingent */
+export async function similarArtists(id, name, titles, onUpdate) {
+  await load(); if (store[id]?.t > Date.now() - 30 * 864e5) return onUpdate();
+  const mbid = await mbidOf(id, name, titles); if (!mbid) return; const raw = await near(mbid); if (!raw.length) return;
+  const l = await Promise.all(raw.slice(0, 20).map(async x => { const e = await artistEntry(x.name).catch(() => null); return { name: x.name, id: e?.aid || '', img: (e?.aid && lib.images[e.aid]) || e?.albums.find(a => a.img)?.img || '' }; }));
+  const save = () => { store[id] = { t: Date.now(), l }; Object.entries(store).sort((a, b) => b[1].t - a[1].t).slice(300).forEach(([k]) => delete store[k]); return db.set('aehnlich', store).catch(() => {}); }; await save(); onUpdate();
+  // Statt Covern echte Fotos, wo es welche gibt
+  const need = l.filter(x => x.id && !lib.images[x.id]); for (let i = 0; i < need.length; i += 5) await Promise.all(need.slice(i, i + 5).map(async x => { const v = await preview('artist', x.id).catch(() => null); if (v?.img) x.img = lib.images[x.id] = v.img; }));
+  if (need.length) { await save(); onUpdate(); }
+}
+
+/** seed: { artist, aid, title? }. Ohne Titel wird es ein Künstler-Radio. mine(name): sammle ich den? Solche Künstler kommen etwas öfter */
+export async function radio({ artist, aid, title, mine = () => false }) {
+  let who = '', close = [];
   if (title) {
     const f = await json(LABS + 'recording-search/json?' + new URLSearchParams({ query: `${artist} ${title}` }));
     const hit = f?.find(x => norm(x.artist_credit_name).includes(norm(artist)) && plain(x.recording_name) === plain(title));
     if (hit) {
       const [sim, m] = await Promise.all([json(LABS + 'similar-recordings/json?' + new URLSearchParams({ recording_mbids: hit.recording_mbid, algorithm: ALG })), json(API + 'metadata/recording/?' + new URLSearchParams({ recording_mbids: hit.recording_mbid, inc: 'artist' }))]);
-      who = m?.[hit.recording_mbid]?.artist?.artists?.[0]?.artist_mbid || '';
-      recs.push(...(sim || []).filter(x => x.recording_mbid && x.recording_mbid !== hit.recording_mbid).sort((a, b) => b.score - a.score).slice(0, 60).map(x => x.recording_mbid));
+      who = m?.[hit.recording_mbid]?.artist?.artists?.[0]?.artist_mbid || ''; const per = new Map();
+      close = (sim || []).filter(x => x.recording_mbid && x.recording_mbid !== hit.recording_mbid).sort((a, b) => b.score - a.score).filter(x => { const k = x.artist_credit_name || x.recording_mbid, c = per.get(k) || 0; per.set(k, c + 1); return c < 2; }).map(x => x.recording_mbid);
     }
   }
-  if (recs.length < 30) {
-    who ||= await artistMbid({ id: aid, name: artist });
-    const l = who && await json(`${API}lb-radio/artist/${who}?mode=easy&max_similar_artists=18&max_recordings_per_artist=3&pop_begin=0&pop_end=100`);
-    if (l) recs.push(...mix(Object.values(l).flat().map(x => x.recording_mbid)));
+  // Zu vielen Titeln abseits der Charts gibt es kaum Hördaten. Dann zählt, wie nah sich die Künstler sind: die nächsten zuerst, eigene etwas öfter
+  who ||= await artistMbid({ id: aid, name: artist }); const wide = [], own = [];
+  if (who) {
+    const [l, order] = await Promise.all([json(`${API}lb-radio/artist/${who}?mode=easy&max_similar_artists=40&max_recordings_per_artist=4&pop_begin=0&pop_end=100`), near(who)]), rank = new Map(order.map((x, i) => [x.mbid, i]));
+    const by = Object.entries(l || {}).filter(([, r]) => r.length).map(([k, r]) => { const id = r[0].similar_artist_mbid || k, n = r[0].similar_artist_name || ''; if (id === who) { own.push(...mix(r).slice(0, 2).map(x => x.recording_mbid)); return null; } return { r: mix(r), w: 1 / (1 + (rank.get(id) ?? 60) / 12) * (mine(n) ? 1.6 : 1) * (0.75 + Math.random() * 0.5) }; }).filter(Boolean).sort((a, b) => b.w - a.w);
+    for (const i of [0, 1]) wide.push(...by.slice(0, i ? 14 : 40).map(x => x.r[i]?.recording_mbid).filter(Boolean));
   }
+  const recs = []; for (let i = 0; i < 60; i++) { if (close[i]) recs.push(close[i]); if (wide[i] && (i % 2 === 0 || close.length < 25)) recs.push(wide[i]); if (i === 2 && own[0]) recs.push(own[0]); if (i === 9 && own[1]) recs.push(own[1]); }
   const per = new Map(), seen = new Set(title ? [plain(artist) + plain(title)] : []);
   const out = (await toTracks(recs)).filter(t => {
     const a = plain(t.artists), k = a + plain(t.name); if (seen.has(k) || (per.get(a) || 0) > 1) return false;

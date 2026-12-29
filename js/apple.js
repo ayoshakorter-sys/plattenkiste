@@ -1,7 +1,7 @@
 // Offener Katalog von Apple: Diskografien immer, einzelne Alben und Suche, wenn Spotify das Kontingent gesperrt hat.
 // Spotify-Nummern der Titel kommen dann von ListenBrainz. Abgespielt wird weiterhin über Spotify.
 import { norm } from './util.js';
-import { bare } from './shard.js';
+import { bare, labelName } from './shard.js';
 
 const json = async (u, o) => { const r = await fetch(u, { signal: AbortSignal.timeout(20000), ...o }); if (!r.ok) throw new Error('Der Ersatzkatalog antwortet gerade nicht. Bitte gleich noch einmal versuchen.'); return r.json(); };
 const memo = new Map();
@@ -54,7 +54,7 @@ export async function match(a) {
 export async function albumById(id, onTracks) {
   const r = (await once('l' + id, () => json('https://itunes.apple.com/lookup?' + new URLSearchParams({ id: id.slice(2), entity: 'song', limit: 200, country: 'de', lang: 'en_us' })))).results;
   const head = r.find(x => x.wrapperType === 'collection'); if (!head) throw new Error('Dieses Album habe ich nicht gefunden.');
-  const a = slim(head); a.label = (head.copyright || '').replace(/^[℗©\s]*\d{4}\s*/, '').slice(0, 60);
+  const a = slim(head); a.label = labelName(head.copyright).slice(0, 80);
   a.tracks = r.filter(x => x.wrapperType === 'track' && x.kind === 'song').map(t => ({ uri: '', name: t.trackName, n: t.trackNumber, d: t.discNumber, ms: t.trackTimeMillis, artists: t.artistName, explicit: t.trackExplicitness === 'explicit' }));
   onTracks?.({ ...a, busy: true });
   const m = await once('s' + id, () => json('https://labs.api.listenbrainz.org/spotify-id-from-metadata/json', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(a.tracks.map(t => ({ artist_name: t.artists, release_name: a.name, track_name: t.name }))) }));

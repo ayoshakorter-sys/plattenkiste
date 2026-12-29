@@ -168,6 +168,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         }
     }
     func show() { win.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
+    /// Zurück in der App: nachsehen, ob auf dem iPhone etwas dazukam
+    func applicationDidBecomeActive(_ n: Notification) { if web != nil { js("dispatchEvent(new Event('pk:active'))") } }
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows v: Bool) -> Bool { show(); return true }
 
     // Nachrichten aus der Oberfläche

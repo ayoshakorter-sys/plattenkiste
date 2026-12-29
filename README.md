@@ -35,6 +35,8 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/swipe.js`: Wischgesten auf dem iPhone (zurück, Warteschlange, Player)
 - `js/finger.js`: A–Z-Leiste zum Drüberziehen sowie Zeit- und Lautstärkebalken im Player, die man überall anfassen kann (auch bei quer gehaltenem iPhone)
 - `js/farbe.js`: dunkle Hauptfarbe aus dem Cover, färbt den Player und den Streifen mit der Uhrzeit
+- `js/verlauf.js`: ein Verlauf für alle Geräte über die private Playlist `⭐ Verlauf`; Zeiten werden aus dem Eintragezeitpunkt und den Längen zurückgerechnet
+- `tools/build-logos.mjs` (`logos.yml`): kleine Label-Logos nach `data/logo` (Quelle: Wikimedia Commons, der Platz der Originaldatei steht in `data/l`, Feld 2) und Zeichen der Label-Websites (Feld 12)
 - `js/hochkant.js`: Ein iPhone zeigt immer die Hochkant-Ansicht. Liegt es quer, dreht `data-dreh` (`style.css`) die Seite zurück, mit den Maßen von hochkant
 - Offline: die Crate `📦 Offline`. Die App lädt keine Musik, das darf nur Spotify. Der Nutzer stellt diese Playlist einmal in der Spotify-App auf „Herunterladen“
 - `js/discover.js`: Neuerscheinungen und Playlist-Vorschläge (ListenBrainz)

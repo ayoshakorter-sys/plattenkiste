@@ -5,7 +5,7 @@ import * as AP from './apple.js';
 import { genres } from './genres.js';
 import { spOf } from './press.js';
 import { bestSp } from './lists.js';
-import { parts, twin, who } from './shard.js';
+import { parts, twin, who, labelName } from './shard.js';
 import { db, norm, sleep } from './util.js';
 
 export const lib = { me: null, albums: [], byId: new Map(), playlists: [], followed: [], images: {}, items: {}, synced: 0, followedAt: 0, progress: null };
@@ -19,7 +19,7 @@ export const slimTrack = t => ({ uri: t.uri, name: t.name, n: t.track_number, d:
 export const slimAlbum = (a, added) => ({
   id: a.id, uri: a.uri, name: a.name, artists: (a.artists || []).map(x => ({ id: x.id, name: x.name })),
   img: pick(a.images, 300), big: pick(a.images, 600), date: a.release_date || '', year: +(a.release_date || '').slice(0, 4) || 0,
-  label: a.label || '', type: a.album_type, total: a.total_tracks, added: added || '', tracks: a.tracks?.items?.map(slimTrack) || null,
+  label: labelName(a.label), type: a.album_type, total: a.total_tracks, added: added || '', tracks: a.tracks?.items?.map(slimTrack) || null,
 });
 // Spotify liefert Beschreibungen HTML-kodiert (&amp; usw.)
 const plain = s => s ? new DOMParser().parseFromString(s, 'text/html').documentElement.textContent : '';
@@ -35,7 +35,7 @@ export const crateName = p => p.name.slice(CRATE_PREFIX.length);
 export const sameAlbum = (a, b) => a.id === b.id || (norm(a.name) === norm(b.name) && norm(a.artists[0]?.name) === norm(b.artists[0]?.name));
 export const saved = id => lib.byId.has(id);
 
-const index = () => { lib.byId = new Map(lib.albums.map(a => [a.id, a])); sets = mineBy = folks = null; };
+const index = () => { lib.albums.forEach(a => { if (a.label) a.label = labelName(a.label); }); lib.byId = new Map(lib.albums.map(a => [a.id, a])); sets = mineBy = folks = null; };
 // ---- Doppelte: Spotify führt dasselbe Album oft unter mehreren Nummern (andere Ausgabe, anderes Land). Gezeigt wird nur eine. ----
 let sets = null, mineBy = null, prefer = () => 0; const names = new Map();
 const title = s => { if (!names.has(s)) names.set(s, twin(s)); return names.get(s); }, crew = a => new Set(a.artists.map(x => who(x.name)));
@@ -279,10 +279,13 @@ let ops = [], flushing = null, flushT, told = () => {}, failed = () => {}; // { 
 const run = {}; // Art → führt die Änderung bei Spotify aus
 const held = o => o.k === 'folg' && !may('user-follow-modify'); // wartet, bis die App entfolgen darf
 export const waiting = () => ops.filter(o => !held(o)).length;
+/** Änderungen, die Spotify seit über 15 Sekunden nicht annimmt. Andere Geräte sehen sie erst danach */
+export const stuck = () => ops.filter(o => !held(o) && Date.now() - (o.t || 0) > 15000).length;
 export const onFlush = (f, g) => { told = f; failed = g; };
 const keepOps = () => db.set('ops', ops.map(({ busy, ...o }) => o));
 const bare = a => a && { ...a, tracks: null };
 async function want(o, base) {
+  o.t = Date.now();
   const old = ops.find(x => x.k === o.k && x.id === o.id && x.c === o.c && !x.busy);
   if (old) ops = ops.filter(x => x !== old);
   // Zurück zum Stand, den Spotify schon hat: nichts zu tun. Läuft gerade eine Änderung, zählt danach die neue.
