@@ -8,7 +8,7 @@ import { hist, merge, unsent, shared } from './history.js';
 const TAG = 'Plattenkiste-Verlauf: ', MIN = 6e4, LATE = 45 * MIN, GAP = 90 * MIN, FULL = 3000;
 const box = () => lib.playlists.find(p => p.owner === lib.me?.id && p.name === NOTES.verlauf);
 const marks = p => new Map(((p.desc || '').startsWith(TAG) ? p.desc.slice(TAG.length).split(',') : []).filter(x => /^[0-9a-z]+:[0-9a-z]+$/.test(x)).map(x => x.split(':').map(y => parseInt(y, 36))));
-const slim = t => { const a = t.album?.id ? slimAlbum(t.album) : null; return { ...slimTrack(t), artists: (t.artists || []).map(x => ({ id: x.id, name: x.name })), album: { id: a?.id || '', name: a?.name || '' }, img: a?.img || '' }; };
+const slim = t => { const a = t.album?.id ? slimAlbum(t.album) : null; return { ...slimTrack(t), artists: (t.artists || []).map(x => ({ id: x.id, name: x.name })), album: { id: a?.id || '', name: a?.name || '', total: a?.total || 0 }, img: a?.img || '' }; };
 /** Startzeiten eines Schwungs rückwärts aus den Längen: der letzte Titel war beim Eintragen gerade zu Ende */
 export function times(items, late) {
   const out = []; let end = 0, at = '';

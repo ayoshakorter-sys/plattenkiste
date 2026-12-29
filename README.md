@@ -32,6 +32,8 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `data/genres.json`: fertiger Genre-Katalog, gebaut mit `node tools/build-genres.mjs` (Daten: Wikidata, CC0; Texte: Wikipedia, CC BY-SA 4.0, Quelle je Genre verlinkt)
 - `data/albums.json`: wichtige Alben je Genre, gebaut mit `tools/build-albums.mjs` (Aufruf steht oben in der Datei). Genre-Stimmen: MusicBrainz (CC BY-NC-SA 3.0), Hörerzahlen: ListenBrainz, Bekanntheit: Wikidata (CC0)
 - `js/home.js`, `js/history.js`: Startseite mit Vorschlägen (ListenBrainz, Albumkatalog) und Wiedergabeverlauf (lokal, ergänzt um die letzten 50 Titel von Spotify)
+- `js/weiter.js`, `js/stand.js`: „Weiterhören“, angefangene Alben aus dem gemeinsamen Verlauf. Die Regeln stehen oben in `js/stand.js`, Titellisten kommen nie von Spotify
+- `js/startseite.js`: „Startseite anpassen“ (`#/start`), Reihenfolge und Auswahl je Gerät. Neue Bereiche kommen in `js/app.js` in die Liste `HOME`, sie erscheinen überall an ihrer Standardstelle
 - `js/swipe.js`: Wischgesten auf dem iPhone (zurück, Warteschlange, Player)
 - `js/finger.js`: A–Z-Leiste zum Drüberziehen sowie Zeit- und Lautstärkebalken im Player, die man überall anfassen kann (auch bei quer gehaltenem iPhone)
 - `js/farbe.js`: dunkle Hauptfarbe aus dem Cover, färbt den Player und den Streifen mit der Uhrzeit

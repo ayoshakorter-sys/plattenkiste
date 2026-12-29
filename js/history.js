@@ -59,7 +59,7 @@ export async function pull(force) {
     const r = await api('/me/player/recently-played?limit=50'); hist.denied = false;
     return add((r?.items || []).filter(x => x.track?.uri).map(({ track: t, played_at }) => {
       const a = t.album?.id ? slimAlbum(t.album) : null; if (a) seed([a]);
-      return { t: Date.parse(played_at), uri: t.uri, name: t.name, ms: t.duration_ms, artists: t.artists.map(x => ({ id: x.id, name: x.name })), album: { id: a?.id || '', name: a?.name || '' }, img: a?.img || '' };
+      return { t: Date.parse(played_at), uri: t.uri, name: t.name, ms: t.duration_ms, artists: t.artists.map(x => ({ id: x.id, name: x.name })), album: { id: a?.id || '', name: a?.name || '', total: a?.total || 0 }, img: a?.img || '' };
     }));
   } catch (e) { if (e.status === 403 || e.status === 401) hist.denied = true; else if (e.auth) throw e; return false; } finally { persist(); }
 }

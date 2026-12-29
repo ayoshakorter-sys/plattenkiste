@@ -133,12 +133,12 @@ async function start(ctx, { uri, uris, shuffle, again, pos, skipApp, at } = {}) 
 }
 /** Titel in einem Album starten, wenn dessen genaue Reihenfolge unbekannt ist: an der vermuteten Stelle anfangen, nachsehen, sonst über die Warteschlange finden.
     Braucht nur die Wiedergabe-Befehle, die Spotify auch dann beantwortet, wenn alles andere gesperrt ist. */
-export async function playByName(ctx, name, guess = 0) {
+export async function playByName(ctx, name, guess = 0, o = {}) {
   const same = t => { const a = bare(t?.name || ''), b = bare(name); return a === b || (Math.min(a.length, b.length) > 3 && (a.startsWith(b + ' ') || b.startsWith(a + ' '))); };
   const fine = async () => { for (let i = 0; i < 6; i++) { if (!here()) await refresh(); if (player.context === ctx && player.track) return same(player.track); await sleep(400); } return true; }; // keine Auskunft: laufen lassen
   if (await before() === false) return;
   for (const at of guess ? [guess, 0] : [0]) {
-    try { await start(ctx, { at }); } catch (e) { if (!at || e.status === 429 || e.offline || e.auth) throw e; continue; } // Album kürzer als gedacht
+    try { await start(ctx, { ...o, at }); } catch (e) { if (!at || e.status === 429 || e.offline || e.auth) throw e; continue; } // Album kürzer als gedacht
     if (await fine()) return;
     const q = (await api('/me/player/queue').catch(() => null))?.queue || [], t = q.find(same); if (t) return start(ctx, { uri: t.uri });
   }
