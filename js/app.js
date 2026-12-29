@@ -30,7 +30,7 @@ import * as G from './concerts.js';
 import { acts, headliner } from './acts.js';
 import * as LT from './labeltipps.js';
 import { ODD } from './odd.js';
-import { bio, cachedBio } from './bio.js';
+import { bio, cachedBio, noBio } from './bio.js';
 import * as Y from './lists.js';
 import * as V from './vinyl.js';
 import { shops } from './laeden.js';
@@ -68,8 +68,11 @@ const artistNames = a => a.artists.map(x => x.name).join(', ');
 const artistLinks = as => as.map((x, i) => html`${i ? ', ' : ''}${x.id || (x.name && !/^various/i.test(x.name)) ? html`<a href="${artistUrl(x)}">${x.name}</a>` : x.name}`);
 const artistUrl = x => '#/artist/' + encodeURIComponent(x.id || '~' + x.name); // „~Name“: Künstler, dessen Spotify-Nummer noch keiner kennt
 const kindOf = a => a.type === 'compilation' ? 'Compilation' : a.type === 'single' ? (a.total > 3 ? 'EP' : 'Single') : 'Album';
-const card = (a, sub, crate) => html`<div class="card ${sel?.has(a.id) ? 'sel' : ''}" draggable="true" data-album="${a.id}" ${crate ? html`data-crate="${crate}"` : ''}>
-  <a class="art" href="#/album/${a.id}" draggable="false" aria-label="${a.name}">${cover(a.img)}${badges(a)}<span class="nowb"><i class="eq"><b></b><b></b><b></b></i></span></a>
+/** Kleiner Haken auf dem Cover: dieses Album ist schon in der Mediathek. Nicht auf Seiten, wo ohnehin alles von dort kommt */
+const EIGEN = new Set(['recent', 'albums', 'library', 'favorites', 'genre', 'year', 'decade', 'smart', 'crate', 'shelf', 'unheard', 'doubles']);
+const inMine = a => !EIGEN.has(route[0]) && !!L.mineOf(a), hook = html`<span class="hab" title="In deiner Mediathek">${I.check}</span>`, hab = a => inMine(a) ? hook : '';
+const card = (a, sub, crate, own, m = !own && inMine(a)) => html`<div class="card ${sel?.has(a.id) ? 'sel' : ''}" draggable="true" data-album="${a.id}" ${crate ? html`data-crate="${crate}"` : ''}>
+  <a class="art" href="#/album/${a.id}" draggable="false" aria-label="${a.name}${m ? ', in deiner Mediathek' : ''}">${cover(a.img)}${badges(a)}${m ? hook : ''}<span class="nowb"><i class="eq"><b></b><b></b><b></b></i></span></a>
   <button class="fab play" data-act="play" data-ctx="${a.uri}" aria-label="${a.name} abspielen">${I.play}</button>
   <button class="fab more" data-act="album-menu" aria-label="Mehr zu ${a.name}">${I.more}</button>
   <span class="tick">${I.check}</span><a class="t" href="#/album/${a.id}" draggable="false">${favB.has(a.id) ? html`<i class="fv" title="Favorit">${I.starOn}</i>` : ''}${a.name}</a><div class="s">${sub ?? artistLinks(a.artists)}</div></div>`;
@@ -80,27 +83,27 @@ const cols = () => { // Spalten, die gerade nebeneinander passen
   const v = $('#view'), w = v?.clientWidth || 0; if (cols.w === w && cols.n) return cols.n; if (!w) return 4;
   const g = document.createElement('div'); g.className = 'grid'; g.style.cssText = 'visibility:hidden;height:0;overflow:hidden'; v.append(g); cols.n = getComputedStyle(g).gridTemplateColumns.split(' ').length; cols.w = w; g.remove(); return cols.n;
 };
-const cards = (as, sub, crate) => html`${as.map(a => card(a, sub?.(a), crate))}`, blk = (as, sub, crate) => html`<div class="blk">${cards(as, sub, crate)}</div>`;
-const grid = (as, sub, crate) => {
-  L.seed(as); if (as.length < 260) return html`<div class="grid">${cards(as, sub, crate)}</div>`;
+const cards = (as, sub, crate, own) => html`${as.map(a => card(a, sub?.(a), crate, own))}`, blk = (as, sub, crate, own) => html`<div class="blk">${cards(as, sub, crate, own)}</div>`; // own: alles aus der Mediathek, dann ohne Haken
+const grid = (as, sub, crate, own) => {
+  L.seed(as); if (as.length < 260) return html`<div class="grid">${cards(as, sub, crate, own)}</div>`;
   const n = cols(), first = n * Math.ceil(120 / n), size = n * Math.ceil(48 / n), rest = as.slice(first), parts = []; colsAt = n;
-  if (!whole) { rests.push([rest, sub, crate, size]); return html`<div class="grid" data-rest="${rests.length - 1}">${cards(as.slice(0, first), sub, crate)}</div>`; }
-  for (let i = 0; i < rest.length; i += size) parts.push(blk(rest.slice(i, i + size), sub, crate));
-  return html`<div class="grid">${cards(as.slice(0, first), sub, crate)}${parts}</div>`;
+  if (!whole) { rests.push([rest, sub, crate, size, own]); return html`<div class="grid" data-rest="${rests.length - 1}">${cards(as.slice(0, first), sub, crate, own)}</div>`; }
+  for (let i = 0; i < rest.length; i += size) parts.push(blk(rest.slice(i, i + size), sub, crate, own));
+  return html`<div class="grid">${cards(as.slice(0, first), sub, crate, own)}${parts}</div>`;
 };
 /** Wie hoch ein Block ist, damit der Rollbalken stimmt, bevor er gezeichnet wurde */
-const blkHeight = g => { const c = g?.querySelectorAll(':scope>.card'); if (!c?.length || !cols.n) return; const h = (g.firstElementChild.offsetHeight + parseFloat(getComputedStyle(g).rowGap || 0)) * Math.ceil(48 / cols.n); if (h > 100) document.documentElement.style.setProperty('--blk', Math.round(h) + 'px'); };
+const blkHeight = g => { const c = g?.querySelectorAll(':scope>.card'); if (!c?.length || !cols.n || !c[0].offsetHeight) return; const h = (g.firstElementChild.offsetHeight + parseFloat(getComputedStyle(g).rowGap || 0)) * Math.ceil(48 / cols.n); if (h > 100) document.documentElement.style.setProperty('--blk', Math.round(h) + 'px'); };
 document.addEventListener('scroll', e => { const v = e.target; if (v.id !== 'view' || wide.matches) return; const h = $('h1', v), y = v.scrollTop; v.classList.toggle('moved', y > 6); v.classList.toggle('rolled', y > 6 && !!h && h.offsetTop + h.offsetHeight - 44 < y); }, { capture: true, passive: true });
 let widthT; addEventListener('resize', () => { clearTimeout(widthT); widthT = setTimeout(() => { if ($('#view .blk') && cols() !== colsAt) render(true); }, 250); });
 let rolled = 0; document.addEventListener('scroll', () => { rolled = performance.now(); }, { capture: true, passive: true });
 function fillRests(me) {
   // Beim Rollen Pause, außer das Ende kommt in Sicht
   if (me !== seq) return; const v = $('#view'), near = v.scrollHeight - v.scrollTop < v.clientHeight * 5; if (!near && performance.now() - rolled < 160) return setTimeout(() => fillRests(me), 120);
-  const b = $('.grid[data-rest]', v); if (!b) return; const [as, sub, crate, size] = rests[+b.dataset.rest]; if (!$('.blk', b)) blkHeight(b);
-  for (let i = 0; i < (near ? 3 : 1) && as.length; i++) b.insertAdjacentHTML('beforeend', blk(as.splice(0, size), sub, crate)); if (!as.length) { b.removeAttribute('data-rest'); paint(); } setTimeout(() => fillRests(me), 24);
+  const b = $('.grid[data-rest]', v); if (!b) return; const [as, sub, crate, size, own] = rests[+b.dataset.rest]; if (!$('.blk', b)) blkHeight(b);
+  for (let i = 0; i < (near ? 3 : 1) && as.length; i++) b.insertAdjacentHTML('beforeend', blk(as.splice(0, size), sub, crate, own)); if (!as.length) { b.removeAttribute('data-rest'); paint(); } setTimeout(() => fillRests(me), 24);
 }
 /** Alles auf einmal, wenn jemand weit nach unten springt */
-function fillAll() { const b = $('#view .grid[data-rest]'); if (!b) return; if (!$('.blk', b)) blkHeight(b); const [as, sub, crate, size] = rests[+b.dataset.rest], h = []; while (as.length) h.push(String(blk(as.splice(0, size), sub, crate))); b.insertAdjacentHTML('beforeend', h.join('')); b.removeAttribute('data-rest'); paint(); }
+function fillAll() { const b = $('#view .grid[data-rest]'); if (!b) return; if (!$('.blk', b)) blkHeight(b); const [as, sub, crate, size, own] = rests[+b.dataset.rest], h = []; while (as.length) h.push(String(blk(as.splice(0, size), sub, crate, own))); b.insertAdjacentHTML('beforeend', h.join('')); b.removeAttribute('data-rest'); paint(); }
 const empty = (t, s, btn) => html`<div class="empty-state"><h3>${t}</h3><p>${s}</p>${btn}</div>`;
 const spinner = html`<div class="spinner" role="status" aria-label="Lädt"></div>`;
 const backTo = back => html`${back === 'zurück' ? html`<button class="back" data-act="back">${I.back}<span>Zurück</span></button>` : back ? html`<a class="back" href="#/${back}">${I.back}<span>${{ library: 'Mediathek', artists: 'Künstler', genres: 'Genres', years: 'Jahre', crates: 'Crates', playlists: 'Playlists', labels: 'Labels', press: 'Kritiken', home: 'Start' }[back] || 'Zurück'}</span></a>` : ''}`;
@@ -123,7 +126,7 @@ const reiter = () => { const g = groupOf(route[0])?.filter(x => x[0] !== 'best' 
 const SELECTABLE = ['recent', 'albums', 'genre', 'year', 'decade', 'crate', 'smart', 'favorites', 'releases', 'label'];
 const TABS = [['home', 'Start', I.home], ['library', 'Mediathek', I.album], ['crates', 'Crates', I.crate], ['playlists', 'Playlists', I.list], ['search', 'Suchen', I.search]];
 
-const St = stoebern({ head: (...x) => head(...x), row: (...x) => row(...x), card: (...x) => card(...x), cover: (...x) => cover(...x), shelfCard: x => shelfCard(x), artistLinks: x => artistLinks(x), pretty, exp: g => exp(g), empty: (...x) => empty(...x), spinner, wide, toast, longTime: x => longTime(x), nAlb: n => nAlb(n), trackStar: t => trackStar(t),
+const St = stoebern({ head: (...x) => head(...x), row: (...x) => row(...x), card: (...x) => card(...x), hab: a => hab(a), cover: (...x) => cover(...x), shelfCard: x => shelfCard(x), artistLinks: x => artistLinks(x), pretty, exp: g => exp(g), empty: (...x) => empty(...x), spinner, wide, toast, longTime: x => longTime(x), nAlb: n => nAlb(n), trackStar: t => trackStar(t),
   route: () => route, setRoute: r => { route = r; }, idle: () => idle(), render: k => render(k), taste: () => subCounts(L.shelf()).map(x => x[0]), seedCard: (id, v) => { const a = lib.byId.get(id) || L.peek(id) || { id, uri: /^\w{22}$/.test(id) ? 'spotify:album:' + id : '', name: v[1], artists: [{ id: v[4] || '', name: v[2] }], img: v[3], big: '', date: '', year: 0, label: '', type: 'album', total: 0, added: '', tracks: null }; return seedCard(a, html`${artistLinks(a.artists)}<br>${v[0]} Stücke gehört`); } });
 const Ke = keller({ head: (...x) => head(...x), row: (...x) => row(...x), card: (...x) => card(...x), cover: (...x) => cover(...x), shelfCard: x => shelfCard(x), artistLinks: x => artistLinks(x), artistNames: a => artistNames(a), pretty, empty: (...x) => empty(...x), spinner, wide, toast, nAlb: n => nAlb(n), face: id => face(id), ask: (...x) => ask(...x), openMenu: (...x) => openMenu(...x), openWeb: u => openWeb(u), addLater: id => St.addLater(id), route: () => route, idle: () => idle(), render: k => render(k), grobBtn: () => grobBtn(), grobChips: () => grobChips(), grobFilter: l => l.filter(a => fits(grobOf(a), prefs.grob)) });
 // ---------- Rahmen ----------
@@ -278,13 +281,16 @@ const COUNTRY = new Set(['United States', 'United Kingdom', 'Germany', 'France',
 const newest = (a, b) => cmp(String(b.date || b.year || ''), String(a.date || a.year || ''));
 const COMP = /\b(greatest hits|best of|very best|anthology|collection|essentials?|hits|compilation|retrospective)\b/i, isComp = a => a.type === 'compilation' || (a.type !== 'single' && COMP.test(a.name) && !/\blive\b/i.test(a.name));
 const LIVE = /\b(live|greatest hits|best of|very best|anthology|collection|essentials?|unplugged|hits|bootleg|concert)\b/i;
-/** Am iPhone stehen Infos und wichtige Alben unten zum Aufklappen, sonst rutschen die eigenen Alben aus dem Bild */
-const folds = new Set(), fold = (k, t, inner) => html`<details class="fold" data-fold="${k}" ${folds.has(k) ? html`open` : ''}><summary>${t}${I.down}</summary><div id="${k}">${inner}</div></details>`;
+/** Aufklapper. key: worunter er offen bleibt, n: Anzahl hinter der Überschrift */
+const folds = new Set(), fold = (k, t, inner, key = k, n = 0) => html`<details class="fold" id="f-${k}" data-fold="${key}" ${folds.has(key) ? html`open` : ''}><summary><span>${t}</span>${n ? html`<small>${n}</small>` : ''}${I.down}</summary><div id="${k}">${inner}</div></details>`;
 document.addEventListener('toggle', e => { const k = e.target.dataset?.fold; if (k) e.target.open ? folds.add(k) : folds.delete(k); if (k?.startsWith('kauf') && e.target.open && W.connected() && route[0] === 'album' && !vinylOpen.has(route[1])) guard(() => vinylLoad(route[1])); }, true); // Preise erst laden, wenn jemand nachsieht
-/** Die wichtigsten Alben, damit man bei großen Diskografien weiß, wo man anfängt */
-function mustBlock(id, name, real) {
-  const l = cachedEssentials(id)?.top; if (!l?.length) return ''; const cards = [...l].sort((a, b) => (b.year || 0) - (a.year || 0)).map(x => { const a = L.ownedBy(name, x.title) || real.get(twin(x.title)); return a ? card(a, `${x.year || a.year || ''}${lib.byId.has(a.id) ? ' · in deiner Mediathek' : ''}`) : shelfCard({ ...x, artist: name, sub: String(x.year || '') }); });
-  return row('Wichtige Alben', cards, { hint: 'Ausgewählt nach Bewertungen und Hörerzahlen bei MusicBrainz und ListenBrainz, die neuesten zuerst.' });
+/** Die wichtigsten Alben, damit man bei großen Diskografien weiß, wo man anfängt. Nur was noch fehlt, das Neueste zuerst */
+const missing = (id, name, own) => (cachedEssentials(id)?.top || []).filter(x => !own.has(twin(x.title)) && !L.mineOf({ name: x.title, artists: [{ name }], lp: true })).sort((a, b) => (b.year || 0) - (a.year || 0));
+const mustRow = (t, l, name, real) => row(t, l.map(x => { const a = real.get(twin(x.title)), sub = String(x.year || a?.year || ''); return a ? card(a, sub) : shelfCard({ ...x, artist: name, sub }); }), { hint: 'Ausgewählt nach Bewertungen und Hörerzahlen bei MusicBrainz und ListenBrainz, die neuesten zuerst.' });
+/** Kommen Daten nach, bleibt stehen, was gerade im Bild ist. what: worum es geht; ändert es sich, wird nicht festgehalten */
+function still(box, what, f) {
+  const same = box.dataset.was === what, up = box.getBoundingClientRect().top, a = same && box.scrollTop > 0 ? [...box.querySelectorAll('.card,.fold,h2')].find(x => x.getBoundingClientRect().top >= up && !x.closest('.fold:not([open])>div')) : null, y = a?.getBoundingClientRect().top;
+  f(); box.dataset.was = what; if (a?.isConnected) { const d = a.getBoundingClientRect().top - y; if (Math.abs(d) > 1) box.scrollTop += d; }
 }
 /** Ähnliche Künstler nach dem, was andere zusammen hören. Eigene stehen mit dabei und sind markiert */
 const likeBlock = id => { const l = (cachedSimilar(id) || []).map(x => { const own = L.artistId(x.name), i = own || x.id; return { id: i || '~' + x.name, name: x.name, img: (i && (lib.images[i] || face(i))) || x.img, own: own && L.inLibrary(own) }; });
@@ -294,22 +300,24 @@ async function artistDetail(id, put) {
   const ids = L.artistIds(id); let name = loose ? id.slice(1) : known?.name || L.artistName(id);
   if (loose) { const r = L.artistId(name); if (r) return location.replace('#/artist/' + r); }
   const mine = L.shelf().filter(a => a.artists.some(x => loose || !x.id ? norm(x.name) === norm(name) : ids.includes(x.id))).sort((a, b) => cmp(b.date, a.date));
-  const have = loose ? [] : L.albumsBy(id), real = new Map(have.map(a => [twin(a.name), a])), own = new Set(mine.map(a => twin(a.name)));
+  const have = loose ? [] : L.albumsBy(id), real = new Map(have.map(a => [twin(a.name), a])), own = new Set(mine.map(a => twin(a.name))), ownLp = new Set(mine.filter(a => a.type !== 'single' || a.total > 3).map(a => twin(a.name))); // wer nur die Single hat, dem fehlt das gleichnamige Album noch
   let cat0 = []; // Alben aus dem Katalog, daraus kommen Genres, wenn sonst nichts bekannt ist
+  let bioWait = true; // Platz für den Infoblock freihalten, solange er noch kommt
   let last = null; const redraw = () => draw(...last);
   const draw = (disc, o = {}) => {
-    const { busy, more, note } = o; last = [disc, o]; const shows = name ? G.gigsOf(name) : [], rest = (disc || []).map(a => real.get(twin(a.name)) || a).filter((a, i, l) => !own.has(twin(a.name)) && l.indexOf(a) === i).sort(newest), other = new Set(cachedEssentials(id)?.other || []), side = a => a.type === 'compilation' || LIVE.test(a.name) || other.has(twin(a.name));
-    const sec = (t, f) => { const x = rest.filter(f); return x.length ? html`<h2>${t}</h2>${grid(x, a => String(a.year || ''))}` : ''; };
-    put(html`${wide.matches ? '' : navBar(name, 'artists')}<div class="ahead">${lib.images[id] ? cover(lib.images[id], 'round') : ''}<div><h1>${name}</h1><div class="chips subs small tops" id="tops">${artistTags(id, cat0)}</div><div class="pills"><button class="pill" data-act="${loose ? 'play-artist' : 'play'}" data-name="${name}" data-ctx="spotify:artist:${id}">${I.play}Wiedergabe</button><button class="pill" data-act="radio-artist" data-id="${id}" data-name="${name}">${I.radio}Radio</button>${star('artist', id, favA.has(id), name)}<a class="icon tint" href="${Ke.netUrl('', name).replace('~', encodeURIComponent(id))}" title="Künstler-Netz" aria-label="Künstler-Netz">${I.net}</a><button class="icon tint" data-act="artist-menu" data-id="${id}" data-name="${name}" aria-label="Mehr">${I.more}</button></div></div></div>
-      ${wide.matches ? html`<div id="bio">${bioBlock(id, name, cat0)}</div>` : ''}
+    const { busy, more, note } = o; last = [disc, o]; const shows = name ? G.gigsOf(name) : [], must = missing(id, name, ownLp), top = new Set(must.map(x => twin(x.title))), rest = (disc || []).map(a => real.get(twin(a.name)) || a).filter((a, i, l) => !(a.type === 'single' ? own : ownLp).has(twin(a.name)) && !(a.type !== 'single' && top.has(twin(a.name))) && l.indexOf(a) === i).sort(newest), other = new Set(cachedEssentials(id)?.other || []), side = a => a.type === 'compilation' || LIVE.test(a.name) || other.has(twin(a.name));
+    // Mit eigenen Alben ist alles andere zugeklappt, beim Stöbern steht es offen da. Jedes Album kommt nur einmal vor.
+    const mein = mine.length > 0, zu = (k, t, inner, n) => fold(k, t, inner, `${k}/${id}`, n), year = a => String(a.year || '');
+    const sec = (k, t, f) => { const x = rest.filter(f); return !x.length ? '' : mein ? zu(k, t, grid(x, year), x.length) : html`<h2>${t}</h2>${grid(x, year)}`; };
+    const parts = html`${sec('weitere', mein || must.length ? 'Weitere Alben' : 'Alben', a => a.type !== 'single' && !side(a) && !isComp(a))}${sec('live', 'Livealben', a => a.type !== 'single' && side(a) && !isComp(a))}${sec('singles', 'Singles und EPs', a => a.type === 'single')}${sec('comps', 'Compilations', isComp)}`, about = wide.matches ? '' : zu('bio', `Über ${name}`, bioBlock(id, name));
+    still(rolle(), 'artist/' + id + mein, () => put(html`${wide.matches ? '' : navBar(name, 'artists')}<div class="ahead">${lib.images[id] ? cover(lib.images[id], 'round') : ''}<div><h1>${name}</h1><div class="chips subs small tops" id="tops">${artistTags(id, cat0)}</div><div class="pills"><button class="pill" data-act="${loose ? 'play-artist' : 'play'}" data-name="${name}" data-ctx="spotify:artist:${id}">${I.play}Wiedergabe</button><button class="pill" data-act="radio-artist" data-id="${id}" data-name="${name}">${I.radio}Radio</button>${star('artist', id, favA.has(id), name)}<a class="icon tint" href="${Ke.netUrl('', name).replace('~', encodeURIComponent(id))}" title="Künstler-Netz" aria-label="Künstler-Netz">${I.net}</a><button class="icon tint" data-act="artist-menu" data-id="${id}" data-name="${name}" aria-label="Mehr">${I.more}</button></div></div></div>
+      ${wide.matches ? html`<div id="bio" class="${mein ? 'knapp' : ''} ${bioWait && !cachedBio(id) && !noBio(id) && (mein || cat0.length) ? 'wart' : ''}">${bioBlock(id, name)}</div>` : ''}
       ${shows.length ? html`<h2>Live in Berlin</h2><div class="gigs">${shows.map(g => gigRow({ ...g, a: [name] }, true))}</div>` : ''}
-      ${mine.length ? html`<h2>In deiner Mediathek</h2>${grid(mine, a => `${a.year} · ${genres.of(a)}`)}` : ''}
-      ${wide.matches ? html`<div id="must">${mustBlock(id, name, real)}</div>` : ''}
-      <div id="like">${likeBlock(id)}</div>
-      ${sec(mine.length ? 'Weitere Alben' : 'Alben', a => a.type !== 'single' && !side(a))}${sec('Livealben', a => a.type !== 'single' && side(a) && !isComp(a))}${sec('Singles und EPs', a => a.type === 'single')}
-      ${row('Compilations', [...mine, ...rest].filter(isComp).sort(newest).map(a => card(a, `${a.year || ''}${L.saved(a.id) ? ' · in deiner Mediathek' : ''}`)))}
-      ${busy ? spinner : note ? html`<p class="hint">${note}</p>` : ''}${more ? html`<button class="pill wide" data-act="disco" data-full="1" data-id="${id}">Alle Veröffentlichungen laden</button>` : ''}
-      ${wide.matches ? '' : html`<div class="folds">${fold('must', 'Wichtige Alben', mustBlock(id, name, real))}${fold('bio', `Über ${name}`, bioBlock(id, name, cat0))}</div>`}`);
+      ${mine.length ? html`<h2>In deiner Mediathek</h2>${grid(mine, a => `${a.year} · ${genres.of(a)}`, '', true)}
+      <div class="folds">${must.length ? zu('must', 'Wichtige Alben, die dir fehlen', mustRow('Wichtige Alben', must, name, real), must.length) : ''}${parts}${about}</div>`
+      : html`<div id="must">${mustRow('Wichtige Alben', must, name, real)}</div>${parts}`}
+      ${busy ? spinner : note ? html`<p class="hint">${note}</p>` : ''}${more ? html`<button class="pill wide" data-act="disco" data-full="1" data-id="${id}">Alle Veröffentlichungen laden</button>` : ''}${mein || !about ? '' : html`<div class="folds">${about}</div>`}
+      <div id="like">${likeBlock(id)}</div>`));
   };
   if (known) genreNow(known)?.then(ok => { if (ok && route[1] === id && idle()) render(true); });
   if (!loose && (!name || !lib.images[id])) { const v = sp.preview('artist', id).then(v => { if (v) { name ||= v.name; if (v.img && !lib.images[id]) { lib.images[id] = v.img; const h = $('.ahead'); if (h && route[1] === id && !$('.cover', h)) h.insertAdjacentHTML('afterbegin', cover(v.img, 'round')); } } }); if (!name) await v; } // kostet kein Kontingent
@@ -319,12 +327,15 @@ async function artistDetail(id, put) {
   // Erst der eigene Katalog (sofort da), dann Apples vollständige Liste. Spotify wird nur gefragt, wenn beide den Künstler nicht sicher kennen.
   const e = await C.artistEntry(name).catch(() => null), titles = new Set(have.map(a => AP.bare(a.name))), mineToo = e && (loose || !e.aid || e.aid === id || e.albums.some(a => titles.has(AP.bare(a.name))));
   if (loose && e?.aid && route[1] === id) return location.replace('#/artist/' + e.aid);
-  const files = mineToo ? e.albums.sort((a, b) => cmp(b.date, a.date)) : []; cat0 = files; if (files.length) draw(files, { busy: true });
+  const files = mineToo ? e.albums.sort((a, b) => cmp(b.date, a.date)) : []; cat0 = files;
   const page = route[1], here = () => route[0] === 'artist' && route[1] === page, known4 = [...mine, ...have, ...files].map(a => a.name).filter((x, i, l) => l.indexOf(x) === i);
+  // Die Auswahl liegt für bekannte Künstler fertig bereit. Einen Moment darauf warten, dann rutscht sie nicht nachträglich über die anderen Alben
+  const tops = mine.length + files.length > 4 || loose || !files.length ? essentials(id, name, known4).catch(() => null) : null;
+  if (files.length) { if (tops && !cachedEssentials(id)) await Promise.race([tops, sleep(300)]); draw(files, { busy: true }); }
   // Beides fragt MusicBrainz, das nur eine Anfrage pro Sekunde mag: erst die wichtigen Alben, dann der Infoblock
   (async () => {
-    if (mine.length + files.length > 4 || loose || !files.length) { if (await essentials(id, name, known4) && last && here()) redraw(); }
-    if (!here() || !await bio(id, name, known4) || !here()) return; const t = $('#tops'), b = $('#bio'); if (t) morph(t, artistTags(id, cat0)); if (b) morph(b, bioBlock(id, name, cat0));
+    if (await tops && last && here()) redraw();
+    if (!here()) return; const ok = await bio(id, name, known4); bioWait = false; if (!here()) return; const t = $('#tops'), b = $('#bio'); if (!ok) return b?.classList.remove('wart'); if (t) morph(t, artistTags(id, cat0)); if (b) still(rolle(), rolle().dataset.was, () => { morph(b, bioBlock(id, name)); b.classList.remove('wart'); });
   })().catch(() => {});
   similarArtists(id, name, known4, () => { const l = $('#like'); if (l && here()) morph(l, likeBlock(id)); }).catch(() => {});
   const cat = await AP.catalog(name, [...have, ...(e?.aid === id || loose ? files : [])].map(a => a.name)).catch(() => null);
@@ -352,7 +363,7 @@ const eq = html`<i class="eq" aria-label="Läuft gerade"><b></b><b></b><b></b></
 const howNow = t => { const p = player.track; if (!p || !t) return 0; if (t.uri && (p.uri === t.uri || p.from === t.uri)) return 3; if (isNow(t)) return 2; const by = Array.isArray(t.artists) ? artistNames(t) : t.artists; return AP.bare(p.name) === AP.bare(t.name) && AP.bare(by || '').includes(AP.bare(p.artists[0]?.name || '-')) && twin(t.album?.name || '') === twin(p.album.name) ? 1 : 0; };
 /** Dasselbe Album, auch wenn es hier aus einer offenen Quelle kommt und eine andere Nummer hat */
 const albumNow = id => { const p = player.track; if (!p || !id) return false; if (id === p.album.id) return true; const a = lib.byId.get(id) || L.peek(id); return !!a && !!a.name && twin(a.name) === twin(p.album.name) && p.artists.some(x => a.artists?.some(y => norm(x.name) === norm(y.name))); };
-const trackRow = (t, i, ctx, opts = {}) => { TR.set(t.uri, { ...t, album: t.album || opts.album }); return html`<div class="track ${opts.art ? 'wa' : ''} ${isNow(TR.get(t.uri)) ? 'on' : ''}" data-uri="${t.uri}" data-i="${opts.i ?? ''}" data-list="${opts.list}"><button class="tmain" data-act="${opts.act || 'play'}" data-ctx="${ctx}" data-uri="${t.uri}" ${opts.pos === undefined ? '' : html`data-pos="${opts.pos}"`}>${opts.art ? html`<span class="ca">${cover(t.album?.img)}${eq}</span>` : html`<span class="n"><span>${i}</span>${eq}</span>`}<span class="tt"><span>${t.name}${t.explicit ? html`<i class="ex" title="Explicit">E</i>` : ''}</span>${opts.artist ? html`<small>${t.artists}</small>` : ''}</span>${opts.art ? html`<span class="ta">${t.album?.name}</span>` : ''}<time>${t.ms ? time(t.ms) : ''}</time></button>${opts.right ?? html`${trackStar(TR.get(t.uri))}<button class="icon tm" data-act="track-menu" aria-label="Mehr zu ${t.name}">${I.more}</button>`}${opts.grip ? html`<span class="grip" aria-hidden="true">${I.grip}</span>` : ''}</div>`; };
+const trackRow = (t, i, ctx, opts = {}) => { TR.set(t.uri, { ...t, album: t.album || opts.album }); return html`<div class="track ${opts.art ? 'wa' : ''} ${isNow(TR.get(t.uri)) ? 'on' : ''}" data-uri="${t.uri}" data-i="${opts.i ?? ''}" data-list="${opts.list}"><button class="tmain" data-act="${opts.act || 'play'}" data-ctx="${ctx}" data-uri="${t.uri}" ${opts.pos === undefined ? '' : html`data-pos="${opts.pos}"`}>${opts.art ? html`<span class="ca">${cover(t.album?.img)}${opts.hab ? hab({ ...t.album, artists: t.album?.artists || [{ name: t.artists }] }) : ''}${eq}</span>` : html`<span class="n"><span>${i}</span>${eq}</span>`}<span class="tt"><span>${t.name}${t.explicit ? html`<i class="ex" title="Explicit">E</i>` : ''}</span>${opts.artist ? html`<small>${t.artists}</small>` : ''}</span>${opts.art ? html`<span class="ta">${t.album?.name}</span>` : ''}<time>${t.ms ? time(t.ms) : ''}</time></button>${opts.right ?? html`${trackStar(TR.get(t.uri))}<button class="icon tm" data-act="track-menu" aria-label="Mehr zu ${t.name}">${I.more}</button>`}${opts.grip ? html`<span class="grip" aria-hidden="true">${I.grip}</span>` : ''}</div>`; };
 const longTime = ms => { const m = Math.round(ms / 60000); return m > 59 ? `${Math.floor(m / 60)} Std. ${m % 60} Min.` : `${m} Min.`; };
 
 async function albumView(id, put) {
@@ -479,7 +490,7 @@ function genreResults(v) {
 }
 /** Album aus dem offenen Katalog: eigenes Album, bekannte Spotify-Nummer oder Suche beim Antippen */
 function shelfCard(x) {
-  const a = x.sp && lib.byId.get(x.sp) || L.ownedBy(x.artist, x.title), sub = x.sub ?? html`${x.artist}<br>${x.year || ''}`;
+  const a = x.sp && lib.byId.get(x.sp) || L.mineOf({ name: x.title, artists: [{ name: x.artist }], lp: true }), sub = x.sub ?? html`${x.artist}<br>${x.year || ''}`;
   if (a) return card(a, sub);
   const id = x.sp || (x.rg ? 'rg' + x.rg : '');
   if (!id) return html`<button class="card tile cat" data-act="find" data-artist="${x.artist}" data-title="${x.title}"><span class="art">${cover(x.img)}</span><span class="t">${x.title}</span><span class="s">${sub}</span></button>`;
@@ -488,6 +499,10 @@ function shelfCard(x) {
 }
 const row = (t, cards, { more, hint, cls = '' } = {}) => cards.length ? html`<h2 class="rowh">${t}${more ? html`<a class="link" href="${more[0]}">${more[1]}</a>` : ''}</h2>${hint ? html`<p class="hint slim">${hint}</p>` : ''}<div class="shelf ${cls}" data-shelf="${String(t)}">${cards}</div>` : '';
 const shelf = (t, l, hint) => l?.length > 2 ? html`<h2>${t}</h2>${hint ? html`<p class="hint slim">${hint}</p>` : ''}<div class="shelf" data-shelf="${t}">${l.map(shelfCard)}</div>` : '';
+// ---------- Alles oder nur Eigenes ----------
+const sicht = {}; // je Seitentyp, gilt bis zum Neustart
+const nurMeine = (k, n) => n > 0 && !!sicht[k];
+const wahl = (k, n) => n ? html`<div class="seg wahl" role="group" aria-label="Was gezeigt wird">${[['', 'Alles'], ['1', html`Meine <small>${n}</small>`]].map(([v, t]) => html`<button data-act="sicht" data-k="${k}" data-v="${v}" class="${!!v === !!sicht[k] ? 'on' : ''}" aria-pressed="${!!v === !!sicht[k] ? 'true' : 'false'}">${t}</button>`)}</div>` : '';
 // ---------- Genres entdecken ----------
 const FAMILY = ['electronic', 'house', 'techno', 'drum and bass', 'trance', 'ambient', 'hip hop', 'r&b', 'soul', 'funk', 'disco', 'jazz', 'blues', 'reggae', 'latin', 'folk', 'country', 'rock', 'indie rock', 'punk', 'metal', 'pop', 'classical', 'experimental'];
 const deepMax = {}, dice = { g: '', past: [] }; let oddTurn = 0;
@@ -509,19 +524,20 @@ function oddOnes(T, n) { const all = Object.keys(ODD).filter(g => T.of(g)), full
 const landCounts = T => { const m = new Map(); T.names.forEach(g => { const c = T.of(g).l; if (c) m.set(c, (m.get(c) || 0) + 1); }); return [...m].sort((a, b) => b[1] - a[1] || cmp(land(a[0]), land(b[0]))); };
 const landChips = l => html`<div class="chips subs">${l.map(([c, n]) => html`<a href="#/genres/${c}">${land(c)} <small>${n}</small></a>`)}</div>`;
 async function genresView(arg, put) {
-  if (!$('#view .gtile') && !$('#view .oddc')) put(html`${head('Genres', gear, wide.matches ? '' : 'library')}${spinner}`);
+  if (!$('#view .gtile') && !$('#view .oddc') && !$('#gq')) put(html`${head('Genres', gear, wide.matches ? '' : 'library')}${spinner}`);
   const T = await X.tree().catch(() => null), used = new Set();
   if (T && arg === 'welt') return put(html`${head('Rund um die Welt', '', 'genres')}<p class="hint slim">Woher ein Genre kommt, laut Wikidata.</p>${landChips(landCounts(T).sort((a, b) => cmp(land(a[0]), land(b[0]))))}`);
   if (T && arg) {
     const l = T.names.filter(g => T.of(g).l === arg).sort((a, b) => T.size(b) - T.size(a) || cmp(a, b)), have = l.filter(g => T.size(g) > 2), rest = l.filter(g => T.size(g) < 3);
     return put(html`${head(land(arg), html`<span class="count">${l.length} Genres</span>`, 'genres')}${have.length ? html`<div class="gtiles">${have.slice(0, deepMax[arg] || 60).map(g => genreTile(T, g, used))}</div>${have.length > (deepMax[arg] || 60) ? html`<button class="pill wide slim" data-act="deep-more" data-g="${arg}">Alle zeigen</button>` : ''}` : ''}${rest.length ? html`<h2>${have.length ? 'Noch seltener' : 'Genres'}</h2><div class="chips subs">${rest.map(g => html`<a href="${exp(g)}">${pretty(g)}</a>`)}</div>` : ''}`);
   }
-  put(html`${head('Genres', gear, wide.matches ? '' : 'library')}<label class="searchbox big">${I.search}<input id="gq" type="search" placeholder="${T ? T.names.length.toLocaleString('de-DE') + ' Genres, z. B. Kompa' : 'Genre suchen, z. B. Kompa'}" autocomplete="off" spellcheck="false" aria-label="Genre suchen"></label><div id="gres" class="chips subs nav"></div>
-    ${T ? html`<div class="dice" id="dice">${diceBox(T)}</div>
+  const gl = genreList(), mine = nurMeine('genres', gl.length);
+  put(html`${head('Genres', gear, wide.matches ? '' : 'library')}${wahl('genres', gl.length)}<label class="searchbox big">${I.search}<input id="gq" type="search" placeholder="${T ? T.names.length.toLocaleString('de-DE') + ' Genres, z. B. Kompa' : 'Genre suchen, z. B. Kompa'}" autocomplete="off" spellcheck="false" aria-label="Genre suchen"></label><div id="gres" class="chips subs nav"></div>
+    ${T && !mine ? html`<div class="dice" id="dice">${diceBox(T)}</div>
     <h2 class="rowh">Schräge Ecken<button class="link" data-act="odd-more">Andere zeigen</button></h2><div class="odds">${oddOnes(T, wide.matches ? 9 : 6).map(g => oddCard(T, g, used))}</div>
     <h2>Große Richtungen</h2><p class="hint slim">Antippen und dann immer tiefer in die Unterarten.</p><div class="gtiles">${FAMILY.map(g => genreTile(T, g, used))}</div>
     <h2 class="rowh">Rund um die Welt<a class="link" href="#/genres/welt">Alle Länder</a></h2>${landChips(landCounts(T).slice(0, 24))}` : ''}
-    ${genreChips()}<h2>In deiner Mediathek</h2>${genres.pending ? html`<p class="hint">Genres werden ergänzt, noch ${genres.pending} Künstler.</p>` : ''}<div class="grid">${genreList().map(([g, as]) => tile('#/genre/' + encodeURIComponent(g), mosaic(as), g, nAlb(as.length)))}</div>`);
+    ${mine ? html`${genres.pending ? html`<p class="hint">Genres werden ergänzt, noch ${genres.pending} Künstler.</p>` : ''}<div class="grid gmein">${gl.map(([g, as]) => tile('#/genre/' + encodeURIComponent(g), mosaic(as), g, nAlb(as.length)))}</div>${genreChips()}` : ''}`);
 }
 async function exploreView(raw, put, fresh) {
   const g = canon(raw), T = await X.tree().catch(() => null), like = await X.similar(g).catch(() => []), rel = (t, l) => l?.length ? html`<h3 class="rel">${t}</h3><div class="chips subs">${l.map(x => html`<a href="${exp(x)}">${pretty(x)}</a>`)}</div>` : '';
@@ -531,17 +547,16 @@ async function exploreView(raw, put, fresh) {
     const near = [...new Set([...(i?.near || []), ...like])].filter(x => x !== g && !child.includes(x) && !way.includes(x)).slice(0, 14), up = (i?.parent || []).filter(x => !way.includes(x) && x !== 'popular');
     put(html`<header class="head"><button class="back" data-act="back">${I.back}<span>Zurück</span></button></header>
       <div class="path"><a href="#/genres">Genres</a>${way.map(x => html`<i>›</i><a href="${exp(x)}">${pretty(x)}</a>`)}</div>
-      <div class="gtop"><h1>${pretty(g)}</h1>${i?.land ? html`<a class="count" href="#/genres/${i.land}">${land(i.land)}</a>` : ''}<button class="pill follow" data-act="dice-go">${I.shuffle}Überrasch mich</button></div>
-      ${ODD[g] ? html`<p class="odd1">${ODD[g]}</p>` : ''}
+      <div class="gtop"><h1>${pretty(g)}</h1>${i?.land ? html`<a class="count" href="#/genres/${i.land}">${land(i.land)}</a>` : ''}<button class="pill follow" data-act="dice-go">${I.shuffle}Überrasch mich</button></div>${wahl('explore', mine.length)}
+      ${nurMeine('explore', mine.length) ? grid(mine, null, '', true) : html`${ODD[g] ? html`<p class="odd1">${ODD[g]}</p>` : ''}
       ${i?.text ? html`<p class="lead">${i.text} ${i.url ? html`<a class="link" href="${i.url}" target="_blank" rel="noopener">Wikipedia</a>` : ''}</p>` : ''}
       ${child.length ? html`<h2>Tiefer rein</h2>${kids.length ? html`<div class="gtiles">${child.slice(0, deepMax[g] || 12).map(x => genreTile(T, x, used))}</div>${child.length > (deepMax[g] || 12) ? html`<button class="pill wide slim" data-act="deep-more" data-g="${g}">Alle ${child.length} Unterarten zeigen</button>` : ''}` : rel('Unterarten', child)}` : ''}
       ${rel('Klingt ähnlich', near)}${rel('Gehört auch zu', up)}
       ${shelf('Bahnbrechende Alben', b.top, 'Nach Stimmen und Hörerzahlen bei MusicBrainz und ListenBrainz.')}${few ? '' : html`${shelf('Klassiker', b.old)}${shelf('90er und 2000er', b.mid)}${shelf('Seit 2010', b.late)}`}
       ${shelf('Neu erschienen', p.fresh)}
-      <h2>Reinhören</h2>${p.tracks.length ? html`<div class="pills trio"><button class="pill" data-act="ex-play">${I.play}Alle abspielen</button><button class="pill" data-act="ex-list">${I.list}Als Playlist</button><button class="pill" data-act="ex-more" ${p.busy ? html`disabled` : ''}>${I.shuffle}Andere Titel</button></div><div class="tracks" id="ex">${p.tracks.map(t => trackRow(t, 0, '', { art: true, artist: true, act: 'play-one' }))}</div>` : p.busy ? '' : html`<p class="hint">${p.until ? PAUSED : p.error || 'Dazu habe ich auf Spotify nichts gefunden.'}</p>`}
+      <h2>Reinhören</h2>${p.tracks.length ? html`<div class="pills trio"><button class="pill" data-act="ex-play">${I.play}Alle abspielen</button><button class="pill" data-act="ex-list">${I.list}Als Playlist</button><button class="pill" data-act="ex-more" ${p.busy ? html`disabled` : ''}>${I.shuffle}Andere Titel</button></div><div class="tracks" id="ex">${p.tracks.map(t => trackRow(t, 0, '', { art: true, artist: true, act: 'play-one', hab: true }))}</div>` : p.busy ? '' : html`<p class="hint">${p.until ? PAUSED : p.error || 'Dazu habe ich auf Spotify nichts gefunden.'}</p>`}
       ${p.busy ? html`<p class="hint">Suche Musik …</p>` : ''}
-      ${p.artists.length ? html`<h2>Künstler</h2><div class="arows">${p.artists.map(a => { if (a.img && !a.cov) lib.images[a.id] ||= a.img; return artistRow(a); })}</div>` : ''}
-      ${mine.length ? html`<h2>In deiner Mediathek</h2>${grid(mine)}` : ''}`);
+      ${p.artists.length ? html`<h2>Künstler</h2><div class="arows">${p.artists.map(a => { if (a.img && !a.cov) lib.images[a.id] ||= a.img; return artistRow(a); })}</div>` : ''}`}`);
     if (!p.busy && p.until && route[0] === 'explore' && canon(route[1]) === g) later({ until: p.until });
   }, fresh);
 }
@@ -596,8 +611,8 @@ const HOME = [
   ['weil2', 'Weil du … hörst', 'Vorschläge, zweite Reihe', () => whyRow(1), suggest],
   ['lange', 'Lange nicht gehört', '', () => { const old = O.forgotten(wide.matches ? 12 : 8); return old.length ? html`<h2>Lange nicht gehört</h2><p class="hint slim">Aus deiner Mediathek, jeden Tag neu gemischt.</p><div class="quicks">${old.map(a => quickAlbum(a, artistNames(a)))}</div>` : ''; }, pullPlays],
   ['weil3', 'Weil du … hörst', 'Vorschläge, dritte Reihe', () => whyRow(2), suggest],
-  ['jahre', 'Diese Woche vor Jahren erschienen', '', () => row('Diese Woche vor Jahren erschienen', O.anniversaries(14).map(([a, n]) => card(a, html`${artistLinks(a.artists)}<br>vor ${n} ${n === 1 ? 'Jahr' : 'Jahren'}`)))],
-  ['hinzu', 'Zuletzt hinzugefügt', '', () => row('Zuletzt hinzugefügt', recent(20).map(a => card(a)), { more: ['#/recent', 'Alle'], cls: 'small' })],
+  ['jahre', 'Diese Woche vor Jahren erschienen', '', () => row('Diese Woche vor Jahren erschienen', O.anniversaries(14).map(([a, n]) => card(a, html`${artistLinks(a.artists)}<br>vor ${n} ${n === 1 ? 'Jahr' : 'Jahren'}`, '', true)))],
+  ['hinzu', 'Zuletzt hinzugefügt', '', () => row('Zuletzt hinzugefügt', recent(20).map(a => card(a, undefined, '', true)), { more: ['#/recent', 'Alle'], cls: 'small' })],
 ];
 const HOMES = HOME.map(x => x[0]), homeOff = () => new Set(prefs.home?.off || []);
 function homeView() {
@@ -630,7 +645,7 @@ function pressAlbum(x) {
 const pressLink = (x, a, cls, inner) => a ? html`<a class="${cls}" href="#/album/${a.id}" draggable="false">${inner}</a>` : html`<button class="${cls}" data-act="find" data-artist="${x.artist}" data-title="${x.title}">${inner}</button>`;
 function pressCard(x) {
   const a = pressAlbum(x), r = x.r.find(y => y.x) || x.r[0];
-  return html`<article class="feat" ${a ? html`data-album="${a.id}"` : ''}>${pressLink(x, a, 'fart', cover(x.img || a?.img))}<div class="fb">${pressLink(x, a, 't', x.title)}<div class="s">${artistLinks([{ name: x.artist, id: a?.artists[0]?.id }])} · ${shortDay(K.newest(x))}</div>${pressTags(x, a)}<div class="scores">${x.r.slice(0, 2).map(score)}</div><p>${r.x}</p></div></article>`;
+  return html`<article class="feat" ${a ? html`data-album="${a.id}"` : ''}>${pressLink(x, a, 'fart', html`${cover(x.img || a?.img)}${hab(a)}`)}<div class="fb">${pressLink(x, a, 't', x.title)}<div class="s">${artistLinks([{ name: x.artist, id: a?.artists[0]?.id }])} · ${shortDay(K.newest(x))}</div>${pressTags(x, a)}<div class="scores">${x.r.slice(0, 2).map(score)}</div><p>${r.x}</p></div></article>`;
 }
 const pressTags = (x, a) => { const g = x.g?.length ? x.g : a ? genres.subs(a) : []; return g.length ? html`<div class="gl">${g.slice(0, 3).map(s => html`<a href="${exp(s)}">${pretty(s)}</a>`)}</div>` : ''; };
 const pressText = r => html`<div class="crit">${score(r)}<p>${r.x} ${web(r.u, 'Weiterlesen', 'link')}</p></div>`;
@@ -645,7 +660,7 @@ function pressView() {
   return html`${head('Kritiken', '', wide.matches ? '' : 'library')}<div class="filters">${seg('pressBy', [['new', 'Neueste'], ['best', 'Beste']], by)}${gc.size ? html`<select data-pref="pressG" aria-label="Genre" class="${pg ? 'set' : ''}"><option value="">Genre</option>${[...gc].filter(x => x[1] > 1 || x[0] === pg).sort((a, b) => b[1] - a[1] || cmp(a[0], b[0])).map(([g, n]) => html`<option value="${g}" ${pg === g ? html`selected` : ''}>${pretty(g)} (${n})</option>`)}</select>` : ''}</div>
     <div class="chips subs nav srcs">${[['', 'Alle Magazine'], ...Object.entries(K.SRC), ['more', 'Mehrfach besprochen']].map(([v, t]) => { const n = !v ? 0 : K.press.l.filter(x => v === 'more' ? x.r.length > 1 : x.r.some(r => r.s === v)).length; return html`<button data-act="press-set" data-k="pressSrc" data-v="${v}" class="${src === v ? 'yes' : ''}" aria-pressed="${src === v ? 'true' : 'false'}">${t}${n ? html` <small>${n}</small>` : ''}</button>`; })}</div>
     ${!src && !pg ? bestRow('Alle Listen') : ''}
-    ${l.length ? html`<div class="reviews">${l.slice(0, pressMax).map(x => { const a = pressAlbum(x); return html`<article class="prow" ${a ? html`data-album="${a.id}"` : ''}>${pressLink(x, a, 'fart', cover(x.img || a?.img))}<div class="fb">${pressLink(x, a, 't', x.title)}<div class="s">${artistLinks([{ name: x.artist, id: a?.artists[0]?.id }])} · besprochen am ${day(K.newest(x))}</div>${pressTags(x, a)}<div class="crits">${x.r.map(pressText)}</div></div></article>`; })}</div>${l.length > pressMax ? html`<button class="pill wide" data-act="press-more">Mehr anzeigen</button>` : ''}` : K.press.l.length ? empty('Nichts dabei', 'Mit dieser Auswahl gibt es gerade keine Kritik.') : spinner}`;
+    ${l.length ? html`<div class="reviews">${l.slice(0, pressMax).map(x => { const a = pressAlbum(x); return html`<article class="prow" ${a ? html`data-album="${a.id}"` : ''}>${pressLink(x, a, 'fart', html`${cover(x.img || a?.img)}${hab(a)}`)}<div class="fb">${pressLink(x, a, 't', x.title)}<div class="s">${artistLinks([{ name: x.artist, id: a?.artists[0]?.id }])} · besprochen am ${day(K.newest(x))}</div>${pressTags(x, a)}<div class="crits">${x.r.map(pressText)}</div></div></article>`; })}</div>${l.length > pressMax ? html`<button class="pill wide" data-act="press-more">Mehr anzeigen</button>` : ''}` : K.press.l.length ? empty('Nichts dabei', 'Mit dieser Auswahl gibt es gerade keine Kritik.') : spinner}`;
 }
 // ---------- Bestenlisten zum Jahresende ----------
 const pullBest = () => Y.pullBest(() => { if (['press', 'best', 'home'].includes(route[0]) && idle()) render(true); else if ($('#side')) drawSide(); }).catch(e => console.warn(e.message));
@@ -664,7 +679,7 @@ function bestView(pick = '') {
   if (!pick) return html`${top}${row('Mehrfach genannt', keep(Y.agreed()).slice(0, 24).map(bestCard()), { more: ['#/best/einig', 'Mit Texten'], cls: 'big' })}${main.map(i => row(`${K.SRC[lists[i].s]}: ${lists[i].t}`, keep(Y.albumsOf(i)).slice(0, 24).map(bestCard(i)), { more: [url(i), 'Mit Texten'] }))}${tops.map(([g, is]) => row(g, keep([...new Set(is.flatMap(i => Y.albumsOf(i)))]).slice(0, 24).map(x => bestCard(is.find(i => Y.place(x, i)))(x)), { more: [url(g), 'Mit Texten'] }))}<p class="hint">Zu sehen bis 15. Januar, danach räumt sich diese Seite selbst weg.</p>`;
   const is = pick === 'einig' ? null : tops.find(([g]) => g === pick)?.[1] || (lists[+pick] ? [+pick] : []), l = keep(is ? [...new Set(is.flatMap(i => Y.albumsOf(i)))] : Y.agreed());
   return html`${top}${is?.length ? html`<p class="hint slim">${is.map((i, k) => html`${k ? ' · ' : ''}${web(lists[i].u, `${K.SRC[lists[i].s]}: ganze Liste lesen`, 'link')}`)}</p>` : ''}
-    ${l.length ? html`<div class="reviews">${l.slice(0, bestMax).map(x => { const a = pressAlbum(x), r = [...x.r].sort((m, n) => (is?.includes(n.l) || 0) - (is?.includes(m.l) || 0)), own = L.ownedBy(x.artist, x.title); return html`<article class="prow" ${a ? html`data-album="${a.id}"` : ''}>${pressLink(x, a, 'fart', cover(x.img || a?.img))}<div class="fb">${pressLink(x, a, 't', x.title)}<div class="s">${artistLinks([{ name: x.artist, id: a?.artists[0]?.id }])}${own ? ' · in deiner Mediathek' : ''}</div>${pressTags(x, a)}<div class="crits">${r.slice(0, is ? 1 : 3).map(bestText)}</div>${is && r.length > 1 ? html`<p class="also">Auch bei ${r.slice(1).map(rankOf).join(', ')}</p>` : ''}${x.w ? html`<p class="also">${web(x.w, 'Auf Bandcamp anhören', 'link')}</p>` : ''}</div></article>`; })}</div>${l.length > bestMax ? html`<button class="pill wide" data-act="best-more">Mehr anzeigen</button>` : ''}` : empty('Nichts dabei', 'Aus dieser Liste hast du schon alles.')}`;
+    ${l.length ? html`<div class="reviews">${l.slice(0, bestMax).map(x => { const a = pressAlbum(x), r = [...x.r].sort((m, n) => (is?.includes(n.l) || 0) - (is?.includes(m.l) || 0)); return html`<article class="prow" ${a ? html`data-album="${a.id}"` : ''}>${pressLink(x, a, 'fart', html`${cover(x.img || a?.img)}${hab(a)}`)}<div class="fb">${pressLink(x, a, 't', x.title)}<div class="s">${artistLinks([{ name: x.artist, id: a?.artists[0]?.id }])}</div>${pressTags(x, a)}<div class="crits">${r.slice(0, is ? 1 : 3).map(bestText)}</div>${is && r.length > 1 ? html`<p class="also">Auch bei ${r.slice(1).map(rankOf).join(', ')}</p>` : ''}${x.w ? html`<p class="also">${web(x.w, 'Auf Bandcamp anhören', 'link')}</p>` : ''}</div></article>`; })}</div>${l.length > bestMax ? html`<button class="pill wide" data-act="best-more">Mehr anzeigen</button>` : ''}` : empty('Nichts dabei', 'Aus dieser Liste hast du schon alles.')}`;
 }
 const bestText = r => html`<div class="crit"><span class="score"><b class="${r.n ? '' : 'word'}">${r.n ? html`${r.n}<i>. Platz</i>` : listName(r.l)}</b><small>${K.SRC[Y.best.lists[r.l].s]}${r.n && Y.best.lists[r.l].g ? ` · ${listName(r.l)}` : ''}</small></span><p>${r.x} ${web(Y.best.lists[r.l].u, 'Weiterlesen', 'link')}</p></div>`;
 /** Kritiken auf der Albumseite, mehrere nebeneinander */
@@ -730,7 +745,7 @@ async function radioView(put) {
   if (!list) { put(html`${h}${sub}${spinner}`); list = await radio({ artist, aid, title, mine: n => { const i = L.artistId(n); return !!(i && (L.inLibrary(i) || favA.has(i))); } }); radios.set(k, list); if (radioKey() !== k || route[0] !== 'radio') return; }
   const seed = uri && !list.some(t => t.uri === uri) ? [TR.get(uri) || { uri, name: title, artists: artist, ms: 0 }] : [];
   put(html`${h}${sub}<div class="pills trio"><button class="pill" data-act="ex-play">${I.play}Alle abspielen</button><button class="pill" data-act="ex-list">${I.list}Als Playlist</button><button class="pill" data-act="radio-more">${I.shuffle}Neu mischen</button></div>
-    <div class="tracks" id="ex">${[...seed, ...list].map(t => trackRow(t, 0, '', { art: true, artist: true, act: 'play-one' }))}</div><p class="hint">Zusammengestellt aus dem, was andere zusammen hören (ListenBrainz), und dem, was du sammelst.${/^spotify:track:/.test(uri || '') ? html` Spotifys eigenes Song-Radio dürfen andere Apps nicht abrufen: <a class="link" href="${uri}">Titel in Spotify öffnen</a>, dort ••• und Song-Radio. Läuft es, steuerst du es hier weiter.` : ''}</p>`);
+    <div class="tracks" id="ex">${[...seed, ...list].map(t => trackRow(t, 0, '', { art: true, artist: true, act: 'play-one', hab: true }))}</div><p class="hint">Zusammengestellt aus dem, was andere zusammen hören (ListenBrainz), und dem, was du sammelst.${/^spotify:track:/.test(uri || '') ? html` Spotifys eigenes Song-Radio dürfen andere Apps nicht abrufen: <a class="link" href="${uri}">Titel in Spotify öffnen</a>, dort ••• und Song-Radio. Läuft es, steuerst du es hier weiter.` : ''}</p>`);
   // Läuft der Titel schon, spielt er ungestört zu Ende; das Radio startet sonst sofort
   if (go) guard(() => player.playing && isNow(seed[0]) ? Q.enqueue(list.slice(0, 40)).then(() => toast('Radio kommt nach diesem Titel')) : P.playList([...seed, ...list].map(t => t.uri)));
 }
@@ -864,22 +879,25 @@ function smartView(id) {
     ${as.length ? html`<div class="pills"><button class="pill" data-act="smart-play" data-id="${id}">${I.play}Wiedergabe</button><button class="pill" data-act="smart-play" data-id="${id}" data-shuffle="1">${I.shuffle}Zufällig</button></div>${grid(as)}` : empty('Noch nichts dabei', 'Kein Album passt zu diesen Regeln.', html`<button class="primary" data-act="smart-edit" data-id="${id}">Regeln ändern</button>`)}`;
 }
 async function labelView(name, put) {
-  const mine = a => L.saved(a.id), on = () => B.isFollowed(name);
+  const on = () => B.isFollowed(name);
   const draw = p => {
-    const own = p.albums.filter(mine), rest = p.albums.filter(a => !mine(a)), sub = a => html`${artistLinks(a.artists)}<br>${kindOf(a)} · ${a.year || ''}`;
-    put(html`${head(p.name, html`<button class="pill follow ${on() ? 'on' : ''}" data-act="follow-label" data-name="${p.name}" aria-pressed="${on() ? 'true' : 'false'}">${on() ? I.check : I.plus}${on() ? 'Gefolgt' : 'Folgen'}</button>`, 'labels')}
-      ${labelHead(p)}
-      ${own.length ? html`<h2>In deiner Mediathek</h2>${grid(own, sub)}` : ''}${rest.length ? html`<h2>${own.length ? 'Weitere Veröffentlichungen' : 'Veröffentlichungen'}</h2>${grid(rest, sub)}` : ''}
-      ${p.more.length ? html`<h2>Mehr aus dem Labelkatalog</h2><p class="hint">Laut MusicBrainz ebenfalls hier erschienen. Beim Antippen suche ich es auf Spotify.</p><div class="grid">${p.more.slice(0, 200).map(r => html`<button class="card tile cat" data-act="find" data-artist="${r.artist}" data-title="${r.title}"><span class="art">${cover(r.img)}</span><span class="t">${r.title}</span><span class="s">${r.artist}<br>${[r.type, r.date.slice(0, 4)].filter(Boolean).join(' · ')}</span></button>`)}</div>` : ''}
-      ${p.busy ? spinner : p.albums.length + p.more.length ? '' : empty('Nichts gefunden', 'Zu diesem Label gibt es weder bei MusicBrainz noch auf Spotify Einträge.')}`);
+    // Eigene stehen mit in der Liste, auch die unter anderer Nummer oder noch ohne Spotify-Nummer
+    const got = new Set(), k = B.key(p.name), all = [...new Map([...L.shelf().filter(a => a.label && B.key(a.label) === k), ...p.albums.map(a => L.mineOf(a) || a)].map(a => [a.id, a])).values()], more = p.more.filter(r => { const a = L.mineOf({ name: r.title, artists: [{ name: r.artist }] }); if (a) got.add(a); return !a; });
+    got.forEach(a => { if (!all.some(x => x.id === a.id)) all.push(a); }); all.sort((a, b) => cmp(b.date, a.date));
+    const own = all.filter(a => L.saved(a.id)), nur = nurMeine('label', own.length), l = nur ? own : all, sub = a => html`${artistLinks(a.artists)}<br>${kindOf(a)} · ${a.year || ''}`;
+    still($('#view'), 'label' + nur, () => put(html`${head(p.name, html`<button class="pill follow ${on() ? 'on' : ''}" data-act="follow-label" data-name="${p.name}" aria-pressed="${on() ? 'true' : 'false'}">${on() ? I.check : I.plus}${on() ? 'Gefolgt' : 'Folgen'}</button>`, 'labels')}
+      ${labelHead(p, all.length)}${wahl('label', own.length)}
+      ${l.length ? html`${own.length ? '' : html`<h2>Veröffentlichungen</h2>`}${grid(l, sub, '', nur)}` : ''}
+      ${nur ? '' : html`${more.length ? html`<h2>Mehr aus dem Labelkatalog</h2><p class="hint">Laut MusicBrainz ebenfalls hier erschienen. Beim Antippen suche ich es auf Spotify.</p><div class="grid">${more.slice(0, 200).map(r => html`<button class="card tile cat" data-act="find" data-artist="${r.artist}" data-title="${r.title}"><span class="art">${cover(r.img)}</span><span class="t">${r.title}</span><span class="s">${r.artist}<br>${[r.type, r.date.slice(0, 4)].filter(Boolean).join(' · ')}</span></button>`)}</div>` : ''}
+      ${p.busy ? spinner : l.length + more.length ? '' : empty('Nichts gefunden', 'Zu diesem Label gibt es weder bei MusicBrainz noch auf Spotify Einträge.')}`}`));
   };
   let last; const step = p => { last = p; draw(p); }; B.quickLogos([name], () => { if (last && route[0] === 'label' && route[1] === name) draw(last); }).catch(() => {});
   B.labelInfo(name).then(() => { if (last && route[0] === 'label' && route[1] === name) { const y = $('#view').scrollTop; draw(last); $('#view').scrollTop = y; } }).catch(() => {});
   step(await B.labelPage(name, step));
 }
-function labelHead(p) {
+function labelHead(p, count) {
   const i = B.cachedInfo(p.name) || B.cachedInfo(route[1]), n = route[1], logo = B.logoOf(n) || B.logoOf(p.name), web = (u, t) => u ? html`<a class="link" href="${u}" target="_blank" rel="noopener">${t}</a>` : '';
-  const facts = [labelGenres(n, p.albums).join(', '), i?.since && (i.until ? `${i.since} bis ${i.until}` : `Seit ${i.since}`), i?.place || (i?.cc ? land(i.cc) : ''), `${nAlb(p.albums.length)}${p.busy ? ', Katalog wird geladen …' : ''}`].filter(Boolean).join(' · ');
+  const facts = [labelGenres(n, p.albums).join(', '), i?.since && (i.until ? `${i.since} bis ${i.until}` : `Seit ${i.since}`), i?.place || (i?.cc ? land(i.cc) : ''), `${nAlb(count)}${p.busy ? ', Katalog wird geladen …' : ''}`].filter(Boolean).join(' · ');
   return html`<div class="lhead"><button class="logo ${logo ? '' : 'none'}" data-act="logo-menu" data-name="${n}" title="Logo ändern" aria-label="Logo ändern">${logo ? labelArt(p.name, p.albums.map(a => a.img), logo) : mosaic(p.albums)}</button>
     <div><p class="sub">${facts}</p>${i?.text ? html`<p class="lead">${i.text}</p>` : ''}<p class="links">${web(i?.site, 'Website')}${web(i?.bandcamp, 'Bandcamp')}${web(i?.link, i?.link?.includes('discogs') ? 'Discogs' : 'Wikipedia')}</p></div></div>`;
 }
@@ -947,7 +965,7 @@ function importView() {
 }
 
 // ---------- Suche ----------
-let st, moreQ = '';
+let st, moreQ = '', found = null; // found: zuletzt gezeigtes Ergebnis, zum Auffrischen ohne neue Suche
 function searchView() {
   $('#view').dataset.at = '';
   $('#view').innerHTML = html`${head('Suchen')}<label class="searchbox big">${I.search}<input id="q-main" type="search" placeholder="Alben, Künstler, Labels" value="${query}" autocomplete="off" spellcheck="false" aria-label="Suchen"></label><div id="results"></div>`;
@@ -962,15 +980,15 @@ function searchIdle(box, me) {
   draw(); X.tree().then(T => { if (me === seq && route[0] === 'search' && !norm(query)) { const used = new Set(); draw(html`<div class="gtiles">${gs.map(g => genreTile(T, g, used))}</div>`); } }).catch(() => {});
 }
 function results() {
-  const box = $('#results'), q = norm(query), me = ++seq; if (!box) return;
+  const box = $('#results'), q = norm(query), me = ++seq; found = null; if (!box) return;
   clearTimeout(st);
   if (!q) { searchIdle(box, me); return; }
   const words = q.split(/\s+/), hit = s => { const n = norm(s); return words.every(w => n.includes(w)); };
   const ar = L.artistShelf().filter(a => hit(a.name)).slice(0, 8), al = L.shelf().filter(a => hit(`${a.name} ${artistNames(a)} ${a.label} ${notes.of(a.id)} ${genres.subs(a).join(' ')}`)).slice(0, 40), lb = [...new Map([...B.followed(), ...B.myLabels()].map(l => [B.key(l.name), l])).values()].filter(l => hit(l.name)).slice(0, 8);
-  const draw = r => morph(box, html`${lb.length || q.length > 2 ? html`<h2>Labels</h2><div class="chips subs nav">${lb.map(l => html`<a href="#/label/${encodeURIComponent(l.name)}">${l.name}</a>`)}${lb.some(l => B.key(l.name) === B.key(query)) ? '' : html`<a href="#/label/${encodeURIComponent(query.trim())}">Label „${query.trim()}“ öffnen</a>`}</div>` : ''}${ar.length ? html`<h2>Künstler in deiner Mediathek</h2><div class="arows">${ar.map(artistRow)}</div>` : ''}${al.length ? html`<h2>Alben in deiner Mediathek</h2>${grid(al)}` : ''}${r}`);
+  const draw = r => morph(box, html`${lb.length || q.length > 2 ? html`<h2>Labels</h2><div class="chips subs nav">${lb.map(l => html`<a href="#/label/${encodeURIComponent(l.name)}">${l.name}</a>`)}${lb.some(l => B.key(l.name) === B.key(query)) ? '' : html`<a href="#/label/${encodeURIComponent(query.trim())}">Label „${query.trim()}“ öffnen</a>`}</div>` : ''}${ar.length ? html`<h2>Künstler in deiner Mediathek</h2><div class="arows">${ar.map(artistRow)}</div>` : ''}${al.some(a => L.saved(a.id)) ? html`<h2>Alben in deiner Mediathek</h2>${grid(al.filter(a => L.saved(a.id)), null, '', true)}` : ''}${r}`);
   draw(spinner);
   st = setTimeout(async () => {
-    let r; const full = moreQ === query;
+    let r; const full = moreQ === query, asked4 = query;
     try {
       // Der offene Katalog reicht fast immer; ganz Spotify nur auf Knopfdruck
       const [l, e, s] = await Promise.all([C.search(query).catch(x => { if (full) return []; throw x; }), C.artistEntry(query).catch(() => null), full ? L.searchSpotify(query) : null]); L.seed(l); s?.artists.forEach(a => { lib.images[a.id] ||= a.img; });
@@ -978,16 +996,20 @@ function results() {
       s?.artists.forEach(a => { if (!ar.some(x => x.id === a.id)) who.set(norm(a.name), a); });
       l.forEach(a => { const n = a.main || a.artists[0].name; if (hit(n) && !who.has(norm(n))) who.set(norm(n), { id: L.artistId(n) || '~' + n, name: n, img: a.img }); });
       const key = a => AP.bare(a.artists[0]?.name) + '|' + AP.bare(a.name), seen = new Set(al.map(key)), a2 = [...(s?.albums || []), ...l].filter(a => !seen.has(key(a)) && seen.add(key(a))), r2 = [...who.values()].filter(Boolean).slice(0, 12);
-      r = html`${r2.length ? html`<h2>Künstler</h2><div class="arows">${r2.map(artistRow)}</div>` : ''}${a2.length ? html`<h2>Alben</h2>${grid(a2)}` : ''}${a2.length + r2.length + al.length + ar.length ? '' : empty('Nichts gefunden', `Keine Treffer für „${query}“.`)}${full ? '' : html`<button class="pill wide" data-act="more-search">${I.search}Auch direkt bei Spotify suchen</button>`}`;
+      const list = () => html`${r2.length ? html`<h2>Künstler</h2><div class="arows">${r2.map(artistRow)}</div>` : ''}${a2.length ? html`<h2>Alben</h2>${grid(a2)}` : ''}${a2.length + r2.length + al.length + ar.length ? '' : empty('Nichts gefunden', `Keine Treffer für „${query}“.`)}${full ? '' : html`<button class="pill wide" data-act="more-search">${I.search}Auch direkt bei Spotify suchen</button>`}`;
+      r = list(); if (me === seq) found = { q: asked4, draw: () => draw(list()) };
     } catch (e) { r = html`<p class="hint">${e.message}</p>`; }
     if (me === seq) { draw(r); L.artistImages(faces4, [...box.querySelectorAll('.arow')].map(x => x.dataset.id)).catch(() => {}); }
   }, 700);
 }
 
 // ---------- Routing ----------
+/** Was gerade rollt: am Mac hat die Künstlerseite rechts ihren eigenen Rollbalken */
+const rolle = () => $('#view>.split>.right') || $('#view');
+let hand = 0; for (const t of ['wheel', 'touchmove']) document.addEventListener(t, () => { hand = performance.now(); }, { capture: true, passive: true });
 async function render(keep) {
   const v = $('#view'); if (!v) return;
-  const me = ++seq, [r, arg] = route, top = v.scrollTop; rests = []; whole = !!keep;
+  const me = ++seq, [r, arg] = route, top = v.scrollTop, at = performance.now(); rests = []; whole = !!keep;
   stars = L.ratings(); document.body.classList.toggle('selecting', !!sel); drawSel();
   favA = L.favArtistIds(); favB = L.favAlbumIds(); favT = L.favTrackIds(); L.preferring(id => (favB.has(id) ? 4 : 0) + (stars.has(id) ? 2 : 0) + (W.own.marks[id] ? 1 : 0));
   drawSide();
@@ -998,7 +1020,7 @@ async function render(keep) {
   const page = route.join('/'), set = (el, h, k) => { if (me !== seq) return; h = String(h); if (el.dataset.at !== k) { el.innerHTML = h; el.dataset.at = k; el.scrollTop = 0; return; } if (keep === true && h.includes('class="spinner"') && el.childElementCount && !$('.spinner', el)) return; morph(el, h); };
   const put = h => set(v, back(h), page);
   try {
-    if (r === 'search') searchView();
+    if (r === 'search') keep === true && found && found.q === query && $('#results') ? found.draw() : searchView();
     else if (r === 'album') await albumView(arg, put);
     else if (r === 'explore') await exploreView(arg, put);
     else if (r === 'genres') await genresView(arg, put);
@@ -1025,7 +1047,9 @@ async function render(keep) {
     else if (r === 'artist') await artistDetail(arg, put);
     else put((VIEWS[r] || VIEWS.albums)(arg, route[2]));
   } catch (e) { if (me === seq && !e.auth) { const t = r.startsWith('artist') && $('.right', v) || v; if (soft(e)) later(e); t.dataset.at = ''; t.innerHTML = back(soft(e) ? empty(e.offline ? 'Keine Verbindung' : 'Spotify macht kurz Pause', 'Diese Seite lädt von selbst, sobald es weitergeht.') : empty('Das hat nicht geklappt', e.message, html`<button class="primary" data-act="retry">Erneut versuchen</button>`)); } }
-  if (me === seq) { v.scrollTop = keep === true ? top : keep || 0; paint(); if (rests.length) setTimeout(() => fillRests(me), 24); }
+  if (me === seq) {
+    const b = rolle(); if (hand > at && !(keep !== true && keep > 0)) { /* wer schon selbst rollt, wird nicht zurückgeworfen */ } else if (b === v) v.scrollTop = keep === true ? top : keep || 0; else if (keep !== true && keep > 0) b.scrollTop = keep;
+    paint(); if (rests.length) setTimeout(() => fillRests(me), 24); }
   L.artistImages(faces4, [...v.querySelectorAll('.arow')].map(x => x.dataset.id)).catch(() => {});
 }
 /** Neue Künstlerfotos einsetzen, ohne die Seite neu zu bauen */
@@ -1033,7 +1057,7 @@ function faces4() { document.querySelectorAll('.arow').forEach(x => { const u = 
 let popped = false;
 addEventListener('popstate', () => { popped = true; });
 addEventListener('hashchange', () => {
-  const was = route.join('/'); if ($('#view')) scrolls.set(was, $('#view').scrollTop);
+  const was = route.join('/'); if ($('#view')) scrolls.set(was, rolle().scrollTop);
   parse(); closeMenu(); showNow(false); sel = null; editing = ''; if (!/^artists?$/.test(route[0])) trim = false; Ke.leave(route[0]);
   if (route[0] === 'queue') openQueue();
   if (route[0] === 'releases') { D.checkReleases(relTick); D.visit(); }
@@ -1282,7 +1306,10 @@ async function playAlbum(id, shuffle) {
   if (u.length && u.length >= x.tracks.length * 0.7) return P.playList(shuffle ? mixed(u) : u);
   try { return await P.play('spotify:album:' + await L.realId(id), { shuffle }); } catch (e) { if (!u.length || !soft(e)) throw e; toast('Einige Titel fehlen gerade, der Rest spielt.'); return P.playList(shuffle ? mixed(u) : u); }
 }
+/** Nummer, unter der ein Album gespeichert ist: Kataloge führen es unter einer eigenen */
+const savedAs = id => L.saved(id) ? id : L.saved(L.linked(id)) ? L.linked(id) : '';
 async function toggleSave(id) {
+  id = savedAs(id) || id;
   if (!L.saved(id)) { const a = await L.meta(id), o = L.ownedBy(a.artists[0]?.name || '', a.name); if (o && !await ask('Das Album hast du schon', { text: `„${o.name}“${o.year ? ` von ${o.year}` : ''} mit ${nTit(o.total)} ist in deiner Mediathek. Diese Ausgabe trotzdem dazu?`, ok: 'Hinzufügen' })) return; }
   if (L.saved(id) && !await ask('Aus Mediathek entfernen?', { text: 'Das Album verschwindet auch aus deiner Spotify-Mediathek.', ok: 'Entfernen', red: true })) return;
   toast(await L.toggleSaved(id) ? 'Zur Mediathek hinzugefügt' : 'Aus der Mediathek entfernt'); render(true); fillGenres(lib.albums, genreTick);
@@ -1296,7 +1323,7 @@ async function albumMenu(id, x, y, crate) {
     a.label && { t: 'Zum Label', do: () => { location.hash = '#/label/' + encodeURIComponent(a.label); } },
     a.artists[0]?.name && { t: 'Zum Künstler', do: () => { location.hash = artistUrl(a.artists[0]); } }, { t: 'Teilen …', do: async () => share(a.name, await uriOf(a)) }, { t: 'Link kopieren', do: async () => copy(webUrl(await uriOf(a))) }, { t: 'In Spotify öffnen', do: async () => { location.href = await uriOf(a); } }, '-',
     route[0] === 'releases' && { t: 'Ausblenden', do: async () => { await D.markSeen([id]); render(true); } },
-    L.saved(id) ? { t: 'Aus Mediathek entfernen', red: true, do: () => toggleSave(id) } : { t: 'Zur Mediathek hinzufügen', do: () => toggleSave(id) }]);
+    savedAs(id) ? { t: 'Aus Mediathek entfernen', red: true, do: () => toggleSave(id) } : { t: 'Zur Mediathek hinzufügen', do: () => toggleSave(id) }]);
 }
 /** Einen Künstler ganz entfernen: alle Alben, das Folgen und den Stern */
 let askedFollow = false;
@@ -1414,6 +1441,7 @@ const ACT = {
   suggest: async b => { const p = lib.playlists.find(k => k.id === b.dataset.id), old = sugg.get(p.id); sugg.set(p.id, { busy: 'Suche Vorschläge …' }); render(true);
     try { sugg.set(p.id, { list: await D.suggest(p, s => { sugg.set(p.id, { busy: s }); const e = $('#sugg-step'); if (e) e.textContent = s; }) }); } catch (e) { old?.list ? sugg.set(p.id, old) : sugg.delete(p.id); throw e; } finally { if (route[1] === p.id) render(true); } },
   'sugg-add': async b => { const p = lib.playlists.find(k => k.id === b.dataset.id), s = sugg.get(p.id), t = s.list.find(k => k.uri === b.dataset.uri); b.disabled = true; await L.addTracks(p, [t]); s.list = s.list.filter(k => k !== t); toast(`„${t.name}“ hinzugefügt`); render(true); },
+  sicht: b => { sicht[b.dataset.k] = b.dataset.v; return render($('#view').scrollTop); },
   'rel-set': b => { const { k, v } = b.dataset; prefs[k] = v; savePrefs(); render(); },
   'rel-seen': async () => { await D.markSeen(D.releases(prefs.relFav).filter(a => !prefs.relKind || (prefs.relKind === 'album') === (a.type === 'album')).map(a => a.id)); render(); },
   'q-drop': b => Q.dropQueue(+b.dataset.i), 'q-clear': () => Q.clearQueue(),

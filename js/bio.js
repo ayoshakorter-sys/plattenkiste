@@ -10,6 +10,8 @@ const load = async () => store ||= await db.get('bios').catch(() => null) || {};
 load();
 /** Schon Bekanntes sofort, ohne zu warten */
 export const cachedBio = id => store?.[id]?.ok ? store[id] : null;
+/** Schon gesucht und nichts gefunden */
+export const noBio = id => !!store?.[id] && !store[id].ok;
 const wd = q => json('https://www.wikidata.org/w/api.php?' + new URLSearchParams({ format: 'json', origin: '*', ...q }));
 const quote = s => String(s).replace(/["\\]/g, ' ');
 const https = u => /^https?:\/\//.test(u || '') ? u.replace(/^http:/, 'https:') : '';

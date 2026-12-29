@@ -20,7 +20,7 @@ import { I } from './icons.js';
 import { $, db, html } from './util.js';
 
 export function stoebern(ui) {
-  const { head, row, card, cover, shelfCard, artistLinks, pretty, exp, empty, spinner, route, idle, render, nAlb, wide, seedCard, taste, trackStar, longTime } = ui;
+  const { head, row, card, cover, shelfCard, artistLinks, pretty, exp, empty, spinner, route, idle, render, nAlb, wide, seedCard, taste, trackStar, longTime, hab } = ui;
   const num = n => n.toLocaleString('de-DE'), back = () => wide.matches ? '' : 'library', here = r => route()[0] === r, again = r => () => { if (here(r) && idle()) render(true); };
 
   // ---------- 1/2 Mitwirkende und Samples ----------
@@ -119,7 +119,7 @@ export function stoebern(ui) {
     put(html`${head('Zeitmaschine', html`<button class="link" data-act="time-dice">Zufälliges Jahr</button>`, back())}<div class="tm-y"><a class="icon tint" href="${url(y - 1, g)}" aria-label="Ein Jahr zurück">${I.back}</a><b id="ty">${y}</b><a class="icon tint fwd" href="${url(Math.min(now, y + 1), g)}" aria-label="Ein Jahr weiter">${I.back}</a></div><input class="years" type="range" min="1950" max="${now}" value="${y}" data-years aria-label="Jahr">
       <div class="chips subs nav srcs">${g && !gc.has(g) ? html`<a class="yes" href="${url(y)}">${pretty(g)}</a>` : ''}${[...gc].sort((a, b) => (b[0] === g) - (a[0] === g) || b[1] - a[1]).slice(0, 24).map(([k, n]) => html`<a href="${k === g ? url(y) : url(y, k)}" class="${k === g ? 'yes' : ''}">${pretty(k)} <small>${n}</small></a>`)}</div>
       ${l.length ? html`<h2 class="rowh">Das erschien ${y}<a class="link" href="#/dig/jahr/${y}">Durchblättern</a></h2><div class="grid">${l.map(x => shelfCard({ ...x, sub: html`${artistLinks([{ id: x.aid, name: x.artist }])}${x.g[0] ? html`<br>${pretty(x.g[0])}` : ''}` }))}</div>` : empty('Nichts gefunden', 'Aus diesem Jahr kenne ich mit dieser Auswahl kein Album.')}
-      ${own.length ? html`<h2>Aus deiner Mediathek</h2><div class="grid">${own.map(a => card(a))}</div>` : ''}`);
+      ${own.length ? html`<h2>Aus deiner Mediathek</h2><div class="grid">${own.map(a => card(a, undefined, '', true))}</div>` : ''}`);
   }
 
   // ---------- 7 Dir fehlt ----------
@@ -138,7 +138,7 @@ export function stoebern(ui) {
   function kexpView() {
     pullKexp(again('kexp')).catch(e => { if (!kexp.list.length) ui.toast(e.message); }); const l = kexp.list, clock = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
     const line = x => { const id = x.rg ? 'rg' + x.rg : ''; if (id && !L.peek(id)) L.seed([{ id, rg: x.rg, uri: '', name: x.title, artists: [{ id: '', name: x.artist }], img: x.img || rgCover(uuid(x.rg)), big: '', date: String(x.year || ''), year: x.year, label: x.label, type: 'album', total: 0, added: '', tracks: null }]);
-      return html`<div class="track wa kx"><button class="tmain" data-act="kexp-play" data-id="${id}" data-artist="${x.artist}" data-title="${x.title}" data-name="${x.song}"><span class="ca">${cover(x.img)}</span><span class="tt"><span>${x.song}</span><small>${x.artist}</small>${x.x ? html`<em>${x.x}</em>` : ''}</span><span class="ta">${x.title}${x.year ? ` (${x.year})` : ''}</span><time>${clock(x.t)}</time></button>${trackStar({ uri: '', name: x.song, artists: x.artist, ms: 0, album: { id, name: x.title, img: x.img, artists: [{ id: '', name: x.artist }] } })}<a class="icon" href="${id ? '#/album/' + id : '#/search'}" aria-label="Zum Album">${I.album}</a></div>`; };
+      return html`<div class="track wa kx"><button class="tmain" data-act="kexp-play" data-id="${id}" data-artist="${x.artist}" data-title="${x.title}" data-name="${x.song}"><span class="ca">${cover(x.img)}${hab({ id, name: x.title, artists: [{ name: x.artist }] })}</span><span class="tt"><span>${x.song}</span><small>${x.artist}</small>${x.x ? html`<em>${x.x}</em>` : ''}</span><span class="ta">${x.title}${x.year ? ` (${x.year})` : ''}</span><time>${clock(x.t)}</time></button>${trackStar({ uri: '', name: x.song, artists: x.artist, ms: 0, album: { id, name: x.title, img: x.img, artists: [{ id: '', name: x.artist }] } })}<a class="icon" href="${id ? '#/album/' + id : '#/search'}" aria-label="Zum Album">${I.album}</a></div>`; };
     return html`${head('Im Radio', html`<a class="link" href="#/dig/radio">Durchblättern</a>`, back())}<p class="hint slim">Was bei <a class="link" href="https://www.kexp.org" target="_blank" rel="noopener">KEXP</a> in Seattle läuft, ausgesucht von Menschen.${kexp.show ? ` Gerade: ${kexp.show}${kexp.host ? ` mit ${kexp.host}` : ''}.` : ''} Antippen spielt das Stück.</p>${l.length ? html`<div class="tracks">${l.map(line)}</div><button class="pill wide" data-act="kexp-more">Früher</button>` : spinner}`;
   }
 

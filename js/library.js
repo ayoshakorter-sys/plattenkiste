@@ -35,9 +35,9 @@ export const crateName = p => p.name.slice(CRATE_PREFIX.length);
 export const sameAlbum = (a, b) => a.id === b.id || (norm(a.name) === norm(b.name) && norm(a.artists[0]?.name) === norm(b.artists[0]?.name));
 export const saved = id => lib.byId.has(id);
 
-const index = () => { lib.albums.forEach(a => { if (a.label) a.label = labelName(a.label); }); lib.byId = new Map(lib.albums.map(a => [a.id, a])); sets = mineBy = folks = null; };
+const index = () => { lib.albums.forEach(a => { if (a.label) a.label = labelName(a.label); }); lib.byId = new Map(lib.albums.map(a => [a.id, a])); sets = mineBy = allBy = folks = null; };
 // ---- Doppelte: Spotify führt dasselbe Album oft unter mehreren Nummern (andere Ausgabe, anderes Land). Gezeigt wird nur eine. ----
-let sets = null, mineBy = null, prefer = () => 0; const names = new Map();
+let sets = null, mineBy = null, allBy = null, prefer = () => 0; const names = new Map();
 const title = s => { if (!names.has(s)) names.set(s, twin(s)); return names.get(s); }, crew = a => new Set(a.artists.map(x => who(x.name)));
 const VAGUE = /\b(greatest hits|best of|hits|live|collection|anthology|essentials?|volume|vol|requiem|symphon\w+|concerto\w*|sonatas?)\b/;
 /** Gleicher Titel, gleiche Künstler. Bei Allerweltstiteln („Greatest Hits“, „Weezer“) muss auch die Titelzahl stimmen. */
@@ -64,6 +64,16 @@ export function ownedBy(artist, name) {
   if (!mineBy) { mineBy = new Map(); for (const a of [...shelf()].reverse()) for (const x of [...a.artists].reverse()) mineBy.set(who(x.name) + '|' + title(a.name), a); }
   for (const n of parts(artist)) { const a = mineBy.get(who(n) + '|' + title(name)); if (a) return a; }
 }
+const heads = new Map(), headsOf = s => { if (!heads.has(s)) { if (heads.size > 6000) heads.clear(); heads.set(s, parts(s).map(who)); } return heads.get(s); };
+/** Dieses Album aus der Mediathek, auch wenn a aus einer offenen Quelle kommt und eine andere Nummer hat. Die Schlüssel entstehen einmal je Stand der Mediathek.
+ *  Genauer als ownedBy: die gleichnamige Single oder ein anderes „Greatest Hits“ zählt nicht. a.lp: sicher ein Album, auch wenn die Titelzahl fehlt */
+export function mineOf(a) {
+  if (!a?.name) return; const { of } = group(), own = of.get(a.id) || of.get(links[a.id]); if (own) return own[0];
+  if (!allBy) { allBy = new Map(); for (const o of lib.albums) for (const x of o.artists) { const k = who(x.name) + '|' + title(o.name), l = allBy.get(k); l ? l.push(o) : allBy.set(k, [o]); } }
+  const t = title(a.name), far = (x, y) => x.lp && y.type === 'single' && y.total < 4 || x.total && y.total && x.total !== y.total && ((x.total < 4) !== (y.total < 4) || ((VAGUE.test(t) || crew(y).has(t)) && x.year && y.year && Math.abs(x.year - y.year) > 1));
+  for (const n of headsOf(a.artists?.[0]?.name || '')) { const o = allBy.get(n + '|' + t)?.find(o => !far(a, o)); if (o) return of.get(o.id)[0]; }
+}
+
 export async function loadCache() {
   const c = await db.get('lib');
   if (c) Object.assign(lib, c);

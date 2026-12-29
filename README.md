@@ -23,7 +23,7 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `data/k/`: eigener Katalog mit Titellisten, Genres und Spotify-Nummern der 70.000 meistgehörten Alben, gebaut mit `tools/build-albums.mjs` und danach `tools/build-catalog.mjs` (Daten: MusicBrainz und ListenBrainz)
 - `data/s/` und `js/nummern.js`: Verzeichnis „Künstler und Album → Spotify-Nummer“, damit die App Spotify nicht durchsuchen muss. Baut GitHub mit `.github/workflows/nummern.yml` aus dem MusicBrainz-Abzug (CC0) und [Playlist2vec: Spotify Million Playlist Dataset](https://zenodo.org/records/5002584) (CC BY 4.0, umgeformt und gekürzt). Liegt nur im Netz, nicht in der Mac-App
 - `data/w/`, `js/essential.js`, `js/rank.js`: „Wichtige Alben“ eines Künstlers nach Bewertungen (MusicBrainz) und Hörerzahlen (ListenBrainz), gebaut mit `tools/build-wichtig.mjs`
-- Doppelte Alben: `twin()` in `js/shard.js` erkennt dasselbe Album in anderer Ausgabe, `shelf()` in `js/library.js` zeigt davon eins
+- Doppelte Alben: `twin()` in `js/shard.js` erkennt dasselbe Album in anderer Ausgabe, `shelf()` in `js/library.js` zeigt davon eins. `mineOf()` findet zu jedem Album das eigene, daher kommt der Haken auf dem Cover (`hab()` in `js/app.js`). Er fehlt auf Seiten, die nur Eigenes zeigen
 - `js/radio.js`: Titel- und Künstler-Radio über ListenBrainz, ohne Spotify-Anfragen
 - `js/explore.js`: Genre-Seiten zum Reinhören, Stammbaum, ähnliche Genres
 - `js/odd.js`: schräge Genres mit je einem Satz, für die Seite „Genres“

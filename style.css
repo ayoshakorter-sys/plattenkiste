@@ -336,3 +336,16 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .gig .tt>span:has(.gn){display:flex;flex-wrap:wrap;align-items:baseline;column-gap:7px;white-space:normal}.gig .gg{font-weight:400;font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}.gi .lu{line-height:1.6}.gi .lu a:hover{text-decoration:underline}.gi .lu .own{color:var(--tint);font-weight:600}
 .gig .mehr{font-style:normal;font-weight:400;color:var(--sub)}
 @media(max-width:800px),(max-height:500px) and (pointer:coarse){.filters:has(.gart){flex-wrap:wrap;overflow:visible}.filters .gart{order:3;width:100%}.filters:has(.gart) select{flex:1;min-width:0}}
+/* Haken auf dem Cover: schon in der Mediathek */
+.hab{position:absolute;right:7px;bottom:7px;width:20px;height:20px;border-radius:50%;background:#1c1c1ed9;color:#fff;box-shadow:0 0 0 .5px #ffffff59;display:grid;place-items:center;pointer-events:none;transition:opacity .15s}.hab svg{width:12px;height:12px;stroke-width:2.6}.fart{position:relative}.card:not(.tile):hover .hab{opacity:0}.selecting .card .hab{opacity:1!important}
+.ca .hab{right:2px;bottom:2px;width:14px;height:14px}.ca .hab svg{width:9px;height:9px}.track.on .ca .hab,.track.wait .ca .hab{display:none}
+@media(hover:none){.card:not(.tile):hover .hab{opacity:1}}
+/* Alles oder nur Eigenes */
+.wahl{width:max-content;margin:14px 0 22px}.wahl button{min-width:96px;font-variant-numeric:tabular-nums}.wahl small{font-size:inherit;color:var(--sub);font-weight:400;margin-left:3px}.gmein{margin-top:20px}
+@media(max-width:800px),(max-height:500px) and (pointer:coarse){.wahl{width:100%;margin:12px 0 18px}.wahl button{padding:0;min-height:40px;font-size:15px}}
+/* Aufklapper mit Anzahl */
+.fold>summary small{margin-left:auto;padding:0 10px 0 14px;font-size:15px;font-weight:400;color:var(--sub);font-variant-numeric:tabular-nums}.fold>summary:hover svg{color:var(--text)}.fold>div>.grid,.fold>div>.shelf{padding-bottom:22px}
+/* Infoblock am Mac: über eigenen Alben nur kurz, „Mehr lesen“ zeigt alles */
+.knapp .bio{margin:14px 0 0}.knapp .bio h2,.knapp:has(.bt.cut) .bl,.knapp:has(.bt.cut) .links{display:none}.knapp .bt.cut{-webkit-line-clamp:2}
+.wart:empty{height:196px;padding-top:24px}.wart.knapp:empty{height:106px;padding-top:18px}.wart:empty::before{content:'';display:block;height:62px;max-width:78ch;border-radius:8px;background:var(--fill)}
+@media(max-width:800px),(max-height:500px) and (pointer:coarse){.dc .hab{right:4px;bottom:4px;width:16px;height:16px}.dc .hab svg{width:10px;height:10px}}
