@@ -19,6 +19,8 @@ jobs:
         continue-on-error: true
       - run: node tools/build-gigs.mjs
         continue-on-error: true
+        env:
+          GENRES: 450
       - run: node tools/build-lists.mjs
         continue-on-error: true
         env:

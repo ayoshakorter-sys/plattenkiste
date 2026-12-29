@@ -49,8 +49,8 @@ const same = (a, b) => a.d === b.d && art(a) === art(b) && a.names.some(x => b.n
 export const upcoming = () => gigs.list.filter(x => (x.e || x.d) >= today());
 /** k Konzert, c Clubnacht, f Festival */
 export const art = g => g.f ? 'f' : g.c ? 'c' : 'k';
-/** Orte mit den meisten Terminen zuerst */
-export const places = kind => { const c = new Map(); upcoming().forEach(g => g.p && (!kind || art(g) === kind) && c.set(g.p, (c.get(g.p) || 0) + 1)); return [...c].filter(x => x[1] > 1).sort((a, b) => a[0].localeCompare(b[0], 'de')); };
+/** Alle Orte mit Zahl der Termine, alphabetisch */
+export const places = kind => { const c = new Map(); upcoming().forEach(g => g.p && (!kind || art(g) === kind) && c.set(g.p, (c.get(g.p) || 0) + 1)); return [...c].sort((a, b) => a[0].localeCompare(b[0], 'de')); };
 /** Termine eigener Künstler: { ...Termin, who: [{ id, name, w }] } */
 export function mine() {
   const m = known(), out = [];

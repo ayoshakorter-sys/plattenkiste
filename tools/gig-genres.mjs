@@ -9,13 +9,15 @@ import { bare, shardOf } from '../js/shard.js';
 const FILE = new URL('../data/gigs-genres.json', import.meta.url), UA = 'Plattenkiste/3.0 (private music library app)', sleep = ms => new Promise(r => setTimeout(r, ms)), today = () => Math.floor(Date.now() / 864e5);
 const read = async (u, or) => JSON.parse(await readFile(u, 'utf8').catch(() => JSON.stringify(or)));
 // Allerweltswörter stehen hinten, das Besondere sagt mehr
-const BROAD = new Set(['electronic', 'rock', 'pop', 'dance', 'alternative', 'world', 'vocal', 'classical', 'indie', 'alternative rock', 'pop rock']), NOT = new Set(['worldwide', 'music', 'comedy', 'spoken word', 'christmas', 'holiday', 'children\'s', 'soundtrack', 'german pop', 'instrumental', 'live', 'remix']);
+const BROAD = new Set(['electronic', 'rock', 'pop', 'dance', 'alternative', 'world', 'vocal', 'classical', 'indie', 'alternative rock', 'pop rock']), NOT = new Set(['ballet', 'futurism', 'ballad', 'worldwide', 'music', 'comedy', 'spoken word', 'christmas', 'holiday', 'children\'s', 'soundtrack', 'german pop', 'instrumental', 'live', 'remix']);
 const ok = g => (KNOWN.has(g) || g === 'kompa') && !NOT.has(g), rank = l => [...l].map(([g, n]) => [g, BROAD.has(g) ? n * 0.5 : n]).sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 3);
+// In einer Clubnacht ist das fast immer ein Namensvetter
+const TAGS = new Set(['pop', 'rock', 'soft rock', 'pop rock', 'latin pop', 'new age', 'alternative pop', 'folk', 'country', 'singer-songwriter']);
 /** Was im Titel in Klammern oder im Anriss steht: „Big Gainer (synth-punk)“. Einzelne Wörter wie „house“ oder „live“ täuschen zu leicht, im Fließtext zählen nur zusammengesetzte. */
 const LONG = [...KNOWN].filter(g => g.length > 4).sort((a, b) => b.length - a.length);
 export function fromText(g) {
   const out = [], look = (s, all) => { let t = ' ' + s.toLowerCase().replace(/[^\p{L}\p{N}&]+/gu, ' ') + ' '; for (const k of LONG) { const w = ' ' + k.replace(/[^\p{L}\p{N}&]+/gu, ' ') + ' '; if ((all || /[ -]/.test(k)) && t.includes(w)) { out.push(canon(k)); t = t.replace(w, ' · '); } } };
-  for (const m of (g.n + ' ' + (g.x || '')).matchAll(/\(([^)]{4,60})\)/g)) look(m[1], true); if (g.t) look(g.t, false);
+  for (const m of (g.n + ' ' + (g.x || '')).matchAll(/\((?!(?:von|ex|of|from|aus|feat|mit|with|members?)\b)([^)]{4,60})\)/gi)) look(m[1], true); if (g.t) look(g.t, false);
   return [...new Set(out)].filter(ok).slice(0, 3);
 }
 const shards = new Map();
@@ -41,7 +43,7 @@ async function fromApple(n) {
 const heads = g => g.c ? g.a.slice(0, 3) : [headliner(g)]; // Clubnacht: der erste aus dem Line-up, von dem man ein Genre kennt
 const keep = memo => writeFile(FILE, '{\n' + Object.keys(memo).sort().map(k => JSON.stringify(k) + ':' + JSON.stringify(memo[k])).join(',\n') + '\n}\n');
 /** max: so viele neue Namen auf einmal, damit der tägliche Lauf kurz bleibt; der Rest folgt beim nächsten Mal */
-export async function addGenres(list, max = +process.env.GENRES || 240) {
+export async function addGenres(list, max = +(process.env.GENRES ?? 240)) {
   const memo = await read(FILE, {}), names = new Map(), now = today(), fresh = e => e && now - e[1] < (!e[0].length ? 21 : e[2] ? 45 : 180);
   for (const g of list) { delete g.g; if (g.f) continue; const t = fromText(g); if (t.length) g.g = t; else for (const n of heads(g)) if (bare(n).length > 1) names.set(bare(n), n); }
   const todo = []; for (const [k, n] of names) if (!fresh(memo[k])) { const c = await fromCatalog(k); if (c.length) memo[k] = [c, now]; else todo.push(n); }
@@ -49,10 +51,10 @@ export async function addGenres(list, max = +process.env.GENRES || 240) {
   let bad = 0; for (let i = 0; i < part.length && bad < 3; i += 10) for (const [n, l] of await fromMb(part.slice(i, i + 10)).catch(e => { bad++; console.log(e.message); left.push(...part.slice(i, i + 10)); return []; })) if (l?.length && l !== 'mehrere') { memo[bare(n)] = [l, now]; mb++; } else left.push(n);
   let off = 0, done = 0; // einzelne Aussetzer sind normal, nach fünf hintereinander ist Schluss für heute
   for (const n of left) { const l = await fromApple(n).catch(e => { console.log(n, e.message); return null; }); if (!l) { if (++off > 4) break; continue; } off = 0; memo[bare(n)] = l.length ? [l, now, 1] : [l, now]; if (l.length) ap++; if (++done % 40 === 0) await keep(memo); }
-  let n = 0; for (const g of list) { if (g.f) continue; const l = g.g || heads(g).map(n => memo[bare(n)]?.[0]).find(x => x?.length); if (l?.length) { g.g = l; n++; } }
+  let n = 0; for (const g of list) { if (g.f) continue; const gut = x => x?.filter(t => ok(t) && !(g.c && TAGS.has(t))), l = g.g || heads(g).map(n => gut(memo[bare(n)]?.[0])).find(x => x?.length); if (l?.length) { g.g = l; n++; } }
   for (const k of Object.keys(memo)) if (!names.has(k) && now - memo[k][1] > 60) delete memo[k];
   await keep(memo);
   console.log(`Genres: ${n} von ${list.length} Terminen, neu gefragt ${part.length} (MusicBrainz ${mb}, Apple ${ap}), noch offen ${todo.length - part.length}`); return list;
 }
 // Einzeln aufgerufen: node tools/gig-genres.mjs [Anzahl] ergänzt die vorhandene data/gigs.json
-if (process.argv[1]?.endsWith('gig-genres.mjs')) { const F = new URL('../data/gigs.json', import.meta.url), l = await read(F, []); await addGenres(l, +process.argv[2] || 240); await writeFile(F, JSON.stringify(l)); }
+if (process.argv[1]?.endsWith('gig-genres.mjs')) { const F = new URL('../data/gigs.json', import.meta.url), l = await read(F, []); await addGenres(l, +(process.argv[2] ?? 240)); await writeFile(F, JSON.stringify(l)); }
