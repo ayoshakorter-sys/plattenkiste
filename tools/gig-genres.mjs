@@ -40,12 +40,12 @@ async function fromApple(n) {
 /** max: so viele neue Namen auf einmal, damit der tägliche Lauf kurz bleibt; der Rest folgt beim nächsten Mal */
 export async function addGenres(list, max = 240) {
   const memo = await read(FILE, {}), names = new Map(), now = today(), fresh = e => e && now - e[1] < (!e[0].length ? 21 : e[2] ? 45 : 180);
-  for (const g of list) { delete g.g; const t = fromText(g), n = headliner(g), k = bare(n); if (t.length) g.g = t; else if (k.length > 1 || g.a?.length) names.set(k, n); }
+  for (const g of list) { delete g.g; if (g.f) continue; const t = fromText(g), n = headliner(g), k = bare(n); if (t.length) g.g = t; else if (k.length > 1 || g.a?.length) names.set(k, n); }
   const todo = []; for (const [k, n] of names) if (!fresh(memo[k])) { const c = await fromCatalog(k); if (c.length) memo[k] = [c, now]; else todo.push(n); }
   const part = todo.slice(0, max), left = []; let mb = 0, ap = 0;
   let bad = 0; for (let i = 0; i < part.length && bad < 3; i += 10) for (const [n, l] of await fromMb(part.slice(i, i + 10)).catch(e => { bad++; console.log(e.message); left.push(...part.slice(i, i + 10)); return []; })) if (l === 'mehrere') memo[bare(n)] = [[], now]; else if (l?.length) { memo[bare(n)] = [l, now]; mb++; } else left.push(n);
   try { for (const n of left) { const l = await fromApple(n); memo[bare(n)] = l.length ? [l, now, 1] : [l, now]; if (l.length) ap++; } } catch (e) { console.log(e.message); }
-  let n = 0; for (const g of list) { const l = g.g || memo[bare(headliner(g))]?.[0]; if (l?.length) { g.g = l; n++; } }
+  let n = 0; for (const g of list) { if (g.f) continue; const l = g.g || memo[bare(headliner(g))]?.[0]; if (l?.length) { g.g = l; n++; } }
   for (const k of Object.keys(memo)) if (!names.has(k) && now - memo[k][1] > 60) delete memo[k];
   await writeFile(FILE, '{\n' + Object.keys(memo).sort().map(k => JSON.stringify(k) + ':' + JSON.stringify(memo[k])).join(',\n') + '\n}\n');
   console.log(`Genres: ${n} von ${list.length} Terminen, neu gefragt ${part.length} (MusicBrainz ${mb}, Apple ${ap}), noch offen ${todo.length - part.length}`); return list;

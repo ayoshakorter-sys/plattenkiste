@@ -39,6 +39,9 @@ for (const g of lists.flat()) {
   if (!twin) { l.push(g); out.push(g); continue; }
   if (!twin.a.length && g.a.length) twin.a = g.a; if (g.t) Object.assign(twin, { t: g.t, tu: g.u }); twin.h ||= g.h; twin.p ||= g.p;
 }
+// Die Häuser nennen ein Festival oft noch einmal je Tag, ohne Namen („DESERTFEST“): dann genügt der Festival-Eintrag
+const core = n => n.toLowerCase().replace(/[^a-zäöüß ]/g, '').replace(/\b(festival|berlin|open air)\b/g, '').replace(/ /g, ''), fests = out.filter(x => x.f), again = g => !g.f && !g.a.length && !g.x && core(g.n) && fests.some(f => g.d >= f.d && g.d <= f.e && (core(f.n) === core(g.n) || (core(g.n).length > 4 && core(f.n).includes(core(g.n)))));
+for (let i = out.length; i--;) if (again(out[i])) out.splice(i, 1);
 out.sort((a, b) => (a.d + a.h).localeCompare(b.d + b.h) || a.p.localeCompare(b.p)); if (!out.length) throw Error('gar nichts gefunden, die alte Datei bleibt');
 await addGenres(out).catch(e => console.log('Genres:', e.message)); // ohne Genres ist die Liste trotzdem gut
 await writeFile(FILE, JSON.stringify(out)); console.log('Konzerte:', out.length, 'an', new Set(out.map(x => x.p)).size, 'Orten');
