@@ -1,6 +1,6 @@
 // Genres zu den Konzerten: füllt in jedem Termin das Feld g (höchstens drei), passend zum Hauptnamen des Abends.
 // Der Reihe nach: was das Haus selbst dazuschreibt, unser Katalog (data/k), MusicBrainz (CC0), Apple Music. Gemerkt wird in data/gigs-genres.json; was nur Apple wusste (dritter Wert 1), wird früher neu gefragt.
-// Heißen mehrere Künstler gleich und ist nicht klar, wer gemeint ist, bleibt das Feld leer.
+// Heißen mehrere Künstler gleich, entscheidet die Bekanntheit; steht der Name nirgends oben, bleibt das Feld leer.
 import { readFile, writeFile } from 'node:fs/promises';
 import { headliner } from '../js/acts.js';
 import { canon } from '../js/genres.js';
@@ -35,16 +35,16 @@ async function fromMb(names) {
 }
 async function fromApple(n) {
   await sleep(3200); const r = await fetch('https://itunes.apple.com/search?' + new URLSearchParams({ term: n, entity: 'musicArtist', limit: 8, country: 'DE', lang: 'en_us' }), { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(20000) }); if (!r.ok) throw Error('Apple ' + r.status);
-  const l = (await r.json()).results.filter(x => bare(x.artistName) === bare(n)).map(x => canon((x.primaryGenreName || '').split('/')[0])), s = [...new Set(l)]; return s.length === 1 && l.length < 4 && ok(s[0]) ? s : [];
+  const all = (await r.json()).results, x = all[0], g = canon((x?.primaryGenreName || '').split('/')[0]); return x && bare(x.artistName) === bare(n) && ok(g) ? [g] : []; // Apple ordnet nach Bekanntheit: nur wenn der gesuchte Name ganz oben steht
 }
 const heads = g => g.c ? g.a.slice(0, 3) : [headliner(g)]; // Clubnacht: der erste aus dem Line-up, von dem man ein Genre kennt
 /** max: so viele neue Namen auf einmal, damit der tägliche Lauf kurz bleibt; der Rest folgt beim nächsten Mal */
-export async function addGenres(list, max = 240) {
+export async function addGenres(list, max = +process.env.GENRES || 240) {
   const memo = await read(FILE, {}), names = new Map(), now = today(), fresh = e => e && now - e[1] < (!e[0].length ? 21 : e[2] ? 45 : 180);
   for (const g of list) { delete g.g; if (g.f) continue; const t = fromText(g); if (t.length) g.g = t; else for (const n of heads(g)) if (bare(n).length > 1) names.set(bare(n), n); }
   const todo = []; for (const [k, n] of names) if (!fresh(memo[k])) { const c = await fromCatalog(k); if (c.length) memo[k] = [c, now]; else todo.push(n); }
   const part = todo.slice(0, max), left = []; let mb = 0, ap = 0;
-  let bad = 0; for (let i = 0; i < part.length && bad < 3; i += 10) for (const [n, l] of await fromMb(part.slice(i, i + 10)).catch(e => { bad++; console.log(e.message); left.push(...part.slice(i, i + 10)); return []; })) if (l === 'mehrere') memo[bare(n)] = [[], now]; else if (l?.length) { memo[bare(n)] = [l, now]; mb++; } else left.push(n);
+  let bad = 0; for (let i = 0; i < part.length && bad < 3; i += 10) for (const [n, l] of await fromMb(part.slice(i, i + 10)).catch(e => { bad++; console.log(e.message); left.push(...part.slice(i, i + 10)); return []; })) if (l?.length && l !== 'mehrere') { memo[bare(n)] = [l, now]; mb++; } else left.push(n);
   try { for (const n of left) { const l = await fromApple(n); memo[bare(n)] = l.length ? [l, now, 1] : [l, now]; if (l.length) ap++; } } catch (e) { console.log(e.message); }
   let n = 0; for (const g of list) { if (g.f) continue; const l = g.g || heads(g).map(n => memo[bare(n)]?.[0]).find(x => x?.length); if (l?.length) { g.g = l; n++; } }
   for (const k of Object.keys(memo)) if (!names.has(k) && now - memo[k][1] > 60) delete memo[k];
