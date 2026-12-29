@@ -41,5 +41,9 @@ export function grobOfArtist(id, albums) {
   const n = new Map(); albums.forEach(a => grobOf(a).forEach(g => n.set(g, (n.get(g) || 0) + 1))); return new Set([...n].filter(x => x[1] * 3 >= albums.length).map(x => x[0]));
 }
 export const grobOfTags = l => new Set(l.flatMap(ofTag));
+/** Farbfamilie für die Etiketten an den Konzerten (style.css, .gg) */
+const TON = { Ambient: 'el', Electronic: 'el', 'House & Techno': 'el', Experimental: 'el', Folk: 'fo', Country: 'fo', Indie: 'ro', Rock: 'ro', Punk: 'ro', Metal: 'ro', 'Hip-Hop': 'hi', 'R&B & Soul': 'hi', 'Funk & Disco': 'hi', Jazz: 'ja', Blues: 'ja', Klassik: 'ja', Soundtrack: 'ja', Pop: 'po', 'Reggae & Dub': 'wo', Karibik: 'wo', Latin: 'wo', 'Afro & Global': 'wo' };
+const REST = [['el', /^dance|\bebm\b|aggrotech|glitch|breakcore|chiptune|chillwave|new beat|big beat|leftfield|schranz|halftime|digicore|new rave|field recording/], ['ro', /wave|deutsche|core\b|goth|\boi\b|\baor\b|billy|d-beat|prog\b|psych|riot|pigfuck/], ['hi', /turntab|crunk|beatbox|gospel/], ['ja', /brass|waltz|symphony|\blied\b|chant|medieval|creative|easy listening|cabaret/], ['fo', /liedermacher|celtic|klezmer|humppa/], ['wo', /ragga|flamenco|bolero|canción|throat/]];
+export const tonOf = t => TON[ofTag(t)[0]] || REST.find(x => x[1].test(t))?.[0] || '';
 export const fits = (set, want) => !want.length || want.some(g => set.has(g));
 export const countGrob = sets => { const n = new Map(); sets.forEach(s => s.forEach(g => n.set(g, (n.get(g) || 0) + 1))); return [...n].sort((a, b) => b[1] - a[1]); };
