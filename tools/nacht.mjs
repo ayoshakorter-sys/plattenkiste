@@ -1,6 +1,6 @@
 // Clubnächte in Berlin mit Line-up, gelesen von den eigenen öffentlichen Seiten der Clubs (robots.txt beachtet, je Haus ein bis wenige Abrufe am Tag).
 // Wichtig sind hier die einzelnen Namen in `a`: über sie findet die App die Leute aus der Mediathek. Portale, die das Auslesen nicht wollen, bleiben draußen, auch als Link.
-import { text, date } from './klubs.mjs';
+import { text, date, RADAR, radar } from './klubs.mjs';
 import { bare } from '../js/shard.js';
 const ACCENT = { acute: '\u0301', grave: '\u0300', circ: '\u0302', tilde: '\u0303', uml: '\u0308', cedil: '\u0327', ring: '\u030a' };
 const noise = h => h.replace(/<(script|style|svg|head)\b.*?<\/\1>/gis, '').replace(/<!--.*?-->/gs, '').replace(/&(\w)(acute|grave|circ|tilde|uml|cedil|ring);/g, (_, c, a) => (c + ACCENT[a]).normalize('NFC')).replace(/&Oslash;/g, 'Ø');
@@ -41,6 +41,7 @@ const prose = s => names([...text(s).matchAll(/\b(?:with|by|from|featuring|mit|v
 
 const aeden = plus => { const t = new Date(); t.setUTCDate(1); t.setUTCMonth(t.getUTCMonth() + plus); return 'https://aedenberlin.com/month/?month=' + t.toISOString().slice(0, 7); };
 
+const SAAL = [[/revier südost|\brso\b/i, 'RSO.Berlin'], [/^oxi/i, 'OXI'], [/^(?:club )?ost$/i, 'Club OST'], [/about blank/i, '://about blank']];
 /** p Ort, u Seite, f liest die Nächte: { n Name, a [Künstler], d Tag, h Uhrzeit, u Link, p anderer Raum, c 0 = Konzert }. empty: auch Nächte ohne Line-up behalten. next/more: weitere Seiten */
 export const NAECHTE = {
   // Alle Floors des Hauses, die Konzertseite in klubs.mjs liest nur den ersten
@@ -72,6 +73,13 @@ export const NAECHTE = {
   // CTM bespielt jeden Januar viele Häuser, auch solche ohne eigenes Programm im Netz (RSO). Das Berghain führt seine CTM-Abende selbst
   ctm: { p: 'CTM', u: () => `https://www.ctm-festival.de/festival-${new Date(Date.now() + 150 * 864e5).getUTCFullYear()}/programme/schedule`, raw: true, f: h => { const i = h.indexOf('"items":[{"uid"'); if (i < 0) return []; let n = 0, e = i + 8, q = false; for (; e < h.length; e++) { const c = h[e]; if (q) { if (c === '\\') e++; else if (c === '"') q = false; } else if (c === '"') q = true; else if (c === '[') n++; else if (c === ']' && !--n) break; }
     return JSON.parse(h.slice(i + 8, e + 1)).filter(e => !/berghain/i.test(e.venue?.company)).map(e => { const k = e.header_sub || '', club = /club night/i.test(k) || (!k && /RSO|Visionäre|Rollberg|OXI/i.test(e.venue?.company)); return club || /concert|collaborative performance/i.test(k) ? { n: 'CTM: ' + e.header.replace(/^CTM \d{4} /, '').replace('Opening Concert', 'Eröffnungskonzert'), a: names((e.lineUp || []).map(x => text(x.title).replace(/\s*(?:\s(?:presents?|performs?|plays?)\s|[»„“"]).*$/i, '')).flatMap(x => { const [y, ...w] = x.split(/ with /); return [...y.split(/ (?:&|and|x) /), ...w]; })), d: e.startDateOnly, h: e.startDate.slice(11, 16), p: /tba/i.test(e.venue?.company) ? 'Ort folgt' : e.venue?.company?.length > 25 ? e.venue.companyShort : e.venue?.company, u: e.link, c: club ? 1 : 0 } : {}; }); } },
+  // Siegessäule, das queere Stadtmagazin: führt auch Clubs ohne eigenes Programm im Netz (RSO, OXI, OST, ROSA). Was wir selbst lesen, und reine Sexpartys, bleibt weg. Lange Nächte stehen dort an jedem Tag noch einmal, es zählt der erste
+  siegessaeule: { p: '', empty: 1, u: 'https://www.siegessaeule.de/termine/clubs/', next: () => [14, 28, 42].map(n => `https://www.siegessaeule.de/termine/clubs/?startdate=${new Date(Date.now() + n * 864e5).toISOString().slice(0, 10)}`), f: h => cut(h, /<a [^>]*href="\/termine\/clubs\/[^"]+\/\d{4}-/g).map(b => {
+    const m = /href="(\/termine\/clubs\/([^"/]+)\/(\d{4}-\d\d-\d\d)\/(\d\d:\d\d)\/)"/.exec(b), p = text(hit(b, /typography--overline">(.*?)<\/div>/s)).split(', ').slice(2).join(', '), t = text(hit(b, /event-description[^>]*>(.*?)<\/div>/s)), l = /(?:\bDJs?|line-?up:?)\s+(?!by\b)([^(]+?)(?:\s+u\.\s?(?:a|v)\.|\s*\(|,\s*(?:live|host|\d|men only|show)\b|$)/i.exec(t)?.[1] || '';
+    return { n: hit(b, /<h4[^>]*>(.*?)<\/h4>/s), a: names(l.replace(/\s+&\s+(?=[^,&]+$)/, l.includes(',') ? ', ' : ' & ')), d: m[3], h: m[4], u: m[1], p: SAAL.find(x => x[0].test(p))?.[1] || p, slug: m[2], t, gross: /^(?:revier südost|rso|oxi|club ost|ost|rosa|about blank|:\/\/|sisyphos|lokschuppen|schwuz)/i.test(p) }; })
+    .filter(e => e.h !== '00:00' && !/berghain|kitkat|gretchen|paloma|renate|tresor|kater|ritter butzke|crack bellmer|beate uwe|lab\.?oratory|ficken|boyberry|böse buben|quälgeist/i.test(e.p) && !/sex ?party|cruising|men only|karaoke|bingo/i.test(e.t + e.n) && (e.a.length || e.gross)) },
+  // Von Radar nur, was das about blank betrifft: dessen eigenes Programm ist ein Bild
+  'radar-nacht': { p: '://about blank', empty: 1, raw: true, home: 'https://radar.squat.net/en/events/city/Berlin', u: RADAR, f: h => radar(h).filter(e => /about blank/.test(e.p) && late(e.h)).map(e => ({ n: e.titel, a: titled(e.titel), d: e.d, h: e.h, u: e.u })) },
 };
 const OUT = /\babgesagt\b|cancelled|canceled|\bclosed\b|geschlossen|\bquiz\b|bingo|karaoke|comedy|flohmarkt|flea ?market|poetry|\bslam\b|open decks|workshop|tanzkurs|linedance|tango|schlager|ü ?[34]0\b|\b[89]0'?s\b|heartbreaks|private event/i;
 /** old: letzter Stand. Was von einer Nacht dort schon bekannt ist, wird nicht jedes Mal einzeln nachgeschlagen. */
