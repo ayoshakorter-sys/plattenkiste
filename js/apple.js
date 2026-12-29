@@ -3,7 +3,9 @@
 import { norm } from './util.js';
 import { bare, labelName } from './shard.js';
 
-const json = async (u, o) => { const r = await fetch(u, { signal: AbortSignal.timeout(20000), ...o }); if (!r.ok) throw new Error('Der Ersatzkatalog antwortet gerade nicht. Bitte gleich noch einmal versuchen.'); return r.json(); };
+let zuletzt = 0; /** Wann wurde Apple zuletzt gefragt? Hintergrundarbeit lässt dem Stöbern den Vortritt */
+export const ruhe = () => zuletzt;
+const json = async (u, o) => { zuletzt = Date.now(); const r = await fetch(u, { signal: AbortSignal.timeout(20000), ...o }); if (!r.ok) throw new Error('Der Ersatzkatalog antwortet gerade nicht. Bitte gleich noch einmal versuchen.'); return r.json(); };
 const memo = new Map();
 const once = (k, f) => { if (!memo.has(k)) memo.set(k, f().catch(e => { memo.delete(k); throw e; })); return memo.get(k); };
 const slim = x => { const m = x.collectionName.match(/ - (Single|EP)$/); return {
@@ -11,6 +13,8 @@ const slim = x => { const m = x.collectionName.match(/ - (Single|EP)$/); return 
   img: (x.artworkUrl100 || '').replace('100x100', '300x300'), big: (x.artworkUrl100 || '').replace('100x100', '600x600'), date: (x.releaseDate || '').slice(0, 10), year: +(x.releaseDate || '').slice(0, 4) || 0,
   label: '', type: m ? 'single' : 'album', total: x.trackCount, added: '', tracks: null, gs: x.primaryGenreName && x.primaryGenreName !== 'Music' ? [x.primaryGenreName.toLowerCase()] : [] }; };
 const search = p => json('https://itunes.apple.com/search?' + new URLSearchParams({ entity: 'album', country: 'de', lang: 'en_us', ...p })).then(r => r.results.filter(x => x.collectionName));
+/** Titelsuche mit Hörprobe, für js/hoerprobe.js */
+export const songs = (term, limit) => json('https://itunes.apple.com/search?' + new URLSearchParams({ term, entity: 'song', country: 'de', lang: 'en_us', limit })).then(r => r.results.filter(x => x.previewUrl && x.trackName));
 const uniq = l => [...new Map(l.map(a => [norm(a.name) + a.type + norm(a.artists[0].name), a])).values()];
 
 export const isApple = id => /^ap\d+$/.test(id);

@@ -1,10 +1,13 @@
-// Tempo und Tonart zu Spotify-Titeln, aus ReccoBeats (offen, ohne Schlüssel). Einmal gefragt, bleibt es auf dem Gerät.
+// Tempo und Tonart zu Spotify-Titeln, aus ReccoBeats (offen, ohne Schlüssel). Was dort fehlt, misst js/hoerprobe.js. Einmal gefragt, bleibt es auf dem Gerät.
 import { db, sleep } from './util.js';
+import { finde, miss } from './hoerprobe.js';
+import { IS_IOS } from './config.js';
 
 const API = 'https://api.reccobeats.com/v1/audio-features?ids=', DAY = 864e5, NOCHMAL = 45;
-let memo = {}, ready, saveT, wait = 0; // Titelnummer → [BPM, Tonart 0–11, Dur 1 / Moll 0], Unbekanntes als Zahl: Tag der Nachfrage
+let memo = {}, ready, saveT, wait = 0; // Titelnummer → [BPM, Tonart 0–11, Dur 1 / Moll 0, 1 = selbst gemessen]. Unbekanntes als Zahl: Tag der Nachfrage, negativ: auch die Messung ergab nichts
 const queue = new Set(), listeners = new Set(); let running = false;
-export const tempo = { left: () => queue.size, error: false };
+const offen = new Map(); // zu messen: Nummer → Titel mit Name, Künstler, Album, Länge
+export const tempo = { left: () => queue.size + offen.size, messen: () => offen.size, error: false };
 export const loadTempo = () => ready ||= db.get('tempo').then(x => { memo = x || {}; }).catch(() => {});
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => db.set('tempo', memo).catch(() => {}), 1500); };
 export const idOf = uri => /^spotify:track:(\w{22})$/.exec(uri || '')?.[1] || '';
@@ -13,18 +16,39 @@ const DUR = [8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1], MOLL = [5, 12, 7, 2, 9, 4, 
 const TON = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'], TONM = ['Cm', 'C#m', 'Dm', 'Ebm', 'Em', 'Fm', 'F#m', 'Gm', 'G#m', 'Am', 'Bbm', 'Bm']; // international, wie in rekordbox
 /** { bpm, exakt, rad: „8A“, nr, seite, ton: „Am“ } oder null */
 export function of(uri) {
-  const x = memo[idOf(uri)]; if (!Array.isArray(x)) return null; const [b, k, m] = x, ton = k >= 0, nr = ton ? (m ? DUR : MOLL)[k] : 0;
-  return { bpm: Math.round(b), exakt: b, nr, seite: m ? 'B' : 'A', rad: ton ? nr + (m ? 'B' : 'A') : '', ton: ton ? (m ? TON : TONM)[k] : '' };
+  const x = memo[idOf(uri)]; if (!Array.isArray(x)) return null; const [b, k, m, selbst] = x, ton = k >= 0, nr = ton ? (m ? DUR : MOLL)[k] : 0;
+  return { bpm: Math.round(b), exakt: b, selbst: !!selbst, nr, seite: m ? 'B' : 'A', rad: ton ? nr + (m ? 'B' : 'A') : '', ton: ton ? (m ? TON : TONM)[k] : '' };
 }
-export const known = uri => { const x = memo[idOf(uri)]; return Array.isArray(x) || x > Date.now() / DAY - NOCHMAL; };
+const frisch = x => Math.abs(x) > Date.now() / DAY - NOCHMAL;
+/** Fertig: Werte da, oder es ist gerade nichts mehr zu erwarten */
+export const known = uri => { const id = idOf(uri), x = memo[id]; return Array.isArray(x) || (frisch(x) && !offen.has(id)); };
 /** Fehlendes holen, vierzig auf einmal. onUpdate kommt nach jedem Paket, vorn: was gerade zu sehen ist, geht vor */
-export async function want(uris, onUpdate, vorn = true) {
-  await loadTempo(); const l = uris.filter(u => idOf(u) && !known(u)).map(idOf); if (!l.length) return false;
+export async function want(tracks, onUpdate, vorn = true) {
+  await loadTempo(); const ts = tracks.filter(t => idOf(t.uri) && !Array.isArray(memo[idOf(t.uri)])), l = ts.filter(t => !frisch(memo[idOf(t.uri)])).map(t => idOf(t.uri));
+  // Fürs Messen vormerken. Das iPhone lädt nur für überschaubare Seiten Hörproben, die ganze Mediathek kommt in Tagesportionen
+  const neu = ts.filter(t => t.name && t.artists && !(memo[idOf(t.uri)] < 0 && frisch(memo[idOf(t.uri)]))).slice(0, IS_IOS ? (vorn && tracks.length <= 60 ? 60 : 0) : vorn ? 500 : portion()), alt = vorn ? [...offen] : [];
+  if (vorn) offen.clear(); neu.forEach(t => offen.set(idOf(t.uri), t)); alt.forEach(([k, t]) => offen.has(k) || offen.set(k, t));
+  if (!l.length) { if (!neu.length) return false; if (onUpdate) listeners.add(onUpdate); if (!running) messPump(); return true; }
   if (vorn) { const alt = [...queue]; queue.clear(); l.forEach(x => queue.add(x)); alt.forEach(x => queue.add(x)); } else l.forEach(x => queue.add(x));
   if (onUpdate) listeners.add(onUpdate); pump(); return true;
 }
 /** Hintergrundarbeit abbrechen, wenn die Seite verlassen wird */
-export const stop = () => { queue.clear(); listeners.clear(); };
+export const stop = () => { queue.clear(); offen.clear(); listeners.clear(); };
+/** Höchstens 300 Messungen am Tag für die ganze Mediathek */
+const portion = () => { const d = new Date().toDateString(), x = JSON.parse(localStorage.getItem('pk.gemessen') || '{}'); return x.d === d ? Math.max(0, 300 - x.n) : 300; };
+const zaehle = () => { const d = new Date().toDateString(), x = JSON.parse(localStorage.getItem('pk.gemessen') || '{}'); localStorage.setItem('pk.gemessen', JSON.stringify({ d, n: x.d === d ? x.n + 1 : 1 })); };
+let misst = false;
+async function messPump() {
+  if (misst) return; misst = true; let fehl = 0;
+  while (offen.size && !running) {
+    const [id, t] = offen.entries().next().value; if (Array.isArray(memo[id])) { offen.delete(id); continue; }
+    const viele = t.album?.name && [...offen.values()].filter(x => x.album?.name === t.album.name).length > 2;
+    try { const u = await finde(t, viele); memo[id] = (u && await miss(u)) || -Math.floor(Date.now() / DAY); offen.delete(id); fehl = 0; zaehle(); save(); listeners.forEach(f => f()); }
+    catch (e) { console.warn('Messen: ' + e.message); if (++fehl > 3) { offen.clear(); break; } offen.delete(id); if (fehl < 2) offen.set(id, t); await sleep(20000 * fehl); }
+  }
+  misst = false; if (!running) fertig();
+}
+const fertig = () => { const f = [...listeners]; listeners.clear(); f.forEach(x => x()); };
 async function pump() {
   if (running) return; running = true; let fehl = 0;
   while (queue.size) {
@@ -35,7 +59,7 @@ async function pump() {
     j.content.forEach(x => { const id = /(\w{22})$/.exec(x.href || '')?.[1]; if (id && x.tempo > 0) memo[id] = [Math.round(x.tempo * 10) / 10, x.key ?? -1, x.mode ? 1 : 0]; });
     save(); listeners.forEach(f => f()); await sleep(450);
   }
-  running = false; const f = [...listeners]; listeners.clear(); f.forEach(x => x());
+  running = false; if (misst) return; if (offen.size) { listeners.forEach(f => f()); messPump(); } else fertig();
 }
 /** Prozent, um die b schneller oder langsamer laufen müsste. Doppeltes und halbes Tempo zählen mit (87 passt zu 174) */
 export const pitch = (a, b) => [1, 2, 0.5].map(f => (a / (b * f) - 1) * 100).sort((x, y) => Math.abs(x) - Math.abs(y))[0];
