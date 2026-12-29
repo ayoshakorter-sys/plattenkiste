@@ -2,6 +2,7 @@
 // Aufruf: node tools/build-gigs.mjs (täglich genügt). Fällt eine Quelle aus, bleibt ihr letzter Stand.
 import { readFile, writeFile } from 'node:fs/promises';
 import { KLUBS, read } from './klubs.mjs';
+import { FESTIVALS, readFestival } from './festivals.mjs';
 import { acts } from '../js/acts.js';
 import { addGenres } from './gig-genres.mjs';
 const FILE = new URL('../data/gigs.json', import.meta.url), UA = 'Plattenkiste/2.6 (private music library app)', sleep = ms => new Promise(r => setTimeout(r, ms)), day = plus => new Date(Date.now() + plus * 864e5).toISOString().slice(0, 10);
@@ -15,22 +16,25 @@ async function musicbrainz() {
   for (let o = 0; o < 1000; o += 100) {
     let r; for (let i = 1; i < 12; i++) { r = await fetch('https://musicbrainz.org/ws/2/event?' + new URLSearchParams({ query: `begin:[${day(0)} TO ${day(400)}] AND area:Berlin`, fmt: 'json', limit: 100, offset: o }), { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(30000) }).catch(() => null); if (r?.ok) break; await sleep(2000 * i); }
     if (!r?.ok) throw Error('antwortet nicht'); const j = await r.json();
-    for (const e of j.events || []) { const rel = e.relations || [], d = e['life-span']?.begin; if (e.cancelled || d?.length !== 10) continue; out.push({ n: e.name, a: rel.filter(x => x.artist).map(x => x.artist.name), d, h: (e.time || '').slice(0, 5), p: rel.find(x => x.place)?.place.name || '', u: 'https://musicbrainz.org/event/' + e.id, s: 'mb' }); }
+    for (const e of j.events || []) { const rel = e.relations || [], d = e['life-span']?.begin, end = e['life-span']?.end; if (e.cancelled || d?.length !== 10) continue; out.push({ n: e.name, a: rel.filter(x => x.artist).map(x => x.artist.name), d, h: (e.time || '').slice(0, 5), p: rel.find(x => x.place)?.place.name || '', u: 'https://musicbrainz.org/event/' + e.id, s: 'mb', ...(e.type === 'Festival' && end > d ? { e: end, f: 1 } : {}) }); }
     if (o + 100 >= j.count) break; await sleep(1200);
   }
   return out;
 }
-const from = day(0), kept = s => old.filter(x => x.s === s && x.d >= from);
+const from = day(0), kept = s => old.filter(x => x.s === s && (x.e || x.d) >= from);
 async function source(s, f) {
   const was = kept(s); try { const l = await f(); if (!l.length && was.length > 3) throw Error('nichts gefunden, Seite umgebaut?'); console.log(s.padEnd(16), l.length); return l; }
   catch (e) { console.log(s.padEnd(16), 'FEHLER:', e.message, '- behalte', was.length); return was; }
 }
-const lists = await Promise.all([...Object.keys(KLUBS).map(k => source(k, () => read(k, page))), source('mb', musicbrainz)]);
+// Fehlt nur das Line-up (Seite umgebaut), bleibt das vom letzten Mal
+const festival = async k => { const l = await readFestival(k, page); for (const g of l) if (!g.a.length) g.a = kept(k).find(x => x.d === g.d)?.a || []; return l; };
+const lists = await Promise.all([...Object.keys(KLUBS).map(k => source(k, () => read(k, page))), ...Object.keys(FESTIVALS).map(k => source(k, () => festival(k))), source('mb', musicbrainz)]);
 // Derselbe Abend aus zwei Quellen: der erste (das Haus selbst) bleibt und übernimmt, was der zweite mehr weiß
 const days = new Map(), out = [], hall = s => (s || '').toLowerCase().replace(/[^a-zäöüß0-9]/g, '').slice(0, 6);
 // Sammelstellen nennen denselben Abend oft anders („Dustown XVIII“ statt „Dustown Fest“): hat das Haus an dem Tag genau ein Konzert, ist es das
 const only = (l, g) => { const h = g.s === 'mb' && g.p ? l.filter(x => x.s !== 'mb' && x.s !== 'dib' && hall(x.p) === hall(g.p)) : []; return h.length === 1 ? h[0] : null; };
 for (const g of lists.flat()) {
+  if (g.f) { if (g.s !== 'mb' || !out.some(x => x.f && x.d === g.d && hall(x.n) === hall(g.n))) out.push(g); continue; } // Festivals stehen für sich
   const l = days.get(g.d) || days.set(g.d, []).get(g.d), mine = acts(g), twin = l.find(x => x.s !== g.s && (!x.p || !g.p || hall(x.p) === hall(g.p) || g.s === 'dib') && acts(x).some(k => mine.includes(k))) || only(l, g);
   if (!twin) { l.push(g); out.push(g); continue; }
   if (!twin.a.length && g.a.length) twin.a = g.a; if (g.t) Object.assign(twin, { t: g.t, tu: g.u }); twin.h ||= g.h; twin.p ||= g.p;
