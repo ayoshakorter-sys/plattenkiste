@@ -43,7 +43,7 @@ for (const g of lists.flat()) {
   if (g.p) g.p = ort(g.p);
   if (g.f) { if (g.s !== 'mb' || !out.some(x => x.f && x.d === g.d && hall(x.n) === hall(g.n))) out.push(g); continue; } // Festivals stehen für sich
   const l = days.get(g.d) || days.set(g.d, []).get(g.d), mine = acts(g), twin = l.find(x => x.s !== g.s && dieselbe(x, g, mine)) || only(l, g);
-  if (KLUBS[g.s]?.sammel) sicher.add(twin || g);
+  if (KLUBS[g.s]?.sammel && !KLUBS[g.s].lose) sicher.add(twin || g);
   if (!twin) { l.push(g); out.push(g); continue; }
   if (g.a.length > twin.a.length && (!twin.a.length || g.c)) twin.a = g.a; if (g.c || twin.c) { twin.c = 1; delete twin.x; } else if (g.x) twin.x ||= g.x; if (g.t) Object.assign(twin, { t: g.t, tu: g.u }); twin.h ||= g.h; twin.p ||= g.p;
 }
