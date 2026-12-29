@@ -4,7 +4,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { labelKey, labelShard, bare, shardOf } from '../js/shard.js';
-import { uuid } from './lib.mjs';
+import { uuid, siteLogo } from './lib.mjs';
 const UA = 'Plattenkiste/2.5 (private music library app)', sleep = ms => new Promise(r => setTimeout(r, ms)), at = p => new URL('../data/' + p, import.meta.url), only = process.argv[2] || '', FRESH = process.argv.includes('fehlende'); // „nur-tipps fehlende“ holt nur, was noch nicht in der Datei steht
 const QUERY = `SELECT ?l ?name ?mb (SAMPLE(?lo) AS ?logo) (MIN(YEAR(?i)) AS ?since) (MAX(YEAR(?e)) AS ?until) (SAMPLE(?cc) AS ?land) (SAMPLE(?site) AS ?web) (SAMPLE(?b) AS ?bc) (SAMPLE(?dc) AS ?discogs) (SAMPLE(?de) AS ?dewiki) (SAMPLE(?en) AS ?enwiki) WHERE {
  ?l wdt:P966 ?mb . ?l rdfs:label ?name . FILTER(LANG(?name) IN ("en","mul","de"))
@@ -23,15 +23,10 @@ async function directory() {
   const r = await sparql(QUERY), big = new Set((await sparql(MAJOR) || []).map(b => b.mb.value)); if (!(r?.length > 9000 && big.size > 300)) throw Error('Wikidata antwortet nicht vollständig, das alte Verzeichnis bleibt');
   const best = new Map(), full = x => (x[8] ? 3 : 0) + (x[9] ? 4 : 0) + (x[2] ? 2 : 0) + (x[7] ? 1 : 0) + (x[6] ? 1 : 0) + (x[3] ? 1 : 0);
   for (const b of r) { const v = k => b[k]?.value || '', x = [v('name'), v('mb'), spot(last(v('logo'))), v('since'), v('until'), v('land'), https(v('web')), v('discogs'), last(v('dewiki')), last(v('enwiki')), v('bc'), big.has(v('mb')) ? 1 : ''], k = labelKey(x[0]); if (k && !(best.has(k) && full(best.get(k)) >= full(x))) best.set(k, x); }
+  // Zeichen der Websites (tools/build-logos.mjs) behalten, solange die Adresse gleich ist
+  for (const o of await Promise.all([...Array(64)].map((_, i) => readFile(at(`l/${i.toString(16).padStart(2, '0')}.json`), 'utf8').then(JSON.parse).catch(() => ({}))))) for (const [k, e] of Object.entries(o)) { const x = best.get(k); if (e[12] && x && !x[2] && x[6] === e[6]) x[12] = e[12]; }
   const shards = {}; for (const [k, x] of [...best].sort((a, b) => a[0] < b[0] ? -1 : 1)) { while (!x.at(-1)) x.pop(); (shards[labelShard(k)] ||= {})[k] = x; }
   await mkdir(at('l/'), { recursive: true }); await Promise.all(Object.entries(shards).map(([s, o]) => writeFile(at(`l/${s}.json`), JSON.stringify(o)))); console.log('Verzeichnis:', best.size, 'Labels, mit Logo', [...best.values()].filter(x => x[2]).length); return best;
-}
-/** Das Zeichen, das die Labelseite selbst für Lesezeichen anbietet */
-async function siteLogo(site) {
-  if (!site) return ''; const r = await fetch(site, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(12000) }).catch(() => null); if (!r?.ok) return ''; const h = await r.text().catch(() => '');
-  const l = [...h.matchAll(/<link\b[^>]*rel=["']?(?:apple-touch-icon(?:-precomposed)?|icon)["']?[^>]*>/gi)].map(m => ({ u: /href=["']?([^"' >]+)/i.exec(m[0])?.[1], s: +(/sizes=["']?(\d+)/i.exec(m[0])?.[1] || (/apple/i.test(m[0]) ? 150 : 0)) })).filter(x => x.u && x.s >= 120).sort((a, b) => b.s - a.s);
-  for (const x of l.slice(0, 2)) { let u; try { u = new URL(x.u.replace(/&amp;/g, '&'), r.url).href.replace(/^http:/, 'https:'); } catch { continue; } const t = await fetch(u, { method: 'HEAD', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10000) }).catch(() => null); if (t?.ok && /^image\//.test(t.headers.get('content-type') || '')) return u; }
-  return '';
 }
 const GENRE = { elektronik: 'Electronic', ambient: 'Ambient', afro: 'Afro & Global', jazz: 'Jazz', soul: 'R&B & Soul', hiphop: 'Hip-Hop', indie: 'Indie', folk: 'Folk', rock: 'Rock', punk: 'Punk', metal: 'Metal', latin: 'Latin', reggae: 'Reggae & Dub', klassik: 'Klassik', experimentell: 'Experimental', blues: 'Blues' };
 /** Die Alben dieser Künstler im eigenen Katalog durchgehen, bis eines auf dem Label erschienen ist */

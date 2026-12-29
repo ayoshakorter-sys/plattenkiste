@@ -1,0 +1,21 @@
+name: Label-Logos
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: logos
+jobs:
+  holen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/build-logos.mjs
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/logo data/l
+          git diff --cached --quiet || { git commit -qm 'Label-Logos'; git pull -q --rebase -X theirs; git push -q; }
