@@ -39,6 +39,10 @@ export async function recentOf(ids, n = 6) {
   r.forEach(x => { if (x.wrapperType === 'artist') m.set(cur = x.artistId, []); else if (x.collectionName && cur) { const a = slim(x); heads.set(a.id, a); m.get(cur).push(a); } });
   return m;
 }
+/** Titel eines Künstlers, so wie Apple sie ordnet: das Beliebteste zuerst (nicht dokumentiert, aber geprüft). Rohform, siehe js/beliebt.js */
+export const songsOf = id => once('t' + id, () => json('https://itunes.apple.com/lookup?' + new URLSearchParams({ id, entity: 'song', limit: 100, country: 'de', lang: 'en_us' })).then(r => r.results.filter(x => x.wrapperType === 'track' && x.kind === 'song' && x.trackName && x.collectionName)));
+/** Das Album zu einem solchen Titel. Bei mehreren CDs nennt Apple nur die Zahl der einen, dann bleibt sie offen */
+export const albumOf = x => { const a = slim({ ...x, artistName: x.collectionArtistName || x.artistName }); if (x.discCount > 1) a.total = 0; if (!heads.has(a.id)) heads.set(a.id, a); return { ...a }; };
 /** Schon bekannter Kopf eines Albums, für die sofortige Anzeige */
 export const peek = id => heads.get(id);
 export const searchAlbums = q => once('q' + norm(q), async () => { const l = uniq((await search({ term: q, limit: 24 })).map(slim)); l.forEach(a => heads.set(a.id, a)); return l; });

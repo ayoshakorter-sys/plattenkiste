@@ -5,6 +5,7 @@ import { hist } from './history.js';
 import { bare } from './shard.js';
 import { rgId } from './catalog.js';
 import { marksByArtist, mark } from './explore.js';
+import { near } from './radio.js';
 import { db, norm, sleep } from './util.js';
 
 const DAY = 864e5, API = 'https://api.listenbrainz.org/1/';
@@ -47,11 +48,11 @@ export async function suggestAlbums(onUpdate, mixed) {
     for (const s of seeds(6, mixed)) {
       if (rows.length > 2) break;
       const id = await artistMbid(s); if (!id) continue;
-      const r = await json(`${API}lb-radio/artist/${id}?mode=easy&max_similar_artists=30&max_recordings_per_artist=2&pop_begin=0&pop_end=100`); if (!r) { await sleep(1000); continue; }
+      const r = await json(`${API}lb-radio/artist/${id}?mode=easy&max_similar_artists=30&max_recordings_per_artist=2&pop_begin=0&pop_end=100`) || (await near(id)).slice(0, 40).map(x => [{ similar_artist_name: x.name }]); if (!Object.keys(r).length) { await sleep(1000); continue; }
       const items = [], open = [];
       for (const l of Object.values(r)) {
         const n = l[0]?.similar_artist_name, k = bare(n || ''); if (!k || norm(n) === norm(s.name) || mine.has(norm(n)) || used.has(k)) continue;
-        const a = cat.get(k); used.add(k); if (a) items.push(mark(a[Math.floor(Math.random() * Math.min(3, a.length))])); else open.push(l[0].recording_mbid);
+        const a = cat.get(k); used.add(k); if (a) items.push(mark(a[Math.floor(Math.random() * Math.min(3, a.length))])); else if (l[0].recording_mbid) open.push(l[0].recording_mbid);
       }
       // Wer nicht im Katalog steht, kommt mit dem Album seines meistgehörten Titels dazu
       if (items.length < 12 && open.length) {

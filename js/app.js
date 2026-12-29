@@ -34,6 +34,7 @@ import { bio, cachedBio, noBio } from './bio.js';
 import * as Y from './lists.js';
 import * as V from './vinyl.js';
 import { shops } from './laeden.js';
+import { beliebt } from './beliebt.js';
 import * as A from './alarm.js';
 import * as Le from './leute.js';
 import { keller } from './keller.js';
@@ -314,8 +315,8 @@ async function artistDetail(id, put) {
       ${wide.matches ? html`<div id="bio" class="${mein ? 'knapp' : ''} ${bioWait && !cachedBio(id) && !noBio(id) && (mein || cat0.length) ? 'wart' : ''}">${bioBlock(id, name)}</div>` : ''}
       ${shows.length ? html`<h2>Live in Berlin</h2><div class="gigs">${shows.map(g => gigRow({ ...g, a: [name] }, true))}</div>` : ''}
       ${mine.length ? html`<h2>In deiner Mediathek</h2>${grid(mine, a => `${a.year} · ${genres.of(a)}`, '', true)}
-      <div class="folds">${must.length ? zu('must', 'Wichtige Alben, die dir fehlen', mustRow('Wichtige Alben', must, name, real), must.length) : ''}${parts}${about}</div>`
-      : html`<div id="must">${mustRow('Wichtige Alben', must, name, real)}</div>${parts}`}
+      <div class="folds">${Be.popFold(id, name)}${must.length ? zu('must', 'Wichtige Alben, die dir fehlen', mustRow('Wichtige Alben', must, name, real), must.length) : ''}${parts}${about}</div>`
+      : html`<div class="folds oben">${Be.popFold(id, name)}</div><div id="must">${mustRow('Wichtige Alben', must, name, real)}</div>${parts}`}
       ${busy ? spinner : note ? html`<p class="hint">${note}</p>` : ''}${more ? html`<button class="pill wide" data-act="disco" data-full="1" data-id="${id}">Alle Veröffentlichungen laden</button>` : ''}${mein || !about ? '' : html`<div class="folds">${about}</div>`}
       <div id="like">${likeBlock(id)}</div>`));
   };
@@ -364,6 +365,7 @@ const howNow = t => { const p = player.track; if (!p || !t) return 0; if (t.uri 
 /** Dasselbe Album, auch wenn es hier aus einer offenen Quelle kommt und eine andere Nummer hat */
 const albumNow = id => { const p = player.track; if (!p || !id) return false; if (id === p.album.id) return true; const a = lib.byId.get(id) || L.peek(id); return !!a && !!a.name && twin(a.name) === twin(p.album.name) && p.artists.some(x => a.artists?.some(y => norm(x.name) === norm(y.name))); };
 const trackRow = (t, i, ctx, opts = {}) => { TR.set(t.uri, { ...t, album: t.album || opts.album }); return html`<div class="track ${opts.art ? 'wa' : ''} ${isNow(TR.get(t.uri)) ? 'on' : ''}" data-uri="${t.uri}" data-i="${opts.i ?? ''}" data-list="${opts.list}"><button class="tmain" data-act="${opts.act || 'play'}" data-ctx="${ctx}" data-uri="${t.uri}" ${opts.pos === undefined ? '' : html`data-pos="${opts.pos}"`}>${opts.art ? html`<span class="ca">${cover(t.album?.img)}${opts.hab ? hab({ ...t.album, artists: t.album?.artists || [{ name: t.artists }] }) : ''}${eq}</span>` : html`<span class="n"><span>${i}</span>${eq}</span>`}<span class="tt"><span>${t.name}${t.explicit ? html`<i class="ex" title="Explicit">E</i>` : ''}</span>${opts.artist ? html`<small>${t.artists}</small>` : ''}</span>${opts.art ? html`<span class="ta">${t.album?.name}</span>` : ''}<time>${t.ms ? time(t.ms) : ''}</time></button>${opts.right ?? html`${trackStar(TR.get(t.uri))}<button class="icon tm" data-act="track-menu" aria-label="Mehr zu ${t.name}">${I.more}</button>`}${opts.grip ? html`<span class="grip" aria-hidden="true">${I.grip}</span>` : ''}</div>`; };
+const Be = beliebt({ TR, fold, folds, cover, trackStar, isNow, favTrack, startRadio: (...x) => startRadio(...x), eq: () => eq, openMenu: (...x) => openMenu(...x), route: () => route, paint: () => paint() });
 const longTime = ms => { const m = Math.round(ms / 60000); return m > 59 ? `${Math.floor(m / 60)} Std. ${m % 60} Min.` : `${m} Min.`; };
 
 async function albumView(id, put) {
@@ -1485,7 +1487,7 @@ const ACT = {
   vinyl: b => vinylLoad(b.dataset.id), buy: b => { const d = $(`[data-fold="kauf${b.dataset.id}"]`); if (!d) return; d.open = true; d.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); }, 'vinyl-more': b => vinylLoad(b.dataset.id, true),
   'alarm-set': async b => { const a = await L.meta(b.dataset.id), x = V.cachedVinyl(a.id); if (!x) return; const k = V.keysOf(x), al = A.alarmOf(k), info = { title: a.name, artist: artistNames(a), img: a.img, year: a.year, album: a.id }; await Ke.setAlarm(al?.key || k[0], info, +b.dataset.now || 0, al?.limit); },
   'follow-person': async b => { const { id, name } = b.dataset, on = await Le.toggle(id, name); toast(on ? `Neues mit ${name} steht jetzt bei den Neuerscheinungen` : `Du folgst ${name} nicht mehr`); await render(true); if (on) Le.pullLeute(() => {}).catch(() => {}); },
-  'dg-connect-here': async () => { await discogsDialog(); render(true); }, ...Ke.ACT,
+  'dg-connect-here': async () => { await discogsDialog(); render(true); }, ...Ke.ACT, ...Be.ACT,
   credits: b => St.loadCredits(b.dataset.id, morph), 'credits-all': b => St.moreCredits(b.dataset.id, morph),
   sample: async b => { b.classList.add('wait'); try { const id = await St.albumOfRec(b.dataset.rec); location.hash = id ? '#/album/' + id : '#/artist/' + encodeURIComponent('~' + b.dataset.artist); } finally { b.classList.remove('wait'); } },
   needle: async b => {

@@ -25,6 +25,7 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `data/w/`, `js/essential.js`, `js/rank.js`: „Wichtige Alben“ eines Künstlers nach Bewertungen (MusicBrainz) und Hörerzahlen (ListenBrainz), gebaut mit `tools/build-wichtig.mjs`
 - Doppelte Alben: `twin()` in `js/shard.js` erkennt dasselbe Album in anderer Ausgabe, `shelf()` in `js/library.js` zeigt davon eins. `mineOf()` findet zu jedem Album das eigene, daher kommt der Haken auf dem Cover (`hab()` in `js/app.js`). Er fehlt auf Seiten, die nur Eigenes zeigen
 - `js/radio.js`: Titel- und Künstler-Radio über ListenBrainz, ohne Spotify-Anfragen
+- `js/beliebt.js`: „Beliebte Titel“ auf Künstlerseiten (Reihenfolge von Apples Katalog, eine Woche gemerkt), „Von dir“ aus dem eigenen Verlauf und Spotifys Lieblingstiteln (eine Anfrage am Tag), dazu die kleinen Balken auf Albumseiten (Hörer je Titel, ListenBrainz)
 - `js/explore.js`: Genre-Seiten zum Reinhören, Stammbaum, ähnliche Genres
 - `js/odd.js`: schräge Genres mit je einem Satz, für die Seite „Genres“
 - `js/mbrainz.js`: eine Schlange für alle Anfragen an MusicBrainz (höchstens eine pro Sekunde, Sichtbares zuerst, bei überlasteter Suche kurz Pause)
