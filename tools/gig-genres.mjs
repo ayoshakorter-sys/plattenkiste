@@ -1,5 +1,5 @@
 // Genres zu den Konzerten: füllt in jedem Termin das Feld g (höchstens drei), passend zum Hauptnamen des Abends.
-// Der Reihe nach: was das Haus selbst dazuschreibt, unser Katalog (data/k), MusicBrainz (CC0), Apple Music. Gemerkt wird in data/gigs-genres.json; was nur Apple wusste (dritter Wert 1), wird früher neu gefragt.
+// Der Reihe nach: was das Haus selbst dazuschreibt, unser Katalog (data/k), MusicBrainz (CC0), Apple Music. Gemerkt wird in data/gigs-genres.json; was nur Apple beantwortet hat (dritter Wert 1), wird früher neu gefragt.
 // Heißen mehrere Künstler gleich, entscheidet die Bekanntheit; steht der Name nirgends oben, bleibt das Feld leer.
 import { readFile, writeFile } from 'node:fs/promises';
 import { headliner } from '../js/acts.js';
@@ -44,13 +44,16 @@ const heads = g => g.c ? g.a.slice(0, 3) : [headliner(g)]; // Clubnacht: der ers
 const keep = memo => writeFile(FILE, '{\n' + Object.keys(memo).sort().map(k => JSON.stringify(k) + ':' + JSON.stringify(memo[k])).join(',\n') + '\n}\n');
 /** max: so viele neue Namen auf einmal, damit der tägliche Lauf kurz bleibt; der Rest folgt beim nächsten Mal */
 export async function addGenres(list, max = +(process.env.GENRES ?? 240)) {
-  const memo = await read(FILE, {}), names = new Map(), now = today(), fresh = e => e && now - e[1] < (!e[0].length ? 21 : e[2] ? 45 : 180);
+  const memo = await read(FILE, {}), names = new Map(), now = today(), fresh = e => e && now - e[1] < (!e[0].length ? (e[2] ? 4 : 21) : e[2] ? 45 : 180);
   for (const g of list) { delete g.g; if (g.f) continue; const t = fromText(g); if (t.length) g.g = t; else for (const n of heads(g)) if (bare(n).length > 1) names.set(bare(n), n); }
   const todo = []; for (const [k, n] of names) if (!fresh(memo[k])) { const c = await fromCatalog(k); if (c.length) memo[k] = [c, now]; else todo.push(n); }
-  const part = todo.slice(0, max), left = []; let mb = 0, ap = 0;
-  let bad = 0; for (let i = 0; i < part.length && bad < 3; i += 10) for (const [n, l] of await fromMb(part.slice(i, i + 10)).catch(e => { bad++; console.log(e.message); left.push(...part.slice(i, i + 10)); return []; })) if (l?.length && l !== 'mehrere') { memo[bare(n)] = [l, now]; mb++; } else left.push(n);
+  todo.sort((a, b) => !!memo[bare(a)] - !!memo[bare(b)]); // nie gefragte Namen zuerst
+  const part = todo.slice(0, max), left = [], ohneMb = new Set(); let mb = 0, ap = 0;
+  let bad = 0; const weiter = l => { for (const n of l) ohneMb.add(n); left.push(...l); return []; }; // antwortet MusicBrainz nicht, geht es für alle übrigen mit Apple weiter
+  for (let i = 0; i < part.length; i += 10) for (const [n, l] of bad > 2 ? weiter(part.slice(i, i + 10)) : await fromMb(part.slice(i, i + 10)).catch(e => { bad++; console.log(e.message); return weiter(part.slice(i, i + 10)); })) if (l?.length && l !== 'mehrere') { memo[bare(n)] = [l, now]; mb++; } else left.push(n);
+  // Ohne MusicBrainz ist „nichts gefunden“ nur vorläufig und bekommt auch die 1
   let off = 0, done = 0; // einzelne Aussetzer sind normal, nach fünf hintereinander ist Schluss für heute
-  for (const n of left) { const l = await fromApple(n).catch(e => { console.log(n, e.message); return null; }); if (!l) { if (++off > 4) break; continue; } off = 0; memo[bare(n)] = l.length ? [l, now, 1] : [l, now]; if (l.length) ap++; if (++done % 40 === 0) await keep(memo); }
+  for (const n of left) { const l = await fromApple(n).catch(e => { console.log(n, e.message); return null; }); if (!l) { if (++off > 4) break; continue; } off = 0; memo[bare(n)] = l.length || ohneMb.has(n) ? [l, now, 1] : [l, now]; if (l.length) ap++; if (++done % 40 === 0) await keep(memo); }
   let n = 0; for (const g of list) { if (g.f) continue; const gut = x => x?.filter(t => ok(t) && !(g.c && TAGS.has(t))), l = g.g || heads(g).map(n => gut(memo[bare(n)]?.[0])).find(x => x?.length); if (l?.length) { g.g = l; n++; } }
   for (const k of Object.keys(memo)) if (!names.has(k) && now - memo[k][1] > 60) delete memo[k];
   await keep(memo);
