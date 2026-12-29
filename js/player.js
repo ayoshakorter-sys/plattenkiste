@@ -96,6 +96,9 @@ export const playList = (uris, o) => play(null, { ...o, uris: uris.slice(0, 500)
 let before = async () => true;
 /** Vor jedem neuen Start durch den Nutzer, js/queue.js fragt hier nach der Warteschlange. false: doch nicht abspielen */
 export const onStart = f => { before = f; };
+let laut = () => {};
+/** Spotify legt gleich los: das Radio muss schweigen */
+export const onLaut = f => { laut = f; };
 /** intern: kein neuer Wunsch des Nutzers, also nicht nachfragen */
 export async function play(ctx, o = {}) { if (!o.intern && await before() === false) return; return start(ctx, o); }
 /** Springt n Titel weiter, auf diesem Gerät ohne Ton. Gibt zurück, womit der Ton wieder angeht. */
@@ -107,7 +110,7 @@ export async function skip(n, still) {
 }
 export const sync = async () => { if (!here()) await refresh(); poll(); };
 async function start(ctx, { uri, uris, shuffle, again, pos, skipApp, at } = {}) {
-  sdk?.activateElement?.();
+  sdk?.activateElement?.(); laut();
   const open = () => {
     if (IS_IOS) { wish = { ctx, o: { uri, uris, shuffle, pos, at, skipApp: false }, t: Date.now() }; return needApp(uri || ctx || uris[0]); }
     toast('Spotify wird geöffnet. Danach steuerst du alles von hier.'); location.href = uri || ctx || uris[0]; };
@@ -176,7 +179,7 @@ async function cmd(path, method, viaSdk, optimistic) {
   if (optimistic) update(optimistic);
   try { await api(path, { method }); } finally { await sleep(400); await refresh().catch(() => {}); poll(); }
 }
-export const toggle = () => { sdk?.activateElement?.();
+export const toggle = () => { sdk?.activateElement?.(); if (!player.playing) laut();
   // Pausiert auf einem anderen Gerät oder gar keins aktiv: hier auf dem iPhone weiterspielen
   if ((IS_IOS || (IS_APP && !broken)) && !player.playing && player.track && !here() && (!chosen || player.device?.id !== chosen)) {
     const c = /:(album|playlist):/.test(player.context || '') ? player.context : null, uri = player.track.uri;

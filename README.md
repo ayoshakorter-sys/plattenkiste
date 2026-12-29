@@ -52,8 +52,9 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/neu.js`: Punkt bei Künstlern und Labels für Neues, das noch nicht geöffnet, gehört oder gespeichert wurde, und die Zahl an den Neuerscheinungen
 - `js/press.js`, `data/reviews.json`: besprochene Alben mit Bewertung, kurzem Anreißer und Link (Pitchfork, Musikexpress, Resident Advisor, Bandcamp Daily, ByteFM), gebaut mit `node tools/build-reviews.mjs`
 - `js/lists.js`, `data/listen.json`: „Best of“-Listen des Jahres (Pitchfork, Bandcamp Daily, Resident Advisor, Musikexpress), sichtbar vom 15. November bis 15. Januar, gebaut mit `tools/build-lists.mjs`
-- `js/stoebern.js`: Kiste durchblättern, Zeitmaschine, Dir fehlt, Mitwirkende, Im Radio, Songtexte, Rückblick, „Noch hören“ (Crate `📦 Noch hören`)
+- `js/stoebern.js`: Kiste durchblättern, Zeitmaschine, Dir fehlt, Mitwirkende, KEXP, Songtexte, Rückblick, „Noch hören“ (Crate `📦 Noch hören`)
 - `js/credits.js` (Mitwirkende und Samples, MusicBrainz), `js/lyrics.js` (Songtexte, LRCLIB), `js/kexp.js` (Radio-Playlist, KEXP), `js/needle.js` (Reinhören)
+- Radio: `js/sender.js` (Senderliste `data/sender.json`, gemerkte Sender in der Playlist `⭐ Radio`, weltweite Suche, laufender Titel), `js/nts.js` (NTS-Archiv), `js/funk.js` (Ton: Live über ein eigenes Tonelement, Archiv über den eingebetteten SoundCloud-Player), `js/funkhaus.js` (Seiten), `js/titelfund.js` (Radiotitel auf Spotify finden). Die Liste entsteht mit `node tools/build-sender.mjs <radios.json>` aus „Worldwide Radios“ und nimmt nur Sender auf, die wirklich Ton liefern
 - `js/laeden.js`: Links zur Suche von Plattenläden für Neuware (Albumseite, „Kaufen“)
 - `js/vinyl.js`: Vinyl-Pressungen und Preise von Discogs, nur mit eigenem Discogs-Schlüssel, nicht dauerhaft gespeichert
 - Künstler: gleicher Name in der Mediathek gilt als ein Künstler, auch wenn Spotify zwei Nummern führt (`folk()` in `js/library.js`). „Aus Mediathek entfernen“ nimmt alle Alben, das Folgen und den Stern weg; zum Entfolgen braucht die Anmeldung `user-follow-modify`

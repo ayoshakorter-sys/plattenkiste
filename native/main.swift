@@ -299,6 +299,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
             guard let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.spotify.client") else { return reply(false, nil) }
             let o = NSWorkspace.OpenConfiguration(); o.activates = false; o.hides = true; o.addsToRecentItems = false
             NSWorkspace.shared.openApplication(at: u, configuration: o) { app, _ in DispatchQueue.main.async { reply(app != nil, nil) } }
+        case "frames": reply(true, nil) // SoundCloud-Player für das Archiv (js/funk.js) ist erlaubt
         case "ready": if waiting > 0 { Update.setFails(waiting, 0); waiting = 0 }; reply(true, nil)
         case "update":
             guard !Update.busy else { return reply(["s": "aktuell"], nil) }
@@ -338,7 +339,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         guard let u = a.request.url else { return d(.cancel) }
         if a.shouldPerformDownload { return d(.download) }
         if u.absoluteString.hasPrefix(base) || u.scheme == "blob" || u.scheme == "about" { return d(.allow) }
-        if u.scheme == "https", u.host == "sdk.scdn.co", a.targetFrame?.isMainFrame == false { return d(.allow) }
+        if u.scheme == "https", ["sdk.scdn.co", "w.soundcloud.com"].contains(u.host), a.targetFrame?.isMainFrame == false { return d(.allow) }
         if ["spotify", "https", "mailto", "tel"].contains(u.scheme), a.targetFrame?.isMainFrame != false { NSWorkspace.shared.open(u) }
         d(.cancel)
     }
