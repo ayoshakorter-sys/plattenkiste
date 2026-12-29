@@ -13,3 +13,23 @@ export function acts(g) {
 }
 /** Der wahrscheinlichste Hauptname, so wie er geschrieben steht */
 export const headliner = g => g.a?.[0] || clean(g.n).replace(/\s*\([^)]*\)/g, '').split(BIG).map(x => x.trim()).filter(x => x && !SKIP.has(bare(x))).sort((a, b) => SERIES.test(a) - SERIES.test(b))[0] || g.n;
+// Nur zusätzliche Wörter wie „with“ trennen nicht: „Sleeping With Sirens“ ist eine Band. Klammern bleiben ganz.
+const PART = /(\s*[([][^)\]]*[)\]]\s*|\s*(?:\+|\||(?<=\s)\/|\/(?=\s)|(?<=\p{L}{5})\/(?=\p{L}{4})|•|·|\*|;)\s*|\s+[-–—]\s*|:\s+|,\s+|\s+(?:w\/|mit|feat\.?|ft\.?|featuring|support(?:ed by)?:?|special guests?:?|vs\.?|meets|x|×)\s+)/iu, LISTE = /^\s*[+,/|•·;]/;
+const ZUSATZ = /\b(?:\w*tour(?:nee)?|\w*release\w*|aftershow|ausverkauft|sold out|verschoben|zusatz\w*|presents|präsentiert|edition|support|opener|guests?|20\d\d)\b|#\s?\d|^\W*\d+\W*$/i, NOISE = /\b(?:\w*show|album|ep|party|\w*fest(?:ival|spiele)?|\w*night|\w*nacht|abend|jahre|years?|anniversary|jubiläum|konzerte?|concerts?|session|residency|berlin|vol|teil|part|tba|gäste|friends|more|open air|matinee|special|day ?\d)\b/i;
+/** Zerlegt eine Ankündigung für die Anzeige: [{ t: Text, n: Künstlername oder '' }]; aneinandergehängt ergibt t wieder das Original.
+ *  zeile: Untertitel, dort stehen oft nur Tourneenamen. Verlinkt wird dann nur, was als Vorprogramm oder Aufzählung zu erkennen ist. */
+export function pieces(s, place = '', zeile = false) {
+  s = String(s || ''); const out = [], raw = s.split(PART), put = (t, n = '') => { if (t) out.push({ t, n }); }, here = bare(place), list = raw.some((x, i) => i % 2 && LISTE.test(x)), firm = !zeile || list || /support|guest|opener|\bmit\b|feat/i.test(s);
+  let lead = false; // in dieser Gruppe stand schon ein Name: was hinter „–“ oder „:“ folgt, ist dann nur ein Zusatz
+  raw.forEach((x, i) => {
+    if (i % 2) { if (LISTE.test(x) || /\w/.test(x)) lead = false; return put(x); }
+    for (const p of list ? x.split(/(\s+(?:&|and|und)\s+(?!(?:the|band|die|his|her|their|friends|co)\b))/i) : [x]) {
+      const m = /^(\s*(?:(?:support|special guests?|guests?|gäste|opener)\s*:?\s+)?)(.*?)(\s+live\b.*|\s*)$/is.exec(p), name = m[2].trim(), k = bare(name);
+      if (firm && !lead && k.length > 1 && name.length < 60 && !SKIP.has(k) && k !== here && !ZUSATZ.test(name) && !(NOISE.test(name) && !list) && !/^[„“"«'‘]/.test(name) && !/^(?:&|and|und)$/i.test(name)) { put(m[1]); put(m[2], name.replace(/\s*[„“"«].*$/, '')); put(m[3]); lead = true; } else { put(p); if (/^\s*(?:&|and|und)\s*$/i.test(p)) lead = false; }
+    }
+  });
+  if (!zeile && !out.some(x => x.n)) { const h = headliner({ n: s }), at = out.find(x => x.t.includes(h)); if (at && bare(h)) out.splice(out.indexOf(at), 1, ...[[at.t.slice(0, at.t.indexOf(h))], [h, h], [at.t.slice(at.t.indexOf(h) + h.length)]].filter(x => x[0]).map(([t, n = '']) => ({ t, n }))); }
+  return out;
+}
+/** Die Namen des Abends in der Reihenfolge der Ankündigung */
+export const bill = g => { const seen = new Set(); return [...(g.a || []), ...(g.c || g.f ? [] : [...pieces(g.n, g.p), ...pieces(g.x, g.p, true)].map(x => x.n))].filter(n => { const k = bare(n || ''); return k && !seen.has(k) && seen.add(k); }); };

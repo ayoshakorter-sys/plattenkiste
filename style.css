@@ -356,3 +356,5 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 @media(prefers-reduced-motion:reduce){.pb.neu{animation:none}}
 @media(max-width:800px),(max-height:500px) and (pointer:coarse){.pop .pal{display:inline}.pop .filters{overflow:visible;margin:0;padding:0 0 12px}.pwait{margin:0 -18px 62px}.pwait>div{height:60px;padding:0 18px}.pwait>div::before{width:44px;height:44px}.pop .link{min-height:44px;padding-top:0;padding-bottom:0}.pop .seg button{min-height:40px;padding:7px 14px}}
 .folds>.popf{margin:0}.folds>.popf:not(:last-child)>.fold{border-bottom:0}.folds.oben{margin:8px 0 26px}
+.gig .gx a:hover{text-decoration:underline}.gi .acts{display:flex;flex-wrap:wrap;gap:6px 18px;margin:2px 0 6px}.gi .acts span{display:inline-flex;align-items:center;gap:8px}.gi .acts .icon{width:28px;height:28px}.gi .acts .icon svg{width:12px;height:12px}.gi .acts a{font-weight:600}.gi .acts a:hover{text-decoration:underline}
+@media(max-width:800px),(max-height:500px) and (pointer:coarse){.gi .acts{display:grid;gap:0}.gi .acts span{min-height:44px}.gi .acts .icon{width:34px;height:34px}.gi .acts a{flex:1;padding:11px 0;font-size:15px}.gig .gx{white-space:normal}}
