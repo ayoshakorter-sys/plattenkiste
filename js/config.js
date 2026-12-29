@@ -1,4 +1,7 @@
 export const CLIENT_ID = '6f30d77cdebe44f79912dc13aa2ddb8e'; // öffentlich, kein Secret
+export const OWN = 'pk.client';
+/** Eigene Client-ID aus der Einrichtung (js/einrichten.js), sonst die eingebaute */
+export const clientId = () => localStorage.getItem(OWN) || CLIENT_ID;
 export const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 export const CRATE_PREFIX = '📦 ', SMART_PREFIX = '✨ ';
 export const SCOPES = [

@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Plattenkiste einrichten</title>
+<meta name="description" content="So bekommst du die Plattenkiste auf deinen Mac und dein iPhone.">
+<meta property="og:title" content="Plattenkiste einrichten">
+<meta property="og:description" content="So bekommst du die Plattenkiste auf deinen Mac und dein iPhone.">
+<meta property="og:image" content="https://ayoshakorter-sys.github.io/plattenkiste/icons/icon-512.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<style>
+:root{color-scheme:light dark;--bg:#fff;--text:#1d1d1f;--sub:#6e6e73;--line:#0000001a;--fill:#f5f5f7;--pill:#e8e8ed;--tint:#d9203e;--solid:#e0213f}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1c1e;--text:#f5f5f7;--sub:#a1a1a6;--line:#ffffff1f;--fill:#2a2a2c;--pill:#3a3a3d;--tint:#ff5168}}
+*{box-sizing:border-box}html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:640px;margin:0 auto;padding:56px 24px 96px}
+h1,h2,h3,p,ol{margin:0}a{color:var(--tint)}:focus-visible{outline:3px solid color-mix(in srgb,var(--tint) 55%,transparent);outline-offset:3px;border-radius:6px}
+header img{width:88px;border-radius:20px;display:block;margin-bottom:20px}h1{font-size:34px;line-height:1.15;letter-spacing:-.01em}header p{color:var(--sub);font-size:19px;margin-top:10px}
+.btn{display:inline-block;background:var(--solid);color:#fff;font-weight:600;text-decoration:none;padding:12px 24px;border-radius:10px}
+.act{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;margin-top:24px}.act small{color:var(--sub);font-size:15px}
+section{border-top:1px solid var(--line);margin-top:48px;padding-top:32px}h2{font-size:24px;line-height:1.25;scroll-margin-top:24px}h2+p{margin-top:8px}section>p{color:var(--sub)}section>p b{color:var(--text)}
+ol{list-style:none;padding:0;margin-top:22px;counter-reset:s}li{counter-increment:s;position:relative;padding:0 0 22px 44px}li:last-child{padding-bottom:0}li::before{content:counter(s);position:absolute;left:0;top:-1px;width:28px;height:28px;border-radius:50%;background:var(--pill);display:grid;place-items:center;font-weight:600;font-size:15px}
+li .btn{margin-top:10px}
+.cp{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--fill);border-radius:10px;padding:9px 9px 9px 14px;margin-top:10px}.cp span{min-width:0}.cp small{display:block;color:var(--sub);font-size:13px}.cp code{font:14px/1.4 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.cp button{font:inherit;font-size:15px;font-weight:600;color:var(--tint);background:var(--pill);border:0;border-radius:8px;padding:0 14px;min-height:40px;min-width:92px;cursor:pointer;flex:none}
+details{border-bottom:1px solid var(--line)}details:first-of-type{margin-top:16px}summary{padding:14px 0;font-weight:600;cursor:pointer}details p{color:var(--sub);padding-bottom:16px}
+</style>
+</head>
+<body>
+<main>
+<header>
+<img src="icons/icon-512.png" alt="">
+<h1>Plattenkiste einrichten</h1>
+<p>Deine Spotify-Alben zum Stöbern wie im Plattenladen, auf dem Mac und dem iPhone.</p>
+<div class="act"><a class="btn" href="https://github.com/ayoshakorter-sys/plattenkiste/releases/latest/download/Plattenkiste.dmg">Für den Mac laden</a><small>ab macOS 14, mit Spotify Premium</small></div>
+</header>
+
+<section>
+<h2>1. App auf den Mac holen</h2>
+<p>Nur das iPhone? Dann weiter mit <a href="#zugang">Schritt 2</a>.</p>
+<ol>
+<li>Lade die App mit dem Knopf oben und öffne <b>Plattenkiste.dmg</b>.</li>
+<li>Ziehe <b>Plattenkiste</b> auf den Ordner <b>Programme</b>.</li>
+<li>Öffne sie aus dem Ordner Programme. Der Mac meldet, dass er die App nicht überprüfen konnte. Klicke auf <b>Fertig</b>, nicht auf „In den Papierkorb legen“.</li>
+<li>Öffne <b>Systemeinstellungen</b> und dort <b>Datenschutz &amp; Sicherheit</b>. Weiter unten steht ein Hinweis zur Plattenkiste. Klicke auf <b>Dennoch öffnen</b> und bestätige mit deinem Passwort. Das ist nur beim ersten Mal nötig.</li>
+</ol>
+</section>
+
+<section id="zugang">
+<h2>2. Deinen Spotify-Zugang anlegen</h2>
+<p>Spotify lässt eine private App nur für wenige Leute zu. Deshalb legst du dir einen eigenen Zugang an. Das kostet nichts extra und dauert ein paar Minuten, am besten am Computer.</p>
+<ol>
+<li>Öffne das Spotify-Dashboard, melde dich mit deinem normalen Spotify-Konto an und klicke auf <b>Create app</b>.<br><a class="btn" href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Dashboard öffnen</a></li>
+<li>Gib einen Namen und eine Beschreibung ein.
+<div class="cp"><span><small>App name</small><code>Plattenkiste</code></span><button>Kopieren</button></div>
+<div class="cp"><span><small>App description</small><code>Meine Alben</code></span><button>Kopieren</button></div></li>
+<li>Trage bei <b>Redirect URIs</b> beide Adressen ein, jede einzeln mit <b>Add</b>. Sie müssen genau stimmen, auch der Schrägstrich am Ende.
+<div class="cp"><span><small>Für die Mac-App</small><code>http://127.0.0.1:5173/</code></span><button>Kopieren</button></div>
+<div class="cp"><span><small>Für das iPhone</small><code>https://ayoshakorter-sys.github.io/plattenkiste/</code></span><button>Kopieren</button></div></li>
+<li>Wirst du nach APIs gefragt, kreuze <b>Web API</b> und <b>Web Playback SDK</b> an. Stimme den Bedingungen zu und klicke auf <b>Save</b>.</li>
+<li>Jetzt siehst du deine <b>Client ID</b>, 32 Zeichen lang. Kopiere sie. Das <b>Client secret</b> brauchst du nicht, gib es niemandem.</li>
+</ol>
+</section>
+
+<section>
+<h2>3. Auf dem Mac anmelden</h2>
+<ol>
+<li>Klicke in der Plattenkiste auf <b>Ich habe schon eine Client ID</b>.</li>
+<li>Füge deine Client ID ein und klicke auf <b>Anmelden</b>.</li>
+<li>Im Browser fragt Spotify, ob du zustimmst. Danach lädt die App deine Alben. Bei einer großen Mediathek dauert das beim ersten Mal etwas.</li>
+</ol>
+</section>
+
+<section id="iphone">
+<h2>4. Auf das iPhone holen</h2>
+<p>Schick dir deine Client ID vorher selbst, zum Beispiel als Notiz.</p>
+<ol>
+<li>Öffne diese Adresse in <b>Safari</b>.
+<div class="cp"><span><small>Plattenkiste für das iPhone</small><code>https://ayoshakorter-sys.github.io/plattenkiste/</code></span><button>Kopieren</button></div></li>
+<li>Tippe auf <b>Teilen</b> und dann auf <b>Zum Home-Bildschirm</b>.</li>
+<li>Öffne die Plattenkiste vom Home-Bildschirm aus. Erst dort anmelden, sonst musst du es zweimal machen.</li>
+<li>Tippe auf <b>Ich habe schon eine Client ID</b>, füge sie ein und melde dich an.</li>
+<li>Zum Abspielen muss die <b>Spotify-App</b> installiert sein. Die Musik kommt von dort, die Plattenkiste steuert sie.</li>
+</ol>
+</section>
+
+<section>
+<h2 id="neu">Neue Version</h2>
+<p>Auf dem iPhone kommt sie von selbst. Auf dem Mac steht links unten „Version … laden“, sobald es eine gibt. Lade die App dann noch einmal hier, beende die Plattenkiste mit ⌘Q und ziehe die neue auf Programme. Wähle <b>Ersetzen</b>. Deine Daten bleiben erhalten.</p>
+<div class="act"><a class="btn" href="https://github.com/ayoshakorter-sys/plattenkiste/releases/latest/download/Plattenkiste.dmg">Neueste Version laden</a></div>
+</section>
+
+<section>
+<h2>Wenn etwas hakt</h2>
+<details><summary>„INVALID_CLIENT: Invalid client“</summary><p>Die Client ID stimmt nicht. Kopiere sie noch einmal aus dem Dashboard und wähle in der App „Andere Client ID verwenden“.</p></details>
+<details><summary>„Invalid redirect URI“</summary><p>Eine der beiden Adressen aus Schritt 2 fehlt oder ist anders geschrieben. Öffne im Dashboard deine App, dann Basic Information und Edit, und kopiere beide Adressen noch einmal hinein.</p></details>
+<details><summary>„Dieses Spotify-Konto passt nicht zu dieser Client ID“</summary><p>Du bist im Browser mit einem anderen Spotify-Konto angemeldet als im Dashboard. Melde dich auf spotify.com ab und in der App neu an.</p></details>
+<details><summary>„Spotify macht gerade Pause“</summary><p>Spotify erlaubt nur eine bestimmte Zahl von Anfragen. Das passiert am ehesten am ersten Tag und geht von selbst vorbei. Stöbern kannst du trotzdem.</p></details>
+<details><summary>Auf dem iPhone spielt nichts</summary><p>Öffne die Spotify-App, starte dort kurz einen Titel und geh zurück in die Plattenkiste.</p></details>
+<details><summary>Der Mac lässt die App nicht öffnen</summary><p>„Dennoch öffnen“ erscheint erst, wenn du die App einmal vergeblich geöffnet hast, und verschwindet nach etwa einer Stunde wieder. Öffne sie dann einfach noch einmal. Der Hinweis kommt, weil die App nicht bei Apple geprüft wurde. Der Programmcode ist <a href="https://github.com/ayoshakorter-sys/plattenkiste">offen einsehbar</a>.</p></details>
+<details><summary>Kein Mac?</summary><p>Am Computer läuft die Plattenkiste auch in Chrome, unter derselben Adresse wie auf dem iPhone. Richte sie dort genauso ein.</p></details>
+</section>
+
+<section>
+<h2>Gut zu wissen</h2>
+<p>Deine Anmeldung, Notizen und Einstellungen bleiben auf deinem Gerät. Crates und Lieblinge liegen als private Playlists in deinem eigenen Spotify-Konto, so sind Mac und iPhone gleich. Niemand sonst sieht sie. Konzerte zeigt die App bisher nur für Berlin.</p>
+</section>
+</main>
+<script>
+document.querySelectorAll('.cp button').forEach(b => { const v = b.parentNode.querySelector('code').textContent; b.setAttribute('aria-label', v + ' kopieren'); b.onclick = async () => { await navigator.clipboard.writeText(v); b.textContent = 'Kopiert'; setTimeout(() => { b.textContent = 'Kopieren'; }, 1600); }; });
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-import { CLIENT_ID, REDIRECT, SCOPES, IS_APP } from './config.js';
+import { clientId, OWN, REDIRECT, SCOPES, IS_APP } from './config.js';
 import { sleep } from './util.js';
 
 const KEY = 'pk.token';
@@ -14,14 +14,14 @@ export async function login() {
   localStorage.setItem('pk.pkce', JSON.stringify({ verifier, state }));
   const challenge = b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   const url = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({
-    client_id: CLIENT_ID, response_type: 'code', redirect_uri: REDIRECT, scope: SCOPES, state, code_challenge_method: 'S256', code_challenge: challenge,
+    client_id: clientId(), response_type: 'code', redirect_uri: REDIRECT, scope: SCOPES, state, code_challenge_method: 'S256', code_challenge: challenge,
   });
   if (IS_APP) await window.webkit.messageHandlers.pk.postMessage({ cmd: 'open', url }); // Login im normalen Browser
   else location.href = url;
 }
 
 async function tokenRequest(params) {
-  const r = await fetch('https://accounts.spotify.com/api/token', { method: 'POST', body: new URLSearchParams({ client_id: CLIENT_ID, ...params }) });
+  const r = await fetch('https://accounts.spotify.com/api/token', { method: 'POST', body: new URLSearchParams({ client_id: clientId(), ...params }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error_description || `Anmeldung fehlgeschlagen (${r.status})`), { code: j.error });
   localStorage.setItem(KEY, JSON.stringify({ access: j.access_token, refresh: j.refresh_token || params.refresh_token, scope: j.scope || '', exp: Date.now() + (j.expires_in - 60) * 1000 }));
@@ -126,6 +126,9 @@ async function request(url, method, body, bg) {
       throw limited(shut[g]?.until || lim.fg);
     }
     if (r.ok && shut[g]) { delete shut[g]; localStorage.setItem('pk.shut', JSON.stringify(shut)); }
+    // Anmelden klappt bei Spotify auch ohne Freischaltung, erst danach kommt die Absage
+    if (r.status === 403 && /not (be )?registered/i.test(txt)) { forget(); localStorage.removeItem(OWN); const m = 'Dieses Spotify-Konto passt nicht zu dieser Client ID. Melde dich mit dem Konto an, mit dem du sie angelegt hast.'; window.dispatchEvent(new CustomEvent('pk:logout', { detail: m })); throw Object.assign(new Error(m), { auth: true, status: 403 }); }
+    if (r.status === 403 && g !== 'player' && /premium/i.test(txt)) throw Object.assign(new Error('Spotify verlangt dafür ein Premium-Konto.'), { status: 403 });
     if (!r.ok) throw Object.assign(new Error(j?.error?.message || `Spotify-Fehler ${r.status}`), { status: r.status, reason: j?.error?.reason });
     if (bg && lim.step) { lim.step = 0; localStorage.setItem(PAUSE, JSON.stringify(lim)); }
     return j;

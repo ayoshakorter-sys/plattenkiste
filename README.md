@@ -4,9 +4,13 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 
 **Mac-App:** `native/build.sh` baut `Plattenkiste.app` und installiert sie nach `/Applications` (braucht nur die Command Line Tools). Nach Änderungen am Code erneut ausführen.
 
+**Für Freunde:** [Anleitung](https://ayoshakorter-sys.github.io/plattenkiste/anleitung.html) (`anleitung.html`). Jeder legt sich einen eigenen Spotify-Zugang an, die Schritte zeigt die App beim ersten Start (`js/einrichten.js`). Die Mac-App zum Laden baut `zsh native/dmg.sh`, danach mit `gh release create v3.3 Plattenkiste.dmg` hochladen. Der Dateiname muss gleich bleiben, der Link zeigt immer auf die neueste Version.
+
+**Version:** steht nur in `version.json`. Die Mac-App vergleicht sie einmal am Tag mit der auf GitHub und bietet eine neuere zum Laden an. Deshalb die Release-Datei hochladen, bevor `version.json` online geht.
+
 **Browser-Version:** Doppelklick auf `start.command`, dann http://127.0.0.1:5173/. Nicht gleichzeitig mit der Mac-App, beide nutzen Port 5173.
 
-- `js/config.js`: Client-ID, Redirect URI, Crate-Präfix. Das Client Secret gehört nirgends hinein.
+- `js/config.js`: Client-ID (eingebaute oder eigene), Redirect URI, Crate-Präfix. Das Client Secret gehört nirgends hinein.
 - `js/spotify.js`: Login (PKCE) und Web API
 - `js/library.js`: Mediathek, Cache, Crates (private Playlists mit 📦 im Namen)
 - `js/genres.js`: Genres, Subgenres und Herkunft (Wikidata, MusicBrainz, Apple Musik, eigene)

@@ -224,8 +224,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
             // Künstlerliste für WatchLog auf dem Fernseher (js/tv.js)
             guard let l = b["artists"] as? [[String: Any]], l.count < 20_000, let d = try? JSONSerialization.data(withJSONObject: ["artists": l]) else { return reply(nil, "Keine Künstler") }
             let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/WatchLog")
+            guard FileManager.default.fileExists(atPath: dir.path) else { return reply(true, nil) } // ohne WatchLog nichts anlegen
             do {
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 try d.write(to: dir.appendingPathComponent("artists.json"), options: .atomic)
                 reply(true, nil)
             } catch { reply(nil, "Künstlerliste nicht gespeichert: \(error.localizedDescription)") }
