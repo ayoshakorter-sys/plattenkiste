@@ -43,6 +43,7 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/hochkant.js`: Ein iPhone zeigt immer die Hochkant-Ansicht. Liegt es quer, dreht `data-dreh` (`style.css`) die Seite zurück, mit den Maßen von hochkant
 - Offline: die Crate `📦 Offline`. Die App lädt keine Musik, das darf nur Spotify. Der Nutzer stellt diese Playlist einmal in der Spotify-App auf „Herunterladen“
 - `js/discover.js`: Neuerscheinungen und Playlist-Vorschläge (ListenBrainz)
+- `js/neu.js`: Punkt bei Künstlern und Labels für Neues, das noch nicht geöffnet, gehört oder gespeichert wurde, und die Zahl an den Neuerscheinungen
 - `js/press.js`, `data/reviews.json`: besprochene Alben mit Bewertung, kurzem Anreißer und Link (Pitchfork, Musikexpress, Resident Advisor, Bandcamp Daily, ByteFM), gebaut mit `node tools/build-reviews.mjs`
 - `js/lists.js`, `data/listen.json`: „Best of“-Listen des Jahres (Pitchfork, Bandcamp Daily, Resident Advisor, Musikexpress), sichtbar vom 15. November bis 15. Januar, gebaut mit `tools/build-lists.mjs`
 - `js/stoebern.js`: Kiste durchblättern, Zeitmaschine, Dir fehlt, Mitwirkende, Im Radio, Songtexte, Rückblick, „Noch hören“ (Crate `📦 Noch hören`)
