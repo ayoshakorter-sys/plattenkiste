@@ -6,12 +6,12 @@ import { twin, who } from './shard.js';
 import { db, sleep } from './util.js';
 
 export const KINDS = { vinyl: 'Vinyl', cd: 'CD', tape: 'Kassette', file: 'Datei', bandcamp: 'Bandcamp' };
-export const own = { user: '', discogs: [], files: [], marks: {}, dirs: [], t: 0, busy: '' };
+export const own = { user: '', discogs: [], wants: [], files: [], marks: {}, dirs: [], t: 0, wt: 0, busy: '' };
 const TOKEN = 'pk.discogs';
 export const connected = () => !!localStorage.getItem(TOKEN);
 let map = new Map();
 const key = (artist, album) => who(artist) + '|' + twin(album);
-const persist = () => db.set('own', { user: own.user, discogs: own.discogs, files: own.files, marks: own.marks, dirs: own.dirs, t: own.t });
+const persist = () => db.set('own', { user: own.user, discogs: own.discogs, wants: own.wants, files: own.files, marks: own.marks, dirs: own.dirs, t: own.t, wt: own.wt });
 function index() {
   map = new Map();
   const add = (k, kind, x) => { const o = map.get(k) || {}; o[kind] = x; map.set(k, o); };
@@ -47,27 +47,27 @@ export async function connectDiscogs(token) {
   try { own.user = (await dg('/oauth/identity')).username; await persist(); }
   catch (e) { old ? localStorage.setItem(TOKEN, old) : localStorage.removeItem(TOKEN); throw e; }
 }
-export async function disconnectDiscogs() { localStorage.removeItem(TOKEN); own.user = ''; own.discogs = []; own.t = 0; index(); await persist(); }
+export async function disconnectDiscogs() { localStorage.removeItem(TOKEN); own.user = ''; own.discogs = []; own.wants = []; own.t = own.wt = 0; index(); await persist(); }
 export async function syncDiscogs(onUpdate, force) {
-  if (!connected() || own.busy || (!force && own.t > Date.now() - 6 * 36e5 && own.discogs.every(d => d.g))) return;
+  if (!connected() || own.busy || (!force && own.t > Date.now() - 6 * 36e5 && own.wt > Date.now() - 6 * 36e5 && own.discogs.every(d => d.g))) return;
   own.busy = 'Lade Discogs …'; onUpdate();
   try {
-    const out = [], old = new Map(own.discogs.map(d => [d.id, d]));
-    for (let p = 1; ; p++) {
-      const r = await dg(`/users/${encodeURIComponent(own.user)}/collection/folders/0/releases?per_page=100&page=${p}&sort=added&sort_order=desc`);
-      r.releases.forEach(x => { const b = x.basic_information; out.push({ id: x.id, artist: b.artists?.[0]?.name.replace(/\s\(\d+\)$/, '') || '', title: b.title, year: b.year || 0, img: b.cover_image || b.thumb || '', label: b.labels?.[0]?.name || '', kinds: kindsOf(b.formats), format: b.formats?.[0]?.name || '', at: x.date_added || '', g: [...(b.styles || []), ...(b.genres || [])].slice(0, 8), ...(old.get(x.id)?.hit ? { st: old.get(x.id).st, hit: old.get(x.id).hit } : old.get(x.id)?.st === 'none' && { st: 'none' }) }); });
-      own.busy = `Lade Discogs: ${out.length} von ${r.pagination.items}`; onUpdate();
-      if (p >= r.pagination.pages) break;
+    const alles = async (path, feld, old, was) => { const out = []; for (let p = 1; ; p++) {
+      const r = await dg(`/users/${encodeURIComponent(own.user)}/${path}?per_page=100&page=${p}&sort=added&sort_order=desc`);
+      (r[feld] || []).forEach(x => { const b = x.basic_information; out.push({ id: x.id, artist: b.artists?.[0]?.name.replace(/\s\(\d+\)$/, '') || '', title: b.title, year: b.year || 0, img: b.cover_image || b.thumb || '', label: b.labels?.[0]?.name || '', kinds: kindsOf(b.formats), format: b.formats?.[0]?.name || '', at: x.date_added || '', g: [...(b.styles || []), ...(b.genres || [])].slice(0, 8), ...(old.get(x.id)?.hit ? { st: old.get(x.id).st, hit: old.get(x.id).hit } : old.get(x.id)?.st === 'none' && { st: 'none' }) }); });
+      own.busy = `Lade ${was}: ${out.length} von ${r.pagination?.items || out.length}`; onUpdate();
+      if (p >= (r.pagination?.pages || 1)) return out;
       await sleep(1000);
-    }
-    own.discogs = out; own.t = Date.now(); index(); await persist();
+    } }, kennt = l => new Map(l.map(d => [d.id, d]));
+    try { own.wants = (await alles('wants', 'wants', kennt(own.wants), 'Wunschliste')).filter(w => !weg.has(w.id)); } catch (e) { console.warn(e.message); } own.wt = Date.now(); await persist(); onUpdate();
+    own.discogs = await alles('collection/folders/0/releases', 'releases', kennt(own.discogs), 'Discogs'); own.t = Date.now(); index(); await persist();
     await matchRecords(onUpdate);
   } finally { own.busy = ''; onUpdate(); }
 }
 /** Platten, die noch nicht in der Spotify-Mediathek sind, im Nummern-Verzeichnis nachschlagen. Die Liste verlässt dieses Gerät nicht. */
 const missing = () => own.discogs.filter(d => !inLibrary(d.artist, d.title));
 async function matchRecords(onUpdate) {
-  const l = missing().filter(d => !d.st).map(d => ({ d, artist: d.artist, name: d.title, year: d.year, n: 0 })); if (!l.length) return;
+  const l = [...missing(), ...own.wants.filter(d => !inLibrary(d.artist, d.title))].filter(d => !d.st).map(d => ({ d, artist: d.artist, name: d.title, year: d.year, n: 0 })); if (!l.length) return;
   // Ist das Verzeichnis gerade nicht erreichbar, geht es beim nächsten Abgleich weiter
   await findAll(l, () => connected(), async n => { l.forEach(r => { if (r.st) { r.d.st = r.st; r.d.hit = r.hit || null; } }); own.busy = `Suche deine Platten auf Spotify: ${n} von ${l.length}`; await persist(); onUpdate(); }).catch(e => { if (!e.offline) throw e; });
 }
@@ -118,9 +118,20 @@ export async function discogsLabel(id) {
   const r = await dg('/labels/' + id);
   return { img: r.images?.[0]?.uri || r.images?.[0]?.uri150 || '', text: (r.profile || '').replace(/\[(?:a|l|r|m)=?([^\]]*?)\]/g, (_, x) => /^\d*$/.test(x) ? '' : x).replace(/\[url=[^\]]*\](.*?)\[\/url\]/g, '$1').replace(/\[\/?[a-z]+\]/g, '').replace(/\s+\n/g, '\n').trim().slice(0, 700) };
 }
+// ---- Wunschliste bei Discogs ----
+const weg = new Set(); // gerade entfernt, falls Discogs beim nächsten Laden noch die alte Liste schickt
+const wunsch = (artist, title) => { const k = key(artist, title); return own.wants.filter(w => key(w.artist, w.title) === k); };
+export const wished = a => a.artists.some(x => wunsch(x.name, a.name).length);
+/** Album auf die Wunschliste legen: die verbreitetste passende Vinyl-Pressung. Gibt null zurück, wenn es keine gibt */
+export async function wish(a) {
+  const kurz = a.name.replace(/\s*[([].*$/, '').trim() || a.name, name = a.artists[0]?.name || '', t = twin(a.name), l = await searchDiscogs(/^(various|verschiedene)/i.test(name) ? '' : name, kurz, 'Vinyl'), fit = l.filter(r => twin(r.title.split(' - ').slice(1).join(' - ')) === t);
+  const x = fit.sort((p, q) => q.have - p.have)[0]; if (!x) return null; await addDiscogs(x, a, true); return x;
+}
+export async function unwish(ids) { for (const id of ids) { await dg(`/users/${encodeURIComponent(own.user)}/wants/${+id}`, 'DELETE').catch(e => { if (!/\(404\)/.test(e.message)) throw e; }); weg.add(+id); own.wants = own.wants.filter(w => w.id !== +id); } await persist(); }
+export const wishIds = a => [...new Set(a.artists.flatMap(x => wunsch(x.name, a.name)).map(w => w.id))];
 export async function addDiscogs(x, a, want) {
   await dg(want ? `/users/${encodeURIComponent(own.user)}/wants/${x.id}` : `/users/${encodeURIComponent(own.user)}/collection/folders/1/releases/${x.id}`, want ? 'PUT' : 'POST');
-  if (want) return;
+  if (want) { weg.delete(+x.id); own.wants = [{ id: +x.id, artist: a.artists[0].name, title: a.name, year: +x.year || a.year || 0, img: a.img || x.img || '', label: x.label || '', cat: x.cat || '', kinds: x.kinds || [], format: x.formats?.[0] || '', at: new Date().toISOString(), g: x.g || [], ...(/^spotify:album:/.test(a.uri || '') && { st: 'ok', hit: { ...a, tracks: null } }) }, ...own.wants.filter(w => w.id !== +x.id)]; return persist(); }
   own.discogs.unshift({ id: x.id, artist: a.artists[0].name, title: a.name, year: +x.year || a.year, img: a.img, label: x.label, kinds: x.kinds, format: x.formats[0] || '', at: new Date().toISOString(), g: x.g || [] });
   index(); await persist();
 }

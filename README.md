@@ -58,6 +58,7 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/stoebern.js`: Kiste durchblättern, Zeitmaschine, Dir fehlt, Mitwirkende, KEXP, Songtexte, Rückblick, „Noch hören“ (Crate `📦 Noch hören`)
 - `js/credits.js` (Mitwirkende und Samples, MusicBrainz), `js/lyrics.js` (Songtexte, LRCLIB), `js/kexp.js` (Radio-Playlist, KEXP), `js/needle.js` (Reinhören)
 - Radio: `js/sender.js` (Senderliste `data/sender.json`, gemerkte Sender in der Playlist `⭐ Radio`, weltweite Suche, laufender Titel), `js/nts.js` (NTS-Archiv), `js/funk.js` (Ton: Live über ein eigenes Tonelement, Archiv über den eingebetteten SoundCloud-Player), `js/funkhaus.js` (Seiten), `js/titelfund.js` (Radiotitel auf Spotify finden). Die Liste entsteht mit `node tools/build-sender.mjs <radios.json>` aus „Worldwide Radios“ und nimmt nur Sender auf, die wirklich Ton liefern
+- Wunschliste (`#/wish`, `wishView()` in `js/app.js`, `wish()` in `js/own.js`): liegt bei Discogs, die App legt die verbreitetste passende Vinyl-Pressung darauf. HHV wird nur verlinkt, der Shop wehrt automatische Abfragen ab
 - `js/laeden.js`: Links zur Suche von Plattenläden für Neuware (Albumseite, „Kaufen“)
 - `js/vinyl.js`: Vinyl-Pressungen und Preise von Discogs, nur mit eigenem Discogs-Schlüssel, nicht dauerhaft gespeichert
 - Künstler: gleicher Name in der Mediathek gilt als ein Künstler, auch wenn Spotify zwei Nummern führt (`folk()` in `js/library.js`). „Aus Mediathek entfernen“ nimmt alle Alben, das Folgen und den Stern weg; zum Entfolgen braucht die Anmeldung `user-follow-modify`
