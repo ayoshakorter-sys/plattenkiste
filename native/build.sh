@@ -30,6 +30,8 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>NSHighResolutionCapable</key><true/>
 <key>NSAppleMusicUsageDescription</key><string>Plattenkiste liest deine Alben, um sie auf Spotify zu finden.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Plattenkiste spielt Musik von deiner Synology im Heimnetz.</string>
+<key>NSNetworkVolumesUsageDescription</key><string>Plattenkiste legt deine Musik in den Musikordner deiner Synology.</string>
+<key>NSRemovableVolumesUsageDescription</key><string>Plattenkiste liest deine Musik von dieser Festplatte.</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 P

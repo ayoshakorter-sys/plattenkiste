@@ -6,7 +6,7 @@ import { genres } from './genres.js';
 import { spOf } from './press.js';
 import { bestSp } from './lists.js';
 import { parts, twin, who, labelName } from './shard.js';
-import { eigen, istEigen, verstecke } from './eigen.js';
+import { eigen, istEigen, verstecke, jetzt } from './eigen.js';
 import { db, norm, sleep } from './util.js';
 
 export const lib = { me: null, albums: [], byId: new Map(), playlists: [], followed: [], images: {}, items: {}, synced: 0, tried: 0, lists: { at: 0, got: 0, wait: 0 }, frisch: {}, followedAt: 0, progress: null,
@@ -244,7 +244,7 @@ export async function album(id, bg) {
 /** Alles, was über ein Album schon bekannt ist, notfalls ohne Titel */
 export const peek = id => { const x = extra.get(id); return (x?.tracks?.length ? x : null) || seeds.get(id) || x || AP.peek(id) || (C.isOpen(id) ? undefined : Object.values(lib.items).flatMap(y => y.items || []).find(t => t.album?.id === id)?.album); };
 /** Was für Menüs und Teilen reicht: Bekanntes ohne Anfrage, sonst das ganze Album */
-export const meta = async id => lib.byId.get(id) || peek(id) || openAlbum(id);
+export const meta = async id => lib.byId.get(id) || lib.byId.get(jetzt(id)) || peek(id) || openAlbum(id);
 export const isOpen = C.isOpen;
 export const linked = id => links[id];
 const keepLinks = () => db.set('apmap', links).catch(() => {});
@@ -253,7 +253,7 @@ export const complete = a => !!a?.tracks?.length && (!!a.open || a.tracks.length
 const asked = new Map(); // schon nachgeschlagene Namen zu Spotify-Nummern
 /** Album zum Ansehen. Fragt offene Quellen und nur dann Spotify, wenn die nichts Passendes haben. */
 export async function openAlbum(id, onStep) {
-  const known = lib.byId.get(id) || peek(id); if (complete(known)) return known;
+  if (istEigen(id)) id = jetzt(id); const known = lib.byId.get(id) || peek(id); if (complete(known)) return known;
   let a = known, wait = null; if (!a?.name && C.isOpen(id)) { const x = await C.fromId(id); if (!x) throw new Error('Dieses Album habe ich nicht gefunden.'); a = { ...x, tracks: null }; } // Link aus einer früheren Sitzung
   if (!C.isOpen(id) && (!a?.name || !a.artists[0]?.name)) { const x = asked.get(id) || await C.identify(id, v => onStep?.({ id, uri: 'spotify:album:' + id, name: a?.name || v.name, artists: a?.artists?.[0]?.name ? a.artists : [{ id: '', name: '' }], img: a?.img || v.img, big: a?.big || v.img, date: '', year: 0, label: '', type: 'album', total: 0, tracks: [], busy: true })); if (x.name) asked.set(id, x); a = { ...x, ...Object.fromEntries(Object.entries(a || {}).filter(([k, v]) => v && !['name', 'artists'].includes(k))), name: x.name || a?.name || '', artists: x.artists[0].name ? x.artists : a?.artists || x.artists }; }
   const mix = x => { const n = x?.tracks?.length || 0, own = a.tracks?.length > n && !a.open; return { ...a, id, uri: a.uri || (C.isOpen(id) ? '' : 'spotify:album:' + id), rg: a.rg || x?.rg, artists: a.artists[0]?.name ? a.artists.map((y, i) => i || y.id ? y : { ...y, id: x?.artists?.[0]?.id || '' }) : x?.artists || a.artists, img: a.img || x?.img || '', big: a.big || x?.big || a.img || '', date: a.date || x?.date || '', year: a.year || x?.year || 0, label: a.label || x?.label || '', total: a.total || n, tracks: own ? a.tracks : x?.tracks || [], gs: x?.gs?.length ? x.gs : a.gs || [], open: a.total && a.total === n ? 1 : 2, busy: !!x?.busy }; };
@@ -282,6 +282,14 @@ async function link(id, a, x) {
   // Was unter der vorläufigen Nummer gemerkt war, zieht mit um
   if (a.tracks?.length && !lib.byId.has(x.id) && !extra.get(x.id)?.tracks) { const m = seeds.get(x.id); extra.set(x.id, { ...a, ...m, id: x.id, tracks: a.tracks, big: m.big || a.big, open: (x.total || x.total_tracks) === a.tracks.length ? 1 : 2 }); keep(); }
   genres.learn(x.id, genres.open[id] || a.gs); links[id] = x.id; keepLinks(); await moved(id, x.id); return x.id;
+}
+/** Umbenannte eigene Alben haben eine neue Nummer. Vorher merken, was daran hängt, danach wieder anhängen */
+export const anhang = id => ({ fav: favAlbumIds().has(id), stars: ratings().get(id) || 0, cs: crates().filter(c => crateAlbums(c).some(a => a.id === id)) });
+export async function haengeUm(alt, neu, x) {
+  if (alt === neu) return; await moved(alt, neu);
+  if (x.fav) { await want({ k: 'fava', id: alt, v: false }, favAlbumBase().some(a => a.id === alt)); if (!favAlbumIds().has(neu)) await toggleFavAlbum(neu); }
+  if (x.stars) { await rate(alt, 0); await rate(neu, x.stars); }
+  for (const c of x.cs) { await removeFromCrate(c, alt); await addToCrate(c, neu); }
 }
 let moved = async () => {};
 export const carry = (a, b) => moved(a, b);

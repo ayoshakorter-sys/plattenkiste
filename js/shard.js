@@ -24,6 +24,8 @@ const VARIOUS = /^(various( artists)?|verschiedene interpreten|va)$/i;
 export const who = s => { s = String(s || '').replace(/\s\(\d+\)$/, '').replace(/^(.*), (the|die|der|das)$/i, '$1'); return VARIOUS.test(s.trim()) ? 'various artists' : (bare(s.replace(/^the /i, '')) || norm(s)).replace(/ (and|und) /g, ' '); };
 /** Einzelne Namen aus „A, B & C“, der ganze zuerst */
 export const parts = s => [...new Set([s, ...String(s || '').split(/\s*(?:,|&|\+|\/| feat\.? | x | und | and | with )\s*/i)])].filter(Boolean);
+/** Alle Beteiligten, einzeln und vergleichbar: „A meets B“ → a, b */
+export const namen = s => [...new Set(String(s || '').split(/\s*(?:[,;&+/]| (?:meets|vs\.?|versus|feat\.?|ft\.?|featuring|presents|pres\.|x|with|mit|and|und)(?= ))\s*/i).map(who).filter(Boolean))];
 /** Label-Verzeichnis (data/l, tools/build-labels.mjs): „Hyperdub Records“ und „Hyperdub“ sind dasselbe Haus */
 export const labelKey = s => norm(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/ (records|recordings|recording co|recording company|music|ltd|llc|inc)$/, '');
 const LEGAL = /[,\s]+(ltd|limited|llc|inc|corp|gmbh( & co\.? kg)?|s\.?r\.?l|s\.?a\.?s|b\.?v|pty)\.?$/i, NOISE = /[℗©]|^an? .+ release\b|\brelease\.?[;,]|\bdist(ributed|\.) by\b|marketed by|all rights reserved|exclusive|licen[sc]e|\bdivisions? of\b|originally released|\bt\/a\b|^\(?[pc]\) ?\d{4}|this compilation/i, HOUSE = /^(ume|umg|umle|umc|universal music enterprises)$/i;

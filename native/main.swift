@@ -5,6 +5,7 @@ import CryptoKit
 import Network
 import WebKit
 import iTunesLibrary
+import NetFS
 
 let port = UInt16(ProcessInfo.processInfo.environment["PK_PORT"] ?? "") ?? 5173 // 5173 steht im Spotify Dashboard
 let base = "http://127.0.0.1:\(port)/"
@@ -46,7 +47,7 @@ final class Server {
     static let sound = ["mp3": "audio/mpeg", "m4a": "audio/mp4", "aac": "audio/aac", "flac": "audio/flac", "wav": "audio/wav", "aif": "audio/aiff", "aiff": "audio/aiff", "alac": "audio/mp4", "ogg": "audio/ogg", "opus": "audio/ogg"]
     private let disk = DispatchQueue(label: "dateien", attributes: .concurrent)
     private func own(_ c: NWConnection, _ req: String, _ what: String, _ path: String) {
-        let u = URL(fileURLWithPath: path).standardizedFileURL
+        let p = URL(fileURLWithPath: path).standardizedFileURL, u = (Import.moved[p.path] ?? Import.moved[p.path.replacingOccurrences(of: "^/private/", with: "/", options: .regularExpression)]).map { URL(fileURLWithPath: $0) } ?? p // umbenannt, während es läuft
         guard Files.allowed(u) else { return send(c, "404 Not Found", "text/plain", Data()) }
         if what == "bild" { Task.detached { let d = await Files.cover(u); await MainActor.run { d == nil ? self.send(c, "404 Not Found", "text/plain", Data()) : self.send(c, "200 OK", "image/jpeg", d!, cache: true) } }; return }
         let range = req.components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix("range: bytes=") }?.dropFirst(13)
@@ -175,7 +176,7 @@ enum Files {
     static func allowed(_ u: URL) -> Bool { let p = u.resolvingSymlinksInPath().path; return (dirs + Import.looked).contains { d in let r = URL(fileURLWithPath: d).resolvingSymlinksInPath().path; return p == r || p.hasPrefix(r + "/") } }
     struct Tag: Codable, Sendable {
         var a = "", b = "", al = "", t = "", g = "", ext = "", at = ""; var n = 0, d = 0, y = 0, ms = 0; var c = false; var m = 0.0
-        func row(_ p: String, _ root: String) -> [String: Any] { ["p": p, "root": root, "a": a, "b": b, "al": al, "t": t, "g": g, "ext": ext, "at": at, "n": n, "d": d, "y": y, "ms": ms, "c": c] }
+        func row(_ p: String, _ root: String, _ weg: Bool = false) -> [String: Any] { ["p": p, "root": root, "weg": weg, "a": a, "b": b, "al": al, "t": t, "g": g, "ext": ext, "at": at, "n": n, "d": d, "y": y, "ms": ms, "c": c] }
     }
     static let iso = ISO8601DateFormatter()
     /// „3/12“, „03“ oder die Zahlen aus iTunes-Dateien
@@ -223,6 +224,7 @@ enum Files {
     }
     static func cover(_ u: URL) async -> Data? {
         if pics.contains(u.pathExtension.lowercased()) { return (try? Data(contentsOf: u)).flatMap(small) }
+        if Import.managed(u) != nil, let p = folderPic(u), p.lastPathComponent == "cover.jpg", let d = try? Data(contentsOf: p), let s = small(d) { return s } // hier selbst abgelegt, gilt vor dem Bild in der Datei
         if let d = await artwork(u), let s = small(d) { return s }
         return folderPic(u).flatMap { try? Data(contentsOf: $0) }.flatMap(small)
     }
@@ -235,7 +237,7 @@ enum Files {
         var out: [(String, String, Tag)] = [], done = 0; let total = files.count
         await withTaskGroup(of: (String, String, Tag).self) { g in
             var i = 0
-            func next() { guard i < total else { return }; let (u, r) = files[i]; i += 1; g.addTask { let m = ((try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970) ?? 0; if let k = known[u.path], k.m == m { return (u.path, r, k) }; return (u.path, r, await read(u, m)) } }
+            func next() { guard i < total else { return }; let (u, r) = files[i]; i += 1; g.addTask { let m = ((try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970) ?? 0; if var k = known[u.path], k.m == m { if !k.c { k.c = folderPic(u) != nil }; return (u.path, r, k) }; return (u.path, r, await read(u, m)) } }
             for _ in 0..<8 { next() }
             for await t in g { next(); out.append(t); done += 1; if done % 100 == 0 { progress(done, total) } }
         }
@@ -252,7 +254,7 @@ enum Files {
         let l = await tags(files, known, progress) + gone
         try? FileManager.default.createDirectory(at: Update.store, withIntermediateDirectories: true)
         try? JSONEncoder().encode(Dictionary(l.map { ($0.0, $0.2) }, uniquingKeysWith: { a, _ in a })).write(to: cache, options: .atomic)
-        return l.map { $0.2.row($0.0, $0.1) }
+        let fort = Set(gone.map { $0.0 }); return l.map { $0.2.row($0.0, $0.1, fort.contains($0.0)) }
     }
 }
 
@@ -262,8 +264,13 @@ enum Import {
     static var temp: URL?
     static var target: URL {
         get { URL(fileURLWithPath: UserDefaults.standard.string(forKey: "musicTarget") ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Music/Plattenkiste").path) }
-        set { UserDefaults.standard.set(newValue.path, forKey: "musicTarget") }
+        set { UserDefaults.standard.set(newValue.path, forKey: "musicTarget"); own = Array(Set(own + [newValue.path])) }
     }
+    /// Ordner, in denen die App selbst abgelegt hat. Nur dort benennt und verschiebt sie
+    static var own: [String] { get { UserDefaults.standard.stringArray(forKey: "musicTargets") ?? [] } set { UserDefaults.standard.set(newValue, forKey: "musicTargets") } }
+    static let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Music/Plattenkiste").path
+    static func managed(_ u: URL) -> String? { let p = u.standardizedFileURL.path; return ([home, target.path] + own).map { URL(fileURLWithPath: $0).standardizedFileURL.path }.filter { p.hasPrefix($0 + "/") }.max { $0.count < $1.count } }
+    static var moved: [String: String] = [:]
     struct Bad: LocalizedError { let errorDescription: String?; init(_ s: String) { errorDescription = s } }
     @discardableResult static func tool(_ path: String, _ args: [String]) -> Bool {
         let p = Process(); p.executableURL = URL(fileURLWithPath: path); p.arguments = args; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
@@ -300,6 +307,7 @@ enum Import {
             let l = Set(items.compactMap { ($0["p"] as? String).map { URL(fileURLWithPath: $0).deletingLastPathComponent().path } }); guard temp == nil else { throw Bad("Eine ZIP-Datei muss ausgepackt abgelegt werden.") }
             Files.dirs = Array(Set(Files.dirs + looked.map { var d: ObjCBool = false; return fm.fileExists(atPath: $0, isDirectory: &d) && d.boolValue ? $0 : URL(fileURLWithPath: $0).deletingLastPathComponent().path }.filter { r in l.contains { $0 == r || $0.hasPrefix(r + "/") } })).sorted(); return items.count
         }
+        await Share.ready(ask: true)
         let root = target; do { try fm.createDirectory(at: root, withIntermediateDirectories: true) } catch { throw Bad("Der Ordner „\(root.lastPathComponent)“ ist nicht erreichbar. Ist die Synology verbunden?") }
         var n = 0
         for (i, x) in items.enumerated() {
@@ -316,7 +324,7 @@ enum Import {
             while fm.fileExists(atPath: to.path) { to = dir.appendingPathComponent("\(name) \(k).\(ext)"); k += 1 }
             let part = dir.appendingPathComponent(".\(UUID().uuidString).\(ext)"); defer { try? fm.removeItem(at: part) }
             do {
-                if raw { guard tool("/usr/bin/afconvert", ["-f", "flac", "-d", "flac", from.path, part.path]) else { throw Bad("„\(from.lastPathComponent)“ lässt sich nicht umwandeln.") } } else { try fm.copyItem(at: from, to: part) }
+                if raw { guard tool("/usr/bin/afconvert", ["-f", "flac", "-d", "flac", from.path, part.path]) else { throw Bad("„\(from.lastPathComponent)“ lässt sich nicht umwandeln.") } } else { try copy(from, part) }
                 if let t { try await Label.write(part, t) }
                 try fm.moveItem(at: part, to: to)
             } catch let b as Bad { throw b } catch { throw Bad("„\(from.lastPathComponent)“ ließ sich nicht ablegen: \(error.localizedDescription)") }
@@ -328,9 +336,146 @@ enum Import {
             }
             n += 1; progress(i + 1, items.count)
         }
-        if !Files.dirs.contains(where: { root.path == $0 || root.path.hasPrefix($0 + "/") }) { Files.dirs = (Files.dirs + [root.path]).sorted() }
-        if let t = temp { try? fm.removeItem(at: t); temp = nil }; looked = []
+        watch(root); if let t = temp { try? fm.removeItem(at: t); temp = nil }; looked = []
         return n
+    }
+}
+
+extension Import {
+    static func watch(_ root: URL) { if !Files.dirs.contains(where: { root.path == $0 || root.path.hasPrefix($0 + "/") }) { Files.dirs = (Files.dirs + [root.path]).sorted() } }
+    /// Auf eine andere Platte nur den Inhalt: Rechte und Zusätze vom Mac haben auf der Synology nichts verloren
+    static func copy(_ a: URL, _ b: URL) throws {
+        let id = { (u: URL) in (try? u.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier as? NSObject }
+        if let x = id(a), let y = id(b.deletingLastPathComponent()), x.isEqual(y) { return try FileManager.default.copyItem(at: a, to: b) }
+        guard FileManager.default.createFile(atPath: b.path, contents: nil) else { throw Bad("In „\(b.deletingLastPathComponent().lastPathComponent)“ darf ich nicht schreiben.") }
+        let r = try FileHandle(forReadingFrom: a), w = try FileHandle(forWritingTo: b); defer { try? r.close(); try? w.close() }
+        while let d = try r.read(upToCount: 4 << 20), !d.isEmpty { try w.write(contentsOf: d) }
+        try w.synchronize()
+    }
+    /// part an die Stelle von u. Manche Netzlaufwerke überschreiben beim Umbenennen nicht, dann erst beiseite legen
+    static func swapIn(_ part: URL, _ u: URL) -> Bool {
+        if rename(part.path, u.path) == 0 { return true }
+        let old = u.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).alt"); guard rename(u.path, old.path) == 0 else { return false }
+        if rename(part.path, u.path) == 0 { unlink(old.path); return true }
+        _ = rename(old.path, u.path); return false
+    }
+    static func size(_ u: URL) -> Int { (try? FileManager.default.attributesOfItem(atPath: u.path)[.size] as? Int) ?? -1 }
+    /// Angaben eines Albums ändern. items: { p, to: [Künstler, Album (Jahr), 01 Titel], tags }. Erst entstehen alle Dateien neu, dann wird getauscht: geht etwas schief, ist nichts verändert
+    static func change(_ items: [[String: Any]], _ cover: [String: String]?, _ progress: @escaping @Sendable (Int, Int) -> Void) async throws {
+        let fm = FileManager.default; var jobs: [(from: URL, part: URL, dir: URL, name: String, root: String?)] = [], done = false
+        defer { if !done { jobs.forEach { try? fm.removeItem(at: $0.part) } } }
+        if items.contains(where: { ($0["p"] as? String).map { !fm.fileExists(atPath: $0) } ?? true }) { await Share.ready(ask: true) }
+        let l: [(URL, [String], [String: Any])] = try items.map { x in
+            guard let p = x["p"] as? String, let to = x["to"] as? [String], to.count == 3, let t = x["tags"] as? [String: Any] else { throw Bad("Da fehlen Angaben.") }
+            let u = URL(fileURLWithPath: Share.now(p)).standardizedFileURL; guard Files.allowed(u), fm.fileExists(atPath: u.path) else { throw Bad("„\(u.lastPathComponent)“ ist gerade nicht erreichbar. Ist die Synology oder die Festplatte an?") }
+            let e = u.pathExtension.lowercased(), ok = ["mp3", "flac", "m4a", "alac"].contains(e) || managed(u) != nil && ["wav", "aif", "aiff"].contains(e)
+            guard ok else { throw Bad("In \(e.uppercased())-Dateien kann ich keine Angaben schreiben.") }
+            return (u, to, t)
+        }
+        for (i, (from, to, t)) in l.enumerated() {
+            let root = managed(from), dir = root.map { URL(fileURLWithPath: $0).appendingPathComponent(clean(to[0])).appendingPathComponent(clean(to[1])) } ?? from.deletingLastPathComponent()
+            let raw = ["wav", "aif", "aiff"].contains(from.pathExtension.lowercased()), ext = raw ? "flac" : from.pathExtension.lowercased(), part = from.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).\(ext)")
+            jobs.append((from, part, dir, root == nil ? from.lastPathComponent : clean(to[2]) + "." + ext, root))
+            do { if raw { guard tool("/usr/bin/afconvert", ["-f", "flac", "-d", "flac", from.path, part.path]) else { throw Bad("„\(from.lastPathComponent)“ lässt sich nicht umwandeln.") } } else { try copy(from, part) }; try await Label.write(part, t) } catch let b as Bad { throw b } catch { throw Bad("„\(from.lastPathComponent)“ ließ sich nicht ändern: \(error.localizedDescription)") }
+            let n = await Files.read(part, 0), s = { (k: String) in ((t[k] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+            guard n.al == s("al"), n.b == s("b"), n.a == s("a"), n.t == s("t") else { throw Bad("„\(from.lastPathComponent)“ nimmt die neuen Angaben nicht an. Es ist alles, wie es war.") }
+            progress(i + 1, l.count)
+        }
+        done = true; var old = Set<URL>(), new = Set<URL>(), way: [String: String] = [:]
+        defer { jobs.forEach { try? fm.removeItem(at: $0.part) } }
+        for j in jobs {
+            try fm.createDirectory(at: j.dir, withIntermediateDirectories: true); let ext = (j.name as NSString).pathExtension, name = (j.name as NSString).deletingPathExtension
+            var to = j.dir.appendingPathComponent(j.name), k = 2; let id = { (u: URL) in (try? u.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? NSObject }, me = id(j.from)
+            while fm.fileExists(atPath: to.path), !(me != nil && id(to)?.isEqual(me) == true) { to = j.dir.appendingPathComponent("\(name) \(k).\(ext)"); k += 1 }
+            guard swapIn(j.part, j.from) else { throw Bad("„\(j.from.lastPathComponent)“ lässt sich nicht ersetzen.") }
+            if to.path != j.from.path { guard rename(j.from.path, to.path) == 0 else { throw Bad("„\(j.from.lastPathComponent)“ lässt sich nicht verschieben.") }; way[j.from.path] = to.path }
+            if j.root != nil { new.insert(j.dir); if j.from.deletingLastPathComponent().path != j.dir.path { old.insert(j.from.deletingLastPathComponent()) } }
+        }
+        // Cover, Booklet und Texte ziehen mit um, leere Ordner verschwinden
+        let junk: (String) -> Bool = { $0.hasPrefix("._") || [".DS_Store", "@eaDir", "Thumbs.db"].contains($0) }
+        for o in old where !new.contains(where: { $0.path.lowercased() == o.path.lowercased() }) {
+            guard Files.list(o.path).isEmpty, let to = jobs.first(where: { $0.from.deletingLastPathComponent() == o })?.dir else { continue }
+            for n in (try? fm.contentsOfDirectory(atPath: o.path)) ?? [] where !junk(n) && !fm.fileExists(atPath: to.appendingPathComponent(n).path) { try? fm.moveItem(at: o.appendingPathComponent(n), to: to.appendingPathComponent(n)) }
+            for d in [o, o.deletingLastPathComponent()] where managed(d) != nil { if let r = try? fm.contentsOfDirectory(atPath: d.path), r.allSatisfy(junk) { try? fm.removeItem(at: d) } else { break } }
+        }
+        // „abba“ → „ABBA“ ist für den Mac derselbe Ordner, der Name soll trotzdem stimmen
+        for d in new { for u in [d.deletingLastPathComponent(), d] { let up = u.deletingLastPathComponent(), n = u.lastPathComponent; if let is0 = (try? fm.contentsOfDirectory(atPath: up.path))?.first(where: { $0 != n && $0.lowercased() == n.lowercased() }), (try? fm.contentsOfDirectory(atPath: up.path))?.contains(n) == false { _ = rename(up.appendingPathComponent(is0).path, u.path) } } }
+        let w = way; await MainActor.run { for (a, b) in moved { if let c = w[b] { moved[a] = c } }; moved.merge(w) { _, x in x }; w.values.forEach { moved[$0] = nil } }
+        if let cover { try await picture(new.map { $0 }, cover) }
+    }
+    /// Cover in Ordner legen, die der App gehören
+    static func picture(_ dirs: [URL], _ c: [String: String]) async throws {
+        var d: Data?
+        if let s = c["p"], Files.allowed(URL(fileURLWithPath: s)) { d = await Files.cover(URL(fileURLWithPath: s)) } else if let s = c["url"], let u = URL(string: s), u.scheme == "https" { d = (try? await URLSession.shared.data(from: u))?.0 }
+        guard let d, let j = Files.small(d) else { throw Bad("Dieses Bild lässt sich nicht laden.") }
+        for x in dirs where managed(x.appendingPathComponent("x")) != nil && FileManager.default.fileExists(atPath: x.path) { try j.write(to: x.appendingPathComponent("cover.jpg"), options: .atomic) }
+    }
+    /// Was bisher nur auf dem Mac liegt
+    static func rest() -> [(URL, String)] {
+        guard target.path != home else { return [] }
+        return Files.list(home, Files.pics).map { ($0, String($0.path.dropFirst(home.count + 1))) }.filter { let to = target.appendingPathComponent($0.1); return !FileManager.default.fileExists(atPath: to.path) }
+    }
+    /// Alles aus dem Ordner auf dem Mac in den neuen Ablageort kopieren. Die Originale bleiben
+    static func carry(_ progress: @escaping @Sendable (Int, Int) -> Void) async throws -> Int {
+        await Share.ready(ask: true); let fm = FileManager.default, l = rest(), songs = l.filter { Files.types.contains($0.0.pathExtension.lowercased()) }.count; var n = 0
+        for (u, rel) in l {
+            let to = target.appendingPathComponent(rel), dir = to.deletingLastPathComponent(), part = dir.appendingPathComponent(".\(UUID().uuidString)"); defer { try? fm.removeItem(at: part) }
+            do {
+                try fm.createDirectory(at: dir, withIntermediateDirectories: true); if fm.fileExists(atPath: to.path) { continue } // anderer Inhalt unter gleichem Namen bleibt unangetastet
+                try copy(u, part); guard size(part) == size(u) else { throw Bad("„\(u.lastPathComponent)“ kam nicht vollständig an.") }; try fm.moveItem(at: part, to: to)
+            } catch let b as Bad { throw b } catch { throw Bad("„\(u.lastPathComponent)“ ließ sich nicht kopieren: \(error.localizedDescription)") }
+            if Files.types.contains(u.pathExtension.lowercased()) { n += 1; progress(n, songs) }
+        }
+        watch(target); return n
+    }
+}
+
+/// Der Musikordner der Synology. Passwort und Auswahl fragt macOS selbst ab, die App sieht davon nichts
+enum Share {
+    static var url: String? { get { UserDefaults.standard.string(forKey: "musicShare") } set { UserDefaults.standard.set(newValue, forKey: "musicShare") } }
+    static var swap: [String: String] = [:] // früherer → jetziger Ort, falls macOS den Ordner anders nennt („music-1“)
+    static func now(_ p: String) -> String { for (a, b) in swap where p.hasPrefix(a + "/") { return b + p.dropFirst(a.count) }; return p }
+    static func mounts() -> [URL] {
+        var b: UnsafeMutablePointer<statfs>?; let n = getmntinfo(&b, MNT_NOWAIT); guard let b, n > 0 else { return [] }
+        return (0..<Int(n)).compactMap { i in var f = b[i]
+            let t = withUnsafeBytes(of: &f.f_fstypename) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }, p = withUnsafeBytes(of: &f.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            return t == "smbfs" ? URL(fileURLWithPath: p) : nil }
+    }
+    static func remote(_ u: URL) -> URL? { NetFSCopyURLForRemountingVolume(u as CFURL)?.takeRetainedValue() as URL? }
+    static func backup(_ u: URL) -> Bool { u.path.contains("timemachine") || u.lastPathComponent.range(of: "time ?machine", options: [.regularExpression, .caseInsensitive]) != nil || ((try? FileManager.default.contentsOfDirectory(atPath: u.path)) ?? []).contains { $0.hasSuffix(".sparsebundle") || $0.hasSuffix(".backupbundle") || $0.hasPrefix(".com.apple.timemachine") } }
+    static func mount(_ s: String, ask: Bool) async -> (Int32, [URL]) {
+        guard let u = URL(string: s) else { return (22, []) }
+        return await withCheckedContinuation { c in DispatchQueue.global().async {
+            let o = NSMutableDictionary(dictionary: ["UIOption": ask ? "AllowUI" : "NoUI"]); var l: Unmanaged<CFArray>?
+            let r = NetFSMountURLSync(u as CFURL, nil, nil, nil, o as CFMutableDictionary, nil, &l); c.resume(returning: (r, ((l?.takeRetainedValue() as? [String]) ?? []).map { URL(fileURLWithPath: $0) }))
+        } }
+    }
+    /// Verbinden und als Ablageort nehmen. nil: abgebrochen
+    static func connect(_ host: String) async throws -> URL? {
+        let same = { (u: URL) in guard let h = remote(u)?.host else { return false }; return h.lowercased() == host.lowercased() }
+        let mus = { (u: URL) in u.lastPathComponent.range(of: "^mus", options: [.regularExpression, .caseInsensitive]) != nil }
+        var l = mounts().filter { (same($0) || mus($0)) && !backup($0) } // im Finder schon geöffnet, dort heißt der Rechner oft anders als seine Nummer
+        if l.isEmpty {
+            guard let h = host.addingPercentEncoding(withAllowedCharacters: .urlHostAllowed) else { throw Import.Bad("Die Adresse verstehe ich nicht.") }
+            let (r, got) = await mount("smb://" + h, ask: true); if r == -128 { return nil }
+            l = (got.isEmpty ? mounts() : got).filter { !backup($0) }
+            if l.isEmpty { throw Import.Bad(got.isEmpty ? (r == -5998 || r == -6003 ? "Dein Benutzer darf auf der Synology keinen Ordner öffnen." : "Die Synology lässt sich nicht als Ordner öffnen. Ist dort unter Systemsteuerung, Dateidienste, SMB eingeschaltet?") : "Das ist der Ordner für Time Machine. Wähle bitte den Musikordner.") }
+        }
+        let u = l.first(where: mus) ?? l[0]
+        try writable(u); url = remote(u)?.absoluteString; if !Import.target.path.hasPrefix(u.path + "/") { Import.target = u }; Import.watch(Import.target); return Import.target
+    }
+    /// Von Hand gewählter Ordner auf der Synology: Adresse merken, damit er nach einem Neustart wiederkommt
+    static func note() { let t = Import.target; if let m = mounts().first(where: { t.path == $0.path || t.path.hasPrefix($0.path + "/") }), let r = remote(m)?.absoluteString { url = r } }
+    static func writable(_ u: URL) throws {
+        let t = u.appendingPathComponent(".plattenkiste-\(UUID().uuidString)"); guard FileManager.default.createFile(atPath: t.path, contents: Data([1])) else { throw Import.Bad("In „\(u.lastPathComponent)“ darfst du nicht schreiben. Auf der Synology lässt sich das unter Systemsteuerung, Freigegebener Ordner, Bearbeiten, Berechtigungen ändern.") }
+        try? FileManager.default.removeItem(at: t)
+    }
+    /// Nach einem Neustart ist der Ordner nicht mehr verbunden. Mit dem Passwort aus dem Schlüsselbund geht das ohne Nachfrage
+    @discardableResult static func ready(ask: Bool) async -> Bool {
+        let t = Import.target.path; guard let s = url, t.hasPrefix("/Volumes/"), !FileManager.default.fileExists(atPath: t) else { return false }
+        let (_, l) = await mount(s, ask: ask); let root = "/" + t.split(separator: "/").prefix(2).joined(separator: "/"); guard let n = l.first?.path ?? (FileManager.default.fileExists(atPath: t) ? root : nil) else { return false }
+        if n != root { swap[root] = n; let f = { (p: String) in p == root || p.hasPrefix(root + "/") ? n + p.dropFirst(root.count) : p }; Import.target = URL(fileURLWithPath: f(t)); Files.dirs = Array(Set(Files.dirs.map(f))).sorted() }
+        return true
     }
 }
 
@@ -349,7 +494,7 @@ enum Label {
     static func le(_ n: Int) -> [UInt8] { be(n).reversed() }
     static func safe(_ n: Int) -> [UInt8] { [21, 14, 7, 0].map { UInt8((n >> $0) & 127) } }
     static func mp3(_ d0: Data, _ t: [String: Any]) -> Data? {
-        let d = [UInt8](d0); var v: UInt8 = 3, at = 0, keep: [UInt8] = []; let mine: Set<String> = ["TIT2", "TPE1", "TPE2", "TALB", "TRCK", "TPOS", "TDRC", "TYER", "TCON"]
+        let d = [UInt8](d0); var v: UInt8 = 3, at = 0, keep: [UInt8] = []; let mine = Set(["TIT2", "TPE1", "TPE2", "TALB", "TRCK", "TPOS"] + (t["y"] == nil ? [] : ["TDRC", "TYER"]) + (t["g"] == nil ? [] : ["TCON"])) // was nicht mitkommt, bleibt stehen
         if d.count > 10, d[0] == 0x49, d[1] == 0x44, d[2] == 0x33 {
             let size = d[6...9].reduce(0) { $0 << 7 + Int($1 & 127) }, end = min(d.count, 10 + size); at = min(d.count, end + (d[5] & 0x10 != 0 ? 10 : 0))
             if d[3] == 3 || d[3] == 4, d[5] & 0xC0 == 0 {
@@ -357,7 +502,7 @@ enum Label {
                 while i + 10 <= end, d[i] != 0 {
                     let id = String(decoding: d[i..<i + 4], as: UTF8.self), len = d[i + 4..<i + 8].reduce(0) { v == 4 ? $0 << 7 + Int($1 & 127) : $0 << 8 + Int($1) }
                     guard len >= 0, i + 10 + len <= end else { break }
-                    if !mine.contains(id) { keep += d[i..<i + 10 + len] }; i += 10 + len
+                    if !mine.contains(id), !(t["wer"] as? Bool == true && (["TSOP", "TSO2"].contains(id) || id == "TXXX" && String(decoding: d[i + 10..<min(i + 90, i + 10 + len)].filter { $0 > 31 }, as: UTF8.self).lowercased().contains("artist"))) { keep += d[i..<i + 10 + len] }; i += 10 + len
                 }
             }
         }
@@ -373,12 +518,12 @@ enum Label {
         let d = [UInt8](d0); guard d.count > 42, Array(d[0..<4]) == Array("fLaC".utf8) else { return nil }
         var i = 4, blocks: [(UInt8, [UInt8])] = [], vendor: [UInt8] = Array("Plattenkiste".utf8), notes: [[UInt8]] = [], last = false
         while !last, i + 4 <= d.count { last = d[i] & 128 != 0; let k = d[i] & 127; var len = 0; for q in 1...3 { len = len << 8 | Int(d[i + q]) }; guard i + 4 + len <= d.count else { return nil }; blocks.append((k, Array(d[i + 4..<i + 4 + len]))); i += 4 + len }
-        let mine: Set<String> = ["TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", "ALBUM ARTIST", "TRACKNUMBER", "DISCNUMBER", "DATE", "YEAR", "GENRE"]
+        let mine = Set(["TITLE", "ARTIST", "ALBUM", "ALBUMARTIST", "ALBUM ARTIST", "TRACKNUMBER", "DISCNUMBER"] + (t["y"] == nil ? [] : ["DATE", "YEAR"]) + (t["g"] == nil ? [] : ["GENRE"]))
         if let c = blocks.first(where: { $0.0 == 4 })?.1 {
             var p = 0; func num() -> Int? { guard p + 4 <= c.count else { return nil }; var n = 0; for k in 0..<4 { n |= Int(c[p + k]) << (8 * k) }; p += 4; return n }
             func part() -> [UInt8]? { guard let n = num(), p + n <= c.count else { return nil }; defer { p += n }; return Array(c[p..<p + n]) }
             if let x = part() { vendor = x }
-            for _ in 0..<(num() ?? 0) { guard let x = part() else { break }; if !mine.contains(String(decoding: x.prefix { $0 != 61 }, as: UTF8.self).uppercased()) { notes.append(x) } }
+            for _ in 0..<(num() ?? 0) { guard let x = part() else { break }; let k = String(decoding: x.prefix { $0 != 61 }, as: UTF8.self).uppercased(); if !mine.contains(k), !(t["wer"] as? Bool == true && k.contains("ARTIST")) { notes.append(x) } } // andere Leute: auch Sortiernamen und Künstlernummern gelten nicht mehr
         }
         for (k, f) in [("TITLE", "t"), ("ARTIST", "a"), ("ALBUMARTIST", "b"), ("ALBUM", "al"), ("TRACKNUMBER", "n"), ("DISCNUMBER", "d"), ("DATE", "y"), ("GENRE", "g")] where !s(t, f).isEmpty { notes.append(Array("\(k)=\(s(t, f))".utf8)) }
         var c: [UInt8] = le(vendor.count); c += vendor; c += le(notes.count); for x in notes { c += le(x.count); c += x }; let rest = blocks.filter { $0.0 != 4 && $0.0 != 1 }; guard let head = rest.first(where: { $0.0 == 0 }) else { return nil }
@@ -469,7 +614,12 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         }
     }
     /// Zurück in der App: nachsehen, ob auf dem iPhone etwas dazukam
-    func applicationDidBecomeActive(_ n: Notification) { if web != nil { js("dispatchEvent(new Event('pk:active'))") } }
+    func applicationDidBecomeActive(_ n: Notification) {
+        if web != nil { js("dispatchEvent(new Event('pk:active'))") }
+        guard Date().timeIntervalSince(tried) > 600 else { return }; tried = Date()
+        Task.detached { Share.note(); if await Share.ready(ask: false) { await MainActor.run { self.js("window.pkOrdner?.()") } } }
+    }
+    var tried = Date.distantPast
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows v: Bool) -> Bool { show(); return true }
 
     /// Hereingezogenes lesen und der Oberfläche zeigen. Kopiert wird erst, wenn dort jemand zustimmt
@@ -498,12 +648,35 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
                 Files.dirs = Array(Set(Files.dirs + p.urls.map(\.path))).sorted()
             }
             let gone = Files.dirs.filter { !FileManager.default.fileExists(atPath: $0) }
-            if !gone.isEmpty { return reply(nil, "Nicht erreichbar: \(gone.joined(separator: ", ")). Ist die Festplatte angeschlossen?") }
+            if !gone.isEmpty, b["still"] as? Bool != true, gone.count == Files.dirs.count || b["pick"] as? Bool != true { return reply(nil, "Nicht erreichbar: \(gone.joined(separator: ", ")). Ist die Festplatte angeschlossen?") }
             Task.detached {
                 let r = await Files.scan { n, t in DispatchQueue.main.async { self.js("window.pkScan?.(\(n),\(t))") } }
                 await MainActor.run { reply(["rows": r, "dirs": Files.dirs], nil) }
             }
-        case "eigen": reply(["basis": base + "e/\(Server.key)/", "ziel": Import.target.path], nil)
+        case "eigen": reply(["basis": base + "e/\(Server.key)/", "ziel": Import.target.path, "haus": Array(Set([Import.home, Import.target.path] + Import.own)), "kann": 2], nil)
+        case "ordner": // Musikordner der Synology als Ablageort
+            guard let h = b["host"] as? String, !h.isEmpty else { return reply(nil, "Keine Adresse") }
+            Task.detached {
+                do {
+                    guard let u = try await Share.connect(h) else { return await MainActor.run { reply(false, nil) } }
+                    let r = Import.rest(), s = r.filter { Files.types.contains($0.0.pathExtension.lowercased()) }, a = Set(s.map { ($0.1 as NSString).deletingLastPathComponent }).count, mb = r.reduce(0) { $0 + max(0, Import.size($1.0)) } / 1_000_000
+                    await MainActor.run { reply(["p": u.path, "n": s.count, "alben": a, "mb": mb], nil) }
+                } catch { let m = error.localizedDescription; await MainActor.run { reply(nil, m) } }
+            }
+        case "mitnehmen", "aendern", "cover":
+            let what = b["cmd"] as? String, l = b["items"] as? [[String: Any]] ?? [], c = b["cover"] as? [String: String], ps = b["ps"] as? [String] ?? []
+            Task.detached {
+                do {
+                    let tell: @Sendable (Int, Int) -> Void = { n, t in DispatchQueue.main.async { self.js("window.pkImport?.(\(n),\(t))") } }; var n = l.count
+                    if what == "mitnehmen" { n = try await Import.carry(tell) } else if what == "aendern" { try await Import.change(l, c, tell) }
+                    else if let c { let d = Set(ps.map { URL(fileURLWithPath: Share.now($0)).deletingLastPathComponent() }.filter { Files.allowed($0) }); n = d.count; try await Import.picture(Array(d), c) }
+                    let r = await Files.scan { _, _ in }, k = n; await MainActor.run { reply(["n": k, "rows": r, "dirs": Files.dirs], nil) }
+                } catch { let m = error.localizedDescription; await MainActor.run { reply(nil, m) } }
+            }
+        case "bildwahl":
+            let p = NSOpenPanel(); p.allowedContentTypes = [.jpeg, .png]; p.prompt = "Nehmen"; p.message = "Bild für das Cover wählen"
+            guard p.runModal() == .OK, let u = p.url else { return reply(false, nil) }
+            Import.looked.append(u.path); reply(u.path, nil)
         case "waehlen":
             let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = true; p.allowsMultipleSelection = true; p.prompt = "Hinzufügen"; p.message = "Musikdateien, Ordner oder ZIP wählen"
             guard p.runModal() == .OK else { return reply(false, nil) }
@@ -511,7 +684,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         case "ziel":
             let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true; p.prompt = "Hier ablegen"; p.message = "In welchen Ordner sollen neue Dateien? Zum Beispiel der Musikordner deiner Synology."; p.directoryURL = Import.target
             guard p.runModal() == .OK, let u = p.url else { return reply(false, nil) }
-            Import.target = u; reply(u.path, nil)
+            Import.target = u; Share.note(); reply(u.path, nil)
         case "import":
             guard let l = b["items"] as? [[String: Any]], !l.isEmpty else { return reply(nil, "Nichts ausgewählt") }
             let link = b["link"] as? Bool ?? false, covers = b["covers"] as? [[String: String]] ?? []

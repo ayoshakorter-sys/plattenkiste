@@ -150,6 +150,7 @@
 <li>Klicke auf <b>Hinzufügen</b>. Die App legt eine Kopie im Ordner <b>Musik/Plattenkiste</b> ab. Deine Originale bleiben, wie sie sind.</li>
 </ol>
 <p>Liegt deine Musik schon ordentlich auf einer Festplatte? Dann genügt <b>Ordner einlesen</b>, dabei wird nichts kopiert.</p>
+<p>Stimmt ein Name nicht, oder fehlt das Cover? Klicke mit rechts auf das Album und wähle <b>Angaben ändern …</b>. Die App schreibt alles in die Dateien und benennt den Ordner um. Stern, Crates und Notizen bleiben am Album.</p>
 <p>Eigene Alben findest du über die Suche, unter Alben und beim Künstler. Du kannst sie in Crates legen und mit einem Stern versehen. In Spotify-Playlists passen sie nicht, die nehmen nur Titel von Spotify.</p>
 </section>
 
@@ -201,16 +202,19 @@
 <p>Öffne im Browser die Adresse deiner Synology mit <b>:4533</b> dahinter, zum Beispiel <b>http://192.168.178.20:4533</b>. Navidrome fragt nach einem neuen Benutzernamen und Passwort. Danach liest es deine Musik ein.</p>
 <h3>3. In der Plattenkiste verbinden</h3>
 <p>Klicke auf dem Mac auf das Zahnrad und auf <b>Synology verbinden</b>. Gib die Adresse, den Benutzernamen und das Passwort von Navidrome ein.</p>
-<p>Neue Musik soll gleich auf der Synology landen? Verbinde ihren Musikordner im Finder über <b>Gehe zu</b>, <b>Mit Server verbinden</b>. Zieh dann ein Album in die Plattenkiste und wähle bei <b>Kopie nach</b> diesen Ordner aus. Die App merkt ihn sich.</p>
-<h3>4. Auf dem iPhone</h3>
-<p>Dort braucht es eine Adresse mit https. Die bekommst du kostenlos mit <a href="https://tailscale.com" target="_blank" rel="noopener">Tailscale</a>, dann hörst du deine Musik auch unterwegs.</p>
+<p>Danach fragt die Mac-App, ob neue Musik gleich auf der Synology landen soll. Klicke auf <b>Weiter</b> und melde dich mit deinem Benutzer der <b>Synology</b> an, nicht mit dem von Navidrome. Setz das Häkchen beim Schlüsselbund und wähle den Musikordner. Liegen schon Alben auf dem Mac, kopiert die App sie auf Wunsch hinüber. Später findest du das unter <b>Sammlung</b>, <b>Dateien</b>, <b>Einstellen</b>.</p>
+<details><summary>„Kopiert, aber Navidrome sieht es nicht“</summary><p>Dann liest Navidrome einen anderen Ordner oder darf ihn nicht öffnen. Öffne auf der Synology <b>Systemsteuerung</b>, <b>Freigegebener Ordner</b>, wähle den Musikordner und klicke auf <b>Bearbeiten</b>. Stell unter <b>Berechtigungen</b> oben auf <b>Interner Systembenutzer</b> um und gib <b>sc-navidrome</b> das Recht zum Lesen.</p></details>
+<h3>4. Auf dem iPhone und unterwegs</h3>
+<p>Dafür gibt es <a href="https://tailscale.com" target="_blank" rel="noopener">Tailscale</a>. Es ist kostenlos und verbindet deine Geräte miteinander, wo du auch bist. Deine Synology steht dabei nicht offen im Internet. Das iPhone braucht es auch zu Hause, weil dort nur Adressen mit https gehen.</p>
 <ol>
-<li>Installiere Tailscale auf der Synology (<a href="https://tailscale.com/docs/integrations/synology" target="_blank" rel="noopener">Anleitung von Tailscale</a>) und auf dem iPhone, beides mit demselben Konto.</li>
+<li>Installiere Tailscale auf der Synology (<a href="https://tailscale.com/docs/integrations/synology" target="_blank" rel="noopener">Anleitung von Tailscale</a>) auf dem iPhone und auf dem Mac, überall mit demselben Konto.</li>
 <li>Schalte auf der Website von Tailscale unter <b>DNS</b> die <b>HTTPS Certificates</b> ein.</li>
 <li>Öffne auf der Synology die <b>Systemsteuerung</b>, dann <b>Aufgabenplaner</b>. Erstelle eine ausgelöste Aufgabe mit benutzerdefiniertem Skript und dem Benutzer <b>root</b>, füge diese Zeile ein und führe die Aufgabe einmal aus.
 <div class="cp"><span><small>Skript</small><code>/var/packages/Tailscale/target/bin/tailscale serve --bg 4533</code></span><button>Kopieren</button></div></li>
-<li>Trage in der Plattenkiste auf dem iPhone die Adresse ein, die Tailscale für die Synology anzeigt, mit https:// davor. Sie endet auf <b>.ts.net</b>.</li>
+<li>Tailscale zeigt für die Synology eine Adresse an, die auf <b>.ts.net</b> endet. Trage sie in der Plattenkiste auf dem iPhone unter <b>Synology verbinden</b> ein, mit https:// davor.</li>
+<li>Auf dem Mac klickst du unter <b>Sammlung</b>, <b>Dateien</b> auf <b>Einstellen</b> und bei <b>Unterwegs</b> auf <b>Einrichten</b>. Trage dort dieselbe Adresse ein. Zu Hause nimmt der Mac weiter den direkten Weg, unterwegs wechselt er von selbst.</li>
 </ol>
+<p>Unterwegs kommen die Dateien so, wie sie sind. Ein Album in FLAC braucht im Mobilfunk schnell 300 MB, als MP3 etwa 100 MB.</p>
 </section>
 
 <section>

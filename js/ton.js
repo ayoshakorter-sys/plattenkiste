@@ -1,7 +1,7 @@
 // Spielt eigene Dateien (js/eigen.js) mit einem eigenen Tonelement. Nach außen sieht das aus wie ein Gerät des Players (js/player.js):
 // Titel, Stelle und Pause landen dort, deshalb zeigen Leiste, Menüleiste und Listen alles wie bei Spotify.
 import { IS_IOS } from './config.js';
-import { titelVon, orte } from './eigen.js';
+import { titelVon, orte, nasWeg } from './eigen.js';
 
 const ton = new Audio(); ton.preload = 'auto';
 const z = { an: false, liste: [], i: 0, ort: 0, will: false, shuffle: false, repeat: 'off', ctx: null, urspr: null, dann: null, fehl: 0 };
@@ -21,12 +21,14 @@ function lade(pos = 0) {
   zeig({ track: t, playing: true, pos }); sperre(t); ton.play().catch(e => { if (e.name === 'NotAllowedError') { z.will = false; zeig({ playing: false }); sag('Tippe noch einmal auf Wiedergabe.'); } });
 }
 function daneben() {
-  if (orte(uri())[z.ort + 1]) { z.ort++; return lade(stelle * 1000); }
+  const u = uri(), wo = Math.max(stelle, ton.currentTime || 0); if (orte(u)[z.ort + 1]) { z.ort++; return lade(wo * 1000); }
+  // Gerade aus dem Haus gegangen? Dann geht es über den anderen Weg an derselben Stelle weiter
+  if (!z.weg && orte(u).some(x => x.includes('/rest/stream'))) { z.weg = true; return void nasWeg().then(neu => { if (uri() !== u || !z.an) return; if (neu) { z.ort = 0; return lade(wo * 1000); } daneben(); }); }
   const name = titelVon(uri())?.name; if (++z.fehl > 2 || z.i >= z.liste.length - 1) { z.will = false; z.fehl = 0; zeig({ playing: false }); return sag(name ? `„${name}“ ist gerade nicht zu erreichen. Ist die Festplatte oder die Synology an?` : 'Diese Datei finde ich nicht mehr.'); }
   z.i++; z.ort = 0; lade();
 }
 ton.addEventListener('loadedmetadata', () => { if (stelle) { ton.currentTime = stelle; stelle = 0; } });
-ton.addEventListener('playing', () => { z.fehl = 0; const t = titelVon(uri()); zeig(t && !t.ms && Number.isFinite(ton.duration) ? { track: { ...t, ms: Math.round(ton.duration * 1000) } } : {}); });
+ton.addEventListener('playing', () => { z.fehl = 0; z.weg = false; const t = titelVon(uri()); zeig(t && !t.ms && Number.isFinite(ton.duration) ? { track: { ...t, ms: Math.round(ton.duration * 1000) } } : {}); });
 ton.addEventListener('waiting', () => zeig()); ton.addEventListener('seeked', () => zeig());
 ton.addEventListener('pause', () => { if (z.an && z.will && !ton.ended && !ton.error) { z.will = false; zeig({ playing: false }); } }); // Kopfhörer raus, Anruf, Sperrbildschirm
 ton.addEventListener('error', () => { if (z.an && ton.hasAttribute('src')) daneben(); });
