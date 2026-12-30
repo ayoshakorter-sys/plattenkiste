@@ -556,6 +556,21 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
                 let r = try? await Update.check(from: root)
                 await MainActor.run { Update.busy = false; reply(r, r == nil ? "Keine neue Fassung geladen" : nil) }
             }
+        case "sicher": // Sicherungen der Sammlung (js/sicherung.js): eine lesbare Datei je Tag, außerhalb des Browserspeichers
+            let dir = Update.store.appendingPathComponent("Sicherungen"), fm = FileManager.default, ok = { (s: String?) -> URL? in s?.range(of: #"^plattenkiste-\d{4}-\d\d-\d\d\.json$"#, options: .regularExpression) == nil ? nil : dir.appendingPathComponent(s!) }
+            do {
+                switch b["was"] as? String {
+                case "liste": reply(((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).filter { ok($0) != nil }.sorted(), nil)
+                case "lies": guard let u = ok(b["name"] as? String) else { return reply(nil, "Unbekannt") }; reply(try String(contentsOf: u, encoding: .utf8), nil)
+                case "schreib":
+                    guard let u = ok(b["name"] as? String), let t = b["text"] as? String, t.hasPrefix("{"), t.utf8.count < 80_000_000 else { return reply(nil, "Unbekannt") }
+                    try fm.createDirectory(at: dir, withIntermediateDirectories: true); try t.write(to: u, atomically: true, encoding: .utf8)
+                    for x in b["weg"] as? [String] ?? [] { if let w = ok(x), w != u { try? fm.removeItem(at: w) } }
+                    reply(true, nil)
+                case "zeig": try fm.createDirectory(at: dir, withIntermediateDirectories: true); reply(NSWorkspace.shared.open(dir), nil)
+                default: reply(nil, "Unbekannt")
+                }
+            } catch { reply(nil, error.localizedDescription) }
         case "restart": // neue Fassung sofort zeigen
             let n = Update.newest(); reply(n != server.root, nil)
             if n != server.root { server.root = n; probe(); web.reload() }

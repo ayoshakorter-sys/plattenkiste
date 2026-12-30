@@ -4,7 +4,7 @@ import { slimAlbum, seed } from './library.js';
 import { db } from './util.js';
 
 export const hist = { list: [], denied: false, at: 0, from: 0 }; // list: neueste zuerst
-const MAX = 2000;
+const MAX = 6000;
 export const loadHistory = async () => { Object.assign(hist, await db.get('hist') || {}); stat = await db.get('stat') || null; if (!stat) { stat = { from: hist.list.at(-1)?.t || Date.now(), m: {} }; count(hist.list); } };
 // ---- Rückblick: der Verlauf ist begrenzt, deshalb zählt jeder Monat für sich mit ----
 let stat = { from: 0, m: {} };
@@ -28,7 +28,7 @@ export function review(p) {
   for (const [k, m] of Object.entries(stat.m)) if (k.startsWith(p)) { r.n += m.n; r.ms += m.ms; m.h.forEach((v, i) => { r.h[i] += v; }); for (const t of ['ar', 'al', 'tr']) for (const [id, v] of Object.entries(m[t])) { const e = sum[t].get(id); if (e) e[0] += v[0]; else sum[t].set(id, [...v]); } }
   for (const t of ['ar', 'al', 'tr']) r[t] = [...sum[t]].sort((a, b) => b[1][0] - a[1][0]); return r;
 }
-const persist = () => db.set('hist', { list: hist.list, denied: hist.denied, at: hist.at, from: hist.from, box: hist.box }).catch(() => {});
+const persist = () => db.set('hist', { list: hist.list, denied: hist.denied, at: hist.at, from: hist.from, box: hist.box, probe: hist.probe }).catch(() => {});
 const NEAR = 6 * 36e5; // so ungenau dürfen Zeiten vom anderen Gerät sein (g)
 /** Derselbe Titel zur selben Zeit: Spotify meldet das Ende, die App den Anfang */
 const twin = (a, b) => a.uri === b.uri && Math.abs(a.t - b.t) < (a.g || b.g ? NEAR : a.ms + 5 * 60000);
@@ -45,11 +45,12 @@ export function merge(items) {
   if (news.length) { hist.list = [...news, ...hist.list].sort((a, b) => b.t - a.t).slice(0, MAX); count(news); } persist(); return news.length > 0;
 }
 let timer, last;
-/** Bei jeder Änderung im Player aufrufen. Ein Titel zählt nach 20 Sekunden. */
-export function watch(player, onUpdate) {
-  const t = player.track, key = t && player.playing ? t.uri : ''; if (key === last) return;
+/** Bei jeder Änderung im Player aufrufen. Ein Titel zählt nach 20 Sekunden. probe: es wird nur reingehört (js/needle.js), das zählt nicht als gehört */
+export function watch(player, onUpdate, probe) {
+  const t = player.track; if (t && probe) { const p = hist.probe ||= []; if (p[0]?.[0] !== t.uri) { p.unshift([t.uri, Date.now()]); p.length = Math.min(p.length, 60); } }
+  const key = t && player.playing && !probe ? t.uri : ''; if (key === last) return;
   last = key; clearTimeout(timer); if (!key) return;
-  timer = setTimeout(() => { if (player.track?.uri === key && add([{ t: Date.now() - 20000, uri: t.uri, name: t.name, ms: t.ms, artists: t.artists, album: t.album, img: t.img }])) onUpdate(); }, 20000);
+  timer = setTimeout(() => { if (player.track?.uri === key && last === key && add([{ t: Date.now() - 20000, uri: t.uri, name: t.name, ms: t.ms, artists: t.artists, album: t.album, img: t.img }])) onUpdate(); }, 20000);
 }
 /** Verlauf anderer Geräte nachladen, höchstens alle zehn Minuten eine Anfrage */
 export async function pull(force) {
@@ -57,14 +58,25 @@ export async function pull(force) {
   hist.at = Date.now();
   try {
     const r = await api('/me/player/recently-played?limit=50'); hist.denied = false;
-    return add((r?.items || []).filter(x => x.track?.uri).map(({ track: t, played_at }) => {
+    return add((r?.items || []).filter(x => x.track?.uri && !(hist.probe || []).some(([u, t]) => u === x.track.uri && Math.abs(Date.parse(x.played_at) - t) < 12e4)).map(({ track: t, played_at }) => {
       const a = t.album?.id ? slimAlbum(t.album) : null; if (a) seed([a]);
       return { t: Date.parse(played_at), uri: t.uri, name: t.name, ms: t.duration_ms, artists: t.artists.map(x => ({ id: x.id, name: x.name })), album: { id: a?.id || '', name: a?.name || '', total: a?.total || 0 }, img: a?.img || '' };
     }));
   } catch (e) { if (e.status === 403 || e.status === 401) hist.denied = true; else if (e.auth) throw e; return false; } finally { persist(); }
 }
 export const allowAgain = () => { hist.denied = false; hist.at = 0; return persist(); };
-export const clearHistory = () => { hist.list = []; hist.from = Date.now(); stat = { from: Date.now(), m: {} }; db.set('stat', stat).catch(() => {}); return persist(); };
+/** auch: den Rückblick dazu. Sonst bleiben die Monatszahlen stehen */
+export const clearHistory = auch => { hist.list = []; hist.from = Date.now(); if (auch) { stat = { from: Date.now(), m: {} }; db.set('stat', stat).catch(() => {}); } return persist(); };
+// ---------- Sicherung (js/sicherung.js) ----------
+export const sichern = () => ({ list: hist.list.map(({ s, ...x }) => x), stat });
+/** Aus einer Sicherung: Fehlendes kommt dazu, doppelt gezählt wird nichts. Bei jedem Monat gilt der vollere Stand */
+export async function zurueck(b) {
+  let n = 0; const l = (Array.isArray(b?.list) ? b.list : []).filter(x => x?.t > 0 && x.uri && x.name && Array.isArray(x.artists)), da = new Map(); hist.list.forEach(x => { const k = x.uri; (da.get(k) || da.set(k, []).get(k)).push(x); });
+  const neu = l.filter(x => !(da.get(x.uri) || []).some(y => twin(x, y))); if (neu.length) { hist.list = [...neu, ...hist.list].sort((a, b) => b.t - a.t).slice(0, MAX); n += neu.length; if (hist.from) hist.from = Math.min(hist.from, neu.at(-1).t - 1); await persist(); }
+  for (const [k, m] of Object.entries(b?.stat?.m || {})) if (/^\d{4}-\d\d$/.test(k) && m?.n > (stat.m[k]?.n || 0) && Array.isArray(m.h) && m.ar && m.al && m.tr) { stat.m[k] = m; n++; }
+  if (b?.stat?.from) stat.from = Math.min(stat.from || Infinity, b.stat.from); await db.set('stat', stat); return n;
+}
+export const leer = () => !hist.list.length && !Object.keys(stat.m).length && !hist.from;
 /** Zuletzt gehörte Alben, jedes einmal */
 export const recentAlbums = n => [...new Map([...hist.list].reverse().filter(x => x.album?.id).map(x => [x.album.id, x])).values()].sort((a, b) => b.t - a.t).slice(0, n);
 /** Meistgehörtes der letzten Tage: { albums, artists }, jeweils [Eintrag, Anzahl] */

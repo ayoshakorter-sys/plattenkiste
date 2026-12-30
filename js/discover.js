@@ -17,6 +17,16 @@ import { db, norm, sleep } from './util.js';
 export const rel = { by: {}, labels: {}, seen: {}, ap: {}, top: null, running: 0, busy: 0, total: 0, error: '', auf: {}, da: {}, bis: null, n: 0 }; // auf, da, bis: was schon wahrgenommen ist (js/neu.js); n zählt jede Änderung
 const DAY = 864e5, RUN = IS_IOS ? 80 : 400; // so viele unbekannte Künstler sucht ein Durchgang bei Apple
 export const loadReleases = async () => { const x = await db.get('releases') || {}; Object.assign(rel, x, { running: 0, busy: 0, error: '', n: rel.n + 1, bis: x.bis || (x.visited ? { v: x.visited, s: '' } : null) }); };
+// ---- Austausch mit den anderen Geräten (js/wolke.js): wer schon nachgesehen hat, erspart es den anderen ----
+let fertig = () => {}; export const onGeprueft = f => { fertig = f; };
+const knappA = a => Object.fromEntries(Object.entries(a).filter(([k, v]) => v && k !== 'tracks' && !(Array.isArray(v) && !v.length)));
+export const teilen = () => ({ by: Object.fromEntries(Object.entries(rel.by).filter(([, r]) => r.t > Date.now() - 14 * DAY).map(([id, r]) => [id, { t: r.t, i: r.items.map(knappA) }])), labels: Object.fromEntries(Object.entries(rel.labels).map(([k, r]) => [k, { t: r.t, i: r.items.map(knappA) }])), ap: rel.ap, seen: Object.keys(rel.seen), top: rel.top });
+export async function nimm(j) {
+  let n = 0; const voll = r => ({ t: r.t, items: (r.i || []).map(a => ({ uri: '', img: '', big: '', date: '', year: 0, label: '', type: 'album', total: 0, added: '', tracks: null, ...a })) });
+  for (const f of ['by', 'labels']) for (const [k, r] of Object.entries(j[f] || {})) if (r?.t > (rel[f][k]?.t || 0) && r.t < Date.now() + DAY) { rel[f][k] = voll(r); if (r.i?.length) { seed(rel[f][k].items); n++; } }
+  for (const [k, v] of Object.entries(j.ap || {})) if (!(rel.ap[k] > 0) && (v > 0 || v < (rel.ap[k] || 0))) rel.ap[k] = v;
+  for (const id of j.seen || []) if (!rel.seen[id]) { rel.seen[id] = 1; n++; } if (j.top?.t > (rel.top?.t || 0)) rel.top = j.top; await persist(); return n;
+}
 export const persist = () => { rel.n++; return db.set('releases', { by: rel.by, labels: rel.labels, ap: rel.ap, top: rel.top, seen: rel.seen, auf: rel.auf, da: rel.da, bis: rel.bis }); };
 
 /** Wen ich viel höre: Spotifys eigene Auswertung (wenn erlaubt) und der Verlauf. Karte Nummer → { id, name, w } */
@@ -63,7 +73,7 @@ export async function checkReleases(onUpdate) {
     }
     if (part.length) await ask(part); if (bad > 2) throw new Error('Apple antwortet gerade nicht');
   } catch (e) { rel.error = 'Neues lässt sich gerade nicht prüfen, ich versuche es später wieder.'; console.warn(e.message); }
-  finally { rel.running = 0; checking = false; await persist(); onUpdate(true); }
+  finally { rel.running = 0; checking = false; await persist(); fertig(); onUpdate(true); }
 }
 /** Für die Startseite: Neuestes zuerst, je Künstler höchstens zwei */
 export function fresh(n) { const per = new Map(); return releases('kuenstler').filter(a => { if (rel.seen[a.id]) return false; const k = norm(a.artists[0]?.name || ''), c = per.get(k) || 0; per.set(k, c + 1); return c < 2; }).slice(0, n); }
@@ -80,7 +90,7 @@ export async function checkLabels(onUpdate) {
   try {
     await loadTips().catch(() => {}); labTick();
     for (const l of todo) { const x = await labelRecent(l.name, ago(120)).catch(() => null); rel.busy--; if (x) { rel.labels[key(l.name)] = { t: Date.now(), items: x }; bad = 0; await persist(); } else if (++bad > 5) break; labTick(); }
-  } finally { rel.busy = 0; labTick(); labWait.clear(); }
+  } finally { rel.busy = 0; labTick(); labWait.clear(); fertig(); }
 }
 /** Schon erschienen auf gefolgten Labels, Neuestes zuerst, höchstens vier je Label. Bis das Label geprüft ist, zählt der Stand aus den Label-Tipps */
 export function labelNews(n) {

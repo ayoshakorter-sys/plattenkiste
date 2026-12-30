@@ -1,12 +1,14 @@
 // Abgleich zwischen den Geräten über einen eigenen Speicher: ein Ordner in Dropbox oder der Musikserver auf der Synology (js/eigen.js).
-// Drei kleine Texte: „merkzettel“ (Änderungen an Crates, Favoriten, Bewertungen, Labels, Terminen, Notizen), „listen“ (Stand der Crates, damit nicht
-// jedes Gerät Spotify fragen muss) und „verlauf“. Bei jedem Eintrag gilt die jüngste Änderung. Spotify bekommt weiter eine Kopie, sobald es sie annimmt.
+// Kleine Texte: „merkzettel“ (Änderungen an Crates, Favoriten, Bewertungen, Labels, Terminen, Notizen), „listen“ (Stand der Crates, damit nicht
+// jedes Gerät Spotify fragen muss), „verlauf“, dazu „tempo“ und „neuheiten“, damit nur ein Gerät die Arbeit macht. Bei jedem Eintrag gilt die jüngste Änderung. Spotify bekommt weiter eine Kopie, sobald es sie annimmt.
 import { DROPBOX, REDIRECT, IS_APP } from './config.js';
 import * as L from './library.js';
 import { hist, merge } from './history.js';
 import { ueberWolke, vermerk, nimmVermerk } from './verlauf.js';
 import { notes, onNote } from './notes.js';
 import { nasDa, ruf, istEigen } from './eigen.js';
+import * as Tempo from './tempo.js';
+import * as Neu from './discover.js';
 import { db } from './util.js';
 
 const NEU = 'pk.wolke.neu', ORT = 'pk.wolke', TOK = 'pk.dropbox', KEY = 'pk.dropbox.key', TAG = 864e5;
@@ -16,7 +18,7 @@ export const an = () => !!wolke.ort;
 export const onNeu = f => { tell = f; };
 export const dropboxKey = () => localStorage.getItem(KEY) || DROPBOX;
 const key = o => [o.k, o.c || '', o.id].join('|'), KENNT = new Set(['crate', 'fava', 'favr', 'favt', 'rate', 'label', 'merk', 'liste', 'notiz', 'gesehen']);
-const sichern = () => db.set('wolke', { zettel: [...zettel.values()], revs, dirty: [...dirty] }).catch(() => {});
+const sichern = () => db.set('wolke', { zettel: [...zettel.values()], revs, dirty: [...dirty, ...Object.keys(spaeter)] }).catch(() => {});
 
 // ---------- Dropbox: nur der eigene App-Ordner, Anmeldung ohne Secret (PKCE) ----------
 const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), tok = () => JSON.parse(localStorage.getItem(TOK) || 'null');
@@ -38,7 +40,7 @@ async function dbxToken(p) {
   if (!r.ok) { if (p.refresh_token && r.status === 400) { localStorage.removeItem(TOK); throw Object.assign(new Error('Dropbox möchte, dass du dich neu anmeldest.'), { neu: true }); } throw new Error('Dropbox-Anmeldung fehlgeschlagen: ' + (j.error_description || r.status)); }
   localStorage.setItem(TOK, JSON.stringify({ a: j.access_token, r: j.refresh_token || p.refresh_token, exp: Date.now() + (j.expires_in - 120) * 1000 }));
 }
-async function dbx(host, was, arg, body, nochmal) {
+async function dbx(host, was, arg, body, nochmal) { // host: api oder content
   let t = tok(); if (!t) throw Object.assign(new Error('Dropbox ist nicht verbunden.'), { neu: true }); if (t.exp < Date.now()) { await dbxToken({ grant_type: 'refresh_token', refresh_token: t.r }); t = tok(); }
   const inhalt = host === 'content', H = { authorization: 'Bearer ' + t.a, ...(inhalt ? { 'dropbox-api-arg': JSON.stringify(arg) } : { 'content-type': 'application/json' }), ...(body !== undefined && { 'content-type': 'application/octet-stream' }) };
   const r = await fetch(`https://${host}.dropboxapi.com/2/files/${was}`, { method: 'POST', headers: H, body: inhalt ? body : JSON.stringify(arg), signal: AbortSignal.timeout(30000) });
@@ -51,6 +53,23 @@ const inDropbox = {
   lies: async n => (await dbx('content', 'download', { path: `/${n}.json` })).text(),
   schreib: async (n, text, rev) => (await (await dbx('content', 'upload', { path: `/${n}.json`, mode: rev ? { '.tag': 'update', update: rev } : 'add', mute: true }, new Blob([text]))).json()).rev,
 };
+
+// ---------- Sicherungen (js/sicherung.js): in Dropbox eine Datei je Tag, auf der Synology ein Text, der alle paar Tage neu geschrieben wird ----------
+const SI = '/Sicherungen', fehlt = e => { if (e.konflikt) return null; throw e; };
+export const kopien = {
+  async liste() {
+    if (wolke.ort === 'nas') return (await Promise.all(['Sicherung', 'Sicherung alt'].map(async n => { const k = /^(\d{4}-\d\d-\d\d)\n/.exec(await text(n)); return k && { id: n, tag: k[1] }; }))).filter(Boolean);
+    const r = await dbx('api', 'list_folder', { path: SI }).catch(fehlt); return r ? (await r.json()).entries.map(x => ({ id: x.name, tag: /(\d{4}-\d\d-\d\d)\.json/.exec(x.name)?.[1] || '' })).filter(x => x.tag) : [];
+  },
+  /** Gepackt zurück, als Bytes */
+  lies: async id => wolke.ort === 'nas' ? Uint8Array.from(atob((await text(id)).split('\n')[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)) : new Uint8Array(await (await dbx('content', 'download', { path: `${SI}/${id}` })).arrayBuffer()),
+  async schreib(tag, bytes, id = `plattenkiste-${tag}.json.gz`) {
+    if (wolke.ort !== 'nas') return void await dbx('content', 'upload', { path: `${SI}/${id}`, mode: 'overwrite', mute: true }, new Blob([bytes]));
+    let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); await ruf('updatePlaylist', { playlistId: await platz(id, true), comment: `${tag}\n${b64s(s)}`, public: 'false' }, 60000);
+  },
+  weg: async id => { if (wolke.ort !== 'nas') await dbx('api', 'delete_v2', { path: `${SI}/${id}` }).catch(fehlt); },
+};
+const b64s = s => btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 // ---------- Synology: Navidrome merkt sich zu jeder Playlist einen Text. Leere, private Playlists dienen als Ablage ----------
 const VOR = 'Plattenkiste ', IDS = 'pk.nas.ablage';
@@ -106,6 +125,8 @@ const DOKS = {
     async rein(j) { const l = Object.values(j.l || {}).filter(x => x?.p?.id), n = await L.nimmStand(l.map(entpacke)); listen = j.l || {}; return n; },
     raus() { const l = {}; for (const x of L.listenStand()) l[x.p.id] = packe(x); for (const [id, x] of Object.entries(listen)) if (L.lib.playlists.some(p => p.id === id) && !(l[id]?.t >= x.t)) l[id] = x; listen = l; return { v: 1, l }; },
   },
+  tempo: { rein: j => Tempo.rein(j.z), raus: async () => ({ v: 1, z: await Tempo.raus() }) },
+  neuheiten: { rein: j => Neu.nimm(j), raus: () => ({ v: 1, ...Neu.teilen() }) },
   verlauf: {
     async rein(j) { const l = j.h || []; l.forEach(z => spiele.set(z[0] + '|' + z[1], z)); const da = new Set(hist.list.map(x => x.t + '|' + x.uri)), neu = l.filter(z => !da.has(z[0] + '|' + z[1])).map(ausZeile); return neu.length && merge(neu) ? 1 : 0; },
     raus() { for (const x of hist.list) if (x.t > Date.now() - 60 * TAG) { const k = x.t + '|' + x.uri; if (!spiele.has(k) && ![...spiele.values()].some(z => z[1] === x.uri && Math.abs(z[0] - x.t) < 6e5)) spiele.set(k, zeile(x)); } const h = [...spiele.values()].filter(z => z[0] > Date.now() - 60 * TAG).sort((a, b) => b[0] - a[0]).slice(0, 2000); spiele = new Map(h.map(z => [z[0] + '|' + z[1], z])); return { v: 1, h }; },
@@ -115,7 +136,7 @@ const DOKS = {
 async function runde() {
   let neu = 0; const l = lager(), st = await l.staende();
   for (const n of Object.keys(DOKS)) if (st[n] && st[n] !== revs[n]) { const j = JSON.parse(await l.lies(n) || '{}'); if (j.v > 1) throw new Error('Ein anderes Gerät nutzt schon eine neuere Fassung der App. Bitte hier aktualisieren.'); neu += await DOKS[n].rein(j); revs[n] = st[n]; }
-  for (const n of [...dirty]) { dirty.delete(n); try { revs[n] = await l.schreib(n, JSON.stringify(DOKS[n].raus()), st[n]); } catch (e) { dirty.add(n); if (e.konflikt) { nochmal = true; continue; } throw e; } }
+  for (const n of [...dirty]) { dirty.delete(n); try { revs[n] = await l.schreib(n, JSON.stringify(await DOKS[n].raus()), st[n]); } catch (e) { dirty.add(n); if (e.konflikt) { nochmal = true; continue; } throw e; } }
   return neu;
 }
 export const abgleich = () => !an() ? Promise.resolve(false) : lauf ||= (async () => {
@@ -126,6 +147,11 @@ export const abgleich = () => !an() ? Promise.resolve(false) : lauf ||= (async (
 })().finally(() => { lauf = null; }).then(neu => { tell(neu); return neu; });
 const bald = (ms = 700) => { clearTimeout(timer); timer = setTimeout(abgleich, ms); };
 const schmutz = n => { if (!an()) return; dirty.add(n); bald(); };
+/** Große Texte gehen nicht bei jeder Kleinigkeit raus, sondern gesammelt */
+const spaeter = {}, zuletzt = {}; const faul = (n, ms) => { if (!an() || spaeter[n]) return; spaeter[n] = setTimeout(() => { delete spaeter[n]; zuletzt[n] = Date.now(); schmutz(n); }, Math.max(4000, (zuletzt[n] || 0) + ms - Date.now())); sichern(); };
+Tempo.onTempo(() => faul('tempo', 9e5)); Neu.onGeprueft(() => faul('neuheiten', 6e5));
+/** Erst nachsehen, was die anderen Geräte schon wissen, dann selbst suchen */
+export const bereit = () => an() && !wolke.at ? abgleich().catch(() => {}) : Promise.resolve();
 
 const nach = o => an() && zettel.get(key(o))?.t || 0;
 L.onWolke({

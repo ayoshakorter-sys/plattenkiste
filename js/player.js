@@ -110,7 +110,9 @@ let laut = () => {};
 /** Spotify legt gleich los: das Radio muss schweigen */
 export const onLaut = f => { laut = f; };
 /** intern: kein neuer Wunsch des Nutzers, also nicht nachfragen */
-export async function play(ctx, o = {}) { if (!o.intern && await before() === false) return; return start(ctx, o); }
+export async function play(ctx, o = {}) { if (!o.intern) { if (await before() === false) return; neues(o); } return start(ctx, o); }
+let neues = () => {}; /** f(o): der Nutzer hat etwas Neues gestartet, js/dauer.js erkennt daran das Ende des Radios */
+export const onNeues = f => { neues = f; };
 /** Springt n Titel weiter, auf diesem Gerät ohne Ton. Gibt zurück, womit der Ton wieder angeht. */
 export async function skip(n, still) {
   const local = here(), quiet = still && local; if (quiet) await sdk.setVolume(0);
@@ -167,7 +169,7 @@ async function start(ctx, { uri, uris, shuffle, again, pos, skipApp, at, vorher 
 export async function playByName(ctx, name, guess = 0, o = {}) {
   const same = t => { const a = bare(t?.name || ''), b = bare(name); return a === b || (Math.min(a.length, b.length) > 3 && (a.startsWith(b + ' ') || b.startsWith(a + ' '))); };
   const fine = async () => { for (let i = 0; i < 6; i++) { if (!here()) await refresh(); if (player.context === ctx && player.track) return same(player.track); await sleep(400); } return true; }; // keine Auskunft: laufen lassen
-  if (await before() === false) return;
+  if (await before() === false) return; neues(o);
   for (const at of guess ? [guess, 0] : [0]) {
     try { await start(ctx, { ...o, at }); } catch (e) { if (!at || e.status === 429 || e.offline || e.auth) throw e; continue; } // Album kürzer als gedacht
     if (await fine()) return;

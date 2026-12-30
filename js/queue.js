@@ -9,10 +9,10 @@ import { istEigen, titelVon } from './eigen.js';
 import { db, sleep } from './util.js';
 
 export const queue = { list: [], pushed: null, after: [], sent: [], managed: !IS_IOS }; // sent: am iPhone direkt an Spotify gegebene Titel
-let last, busy = false, changed = () => {}, kept = false; // kept: der Nutzer wollte sie schon behalten
+let last, busy = false, nochmal = false, changed = () => {}, kept = false; // kept: der Nutzer wollte sie schon behalten
 const save = () => db.set('queue', { list: queue.list, pushed: queue.pushed, sent: queue.sent });
 export async function loadQueue(cb) { changed = cb; const q = await db.get('queue'); if (q) Object.assign(queue, queue.managed ? { list: q.list || [], pushed: q.pushed || null } : { sent: q.sent || [] }); }
-const slim = t => ({ uri: t.uri, name: t.name, ms: t.duration_ms ?? t.ms, artists: Array.isArray(t.artists) ? t.artists.map(a => a.name).join(', ') : t.artists, aid: t.aid || t.artists?.[0]?.id, album: t.album && { id: t.album.id, name: t.album.name, img: t.album.img || t.album.images?.at(-1)?.url || '' } });
+const slim = t => ({ uri: t.uri, name: t.name, ms: t.duration_ms ?? t.ms, artists: Array.isArray(t.artists) ? t.artists.map(a => a.name).join(', ') : t.artists, aid: t.aid || t.artists?.[0]?.id, album: t.album && { id: t.album.id, name: t.album.name, img: t.album.img || t.album.images?.at(-1)?.url || '' }, ...(t.funkt && { funkt: 1 }) });
 // Spotify ersetzt Titel manchmal durch eine andere Fassung, deshalb zählt auch gleicher Name
 const same = (a, b) => a && b && (a.uri === b.uri || (a.name === b.name && a.album?.name === b.album?.name));
 const post = uri => api('/me/player/queue?uri=' + encodeURIComponent(uri) + (player.device?.id ? '&device_id=' + player.device.id : ''), { method: 'POST' });
@@ -25,7 +25,9 @@ T.warteschlange(() => {
 });
 const eigene = () => { let n = queue.list.findIndex(x => !istEigen(x.uri)); if (n < 0) n = queue.list.length; const l = queue.list.splice(0, n).map(x => x.uri); save(); return l; };
 /** Spotifys Liste ist zu Ende, aber es warten noch eigene Titel */
-onEnde(() => { if (queue.managed && istEigen(queue.list[0]?.uri)) { eigenStart(eigene(), {}); changed(); } });
+let leer = () => {}; /** f(): es ist alles gespielt, js/dauer.js legt fürs Radio nach */
+export const onLeer = f => { leer = f; };
+onEnde(() => { if (queue.managed && istEigen(queue.list[0]?.uri)) { eigenStart(eigene(), {}); changed(); } else if (!queue.list.length && !queue.pushed) leer(); });
 
 export async function fetchQueue() { if (eigenAn()) return queue.after = T.rest().map(u => { const t = titelVon(u); return t && slim({ ...t, album: { ...t.album, img: t.img } }); }).filter(Boolean); const r = await api('/me/player/queue'); queue.after = (r?.queue || []).filter(t => t?.type === 'track').map(slim); return queue.after; }
 
@@ -33,6 +35,7 @@ export async function fetchQueue() { if (eigenAn()) return queue.after = T.rest(
 export async function advance() {
   if (!queue.managed && player.track && last !== player.track.uri) { last = player.track.uri; const i = queue.sent.findIndex(t => same(t, player.track)); if (i >= 0) { queue.sent.splice(0, i + 1); save(); } }
   if (eigenAn()) { last = player.track?.uri; return; }
+  if (busy) nochmal = true; // kam mittendrin etwas dazu, danach noch einmal nachsehen, sonst bliebe es liegen
   if (!queue.managed || busy || !player.track || !player.device || (!queue.list.length && !queue.pushed)) return;
   const moved = last !== player.track.uri;
   if (!moved && (queue.pushed || !queue.list.length)) return;
@@ -44,7 +47,7 @@ export async function advance() {
     if (moved && !queue.pushed && istEigen(queue.list[0]?.uri)) { const c = /:(album|playlist):/.test(player.context || '') ? player.context : null, u = player.track.uri; eigenStart(eigene(), { dann: () => play(c, c ? { uri: u, intern: true } : { uris: [u], intern: true }) }); return; }
     if (!queue.pushed && queue.list.length && !istEigen(queue.list[0].uri)) { await post(queue.list[0].uri); queue.pushed = queue.list.shift(); }
     await save();
-  } catch { last = null; await sleep(3000); } finally { busy = false; changed(); }
+  } catch { last = null; await sleep(3000); } finally { busy = false; changed(); if (nochmal) { nochmal = false; advance(); } }
 }
 /** Gibt zurück, ob eingereiht (true) oder gleich abgespielt wurde (false). */
 export async function enqueue(tracks, next) {
@@ -78,7 +81,8 @@ export function askBefore(fragen) {
     if (kept || !(queue.list.length || queue.pushed || queue.sent.length)) return true;
     let there = await waiting(); const n = queue.list.length + there;
     if (!n) { queue.pushed = null; queue.sent = []; await save(); return true; }
-    const a = await fragen(n); if (!a) return false; if (a === 'keep') { kept = true; return true; }
+    const radio = !(queue.managed ? [...queue.list, ...(queue.pushed ? [queue.pushed] : [])] : queue.sent).some(t => !t.funkt); // was nur das Radio nachgelegt hat, muss niemand bestätigen
+    const a = radio ? 'clear' : await fragen(n); if (!a) return false; if (a === 'keep') { kept = true; return true; }
     // Aus Spotifys eigener Warteschlange lässt sich nichts löschen. Übersprungen ist es aber weg, bevor das Neue startet.
     busy = true;
     try { queue.list = []; there = await waiting(); if (there) { const an = await skip(there, true); setTimeout(an, 1500); } queue.pushed = null; queue.sent = []; await save(); }

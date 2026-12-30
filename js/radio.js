@@ -45,8 +45,10 @@ export async function similarArtists(id, name, titles, onUpdate) {
   if (need.length) { await save(); onUpdate(); }
 }
 
+/** Woran man einen Titel im Radio wiedererkennt. schon: Menge solcher Schlüssel, die nicht noch einmal kommen sollen */
+export const liedKey = t => plain(t.artists) + plain(t.name);
 /** seed: { artist, aid, title? }. Ohne Titel wird es ein Künstler-Radio. mine(name): sammle ich den? Solche Künstler kommen etwas öfter */
-export async function radio({ artist, aid, title, mine = () => false }) {
+export async function radio({ artist, aid, title, mine = () => false, schon = new Set(), n = 40 }) {
   let who = '', close = [];
   if (title) {
     const f = await json(LABS + 'recording-search/json?' + new URLSearchParams({ query: `${artist} ${title}` }));
@@ -66,12 +68,12 @@ export async function radio({ artist, aid, title, mine = () => false }) {
     if (!by.length && !own.length) for (const e of await Promise.all([{ name: artist }, ...order.slice(0, 24)].map(x => artistEntry(x.name).catch(() => null)))) spare.push(...mix((e?.albums || []).filter(a => a.type === 'album').flatMap(a => a.tracks.filter(t => t.uri).map(t => ({ ...t, aid: e.aid, album: { ...a, tracks: null } })))).slice(0, 2));
     for (const i of [0, 1]) wide.push(...by.slice(0, i ? 14 : 40).map(x => x.r[i]?.recording_mbid).filter(Boolean));
   }
-  const recs = []; for (let i = 0; i < 60; i++) { if (close[i]) recs.push(close[i]); if (wide[i] && (i % 2 === 0 || close.length < 25)) recs.push(wide[i]); if (i === 2 && own[0]) recs.push(own[0]); if (i === 9 && own[1]) recs.push(own[1]); }
+  const recs = []; for (let i = 0; i < 90; i++) { if (close[i]) recs.push(close[i]); if (wide[i] && (i % 2 === 0 || close.length < 25)) recs.push(wide[i]); if (i === 2 && own[0]) recs.push(own[0]); if (i === 9 && own[1]) recs.push(own[1]); }
   const per = new Map(), seen = new Set(title ? [plain(artist) + plain(title)] : []);
   const out = [...await toTracks(recs), ...mix(spare)].filter(t => {
-    const a = plain(t.artists), k = a + plain(t.name); if (seen.has(k) || (per.get(a) || 0) > 1) return false;
+    const a = plain(t.artists), k = a + plain(t.name); if (seen.has(k) || schon.has(k) || (per.get(a) || 0) > 1) return false;
     seen.add(k); per.set(a, (per.get(a) || 0) + 1); return true;
   });
   if (!out.length) throw new Error('Dazu gibt es leider noch zu wenig Hördaten.');
-  return out.slice(0, 40);
+  return out.slice(0, n);
 }

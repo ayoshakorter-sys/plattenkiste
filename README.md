@@ -21,6 +21,10 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/player.js`: Wiedergabe (Web Playback SDK am Mac, Fernsteuerung der Spotify-App am iPhone)
 - `js/import.js`: Import aus Apple Musik (Mac-App oder XML-Datei). Nachgeschlagen wird im Nummern-Verzeichnis, höchstens 20 Alben am Tag bei Spotify
 - Abgleich: Alben und Playlists zählen bei Spotify getrennt. Playlists (Crates, ⭐-Listen) fragt `doSync()` höchstens alle 3 Minuten ab, im Hintergrund alle 30. Ist ihr Kontingent leer (`knapp()` in `js/spotify.js`), laufen die Alben weiter, der Verlauf wartet, und die Crate-Seite nennt den nächsten Versuch
+- `js/herz.js`: Lieblingstitel sind Spotifys „Gefällt mir“ (`/me/tracks`, höchstens alle 15 Minuten, meist nur die erste Seite). Folgt außerdem allen Hauptkünstlern der Mediathek, 40 auf einmal und 200 am Tag. Wem jemand selbst entfolgt hat, steht in `lib.nicht` und bleibt draußen. Beide Vermerke für andere Geräte liegen auf der leeren Playlist `⭐ Stand`
+- `js/sicherung.js`: tägliche Sicherung der Sammlung. Am Mac als Datei in `~/Library/Application Support/Plattenkiste/Sicherungen`, sonst in Dropbox oder Navidrome. Behalten werden die letzten zehn und eine je Monat. Zurückholen ergänzt nur. Beim Abmelden bleibt eine Kopie in einer eigenen Datenbank des Browsers
+- `js/titelsuche.js`: Songs in der Suche, erst eigene, dann Apples Katalog
+- `js/dauer.js`: Radio ohne Ende. Sind nur noch zehn Titel übrig, sucht es neue und hängt sie an die Warteschlange
 - `js/smart.js`: Smarte Crates (private Playlists mit ✨, Regeln stehen in der Beschreibung)
 - `js/queue.js`: eigene, sortierbare Warteschlange (am iPhone direkt die von Spotify). Wer etwas Neues startet, wird gefragt, ob sie geleert oder behalten werden soll
 - `js/labels.js`: Label-Seiten und gefolgte Labels (private Playlist `⭐ Labels`)
@@ -28,7 +32,7 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/eigen.js`: eigene Musik als ganz normale Alben, aus Dateien am Mac und von der Synology (Navidrome, Subsonic-Schnittstelle). Kennungen `eigen-…` entstehen aus Künstler und Titel, sind also auf jedem Gerät gleich. Spotify bekommt davon nie etwas
 - `js/ton.js`: spielt eigene Dateien, verhält sich für `js/player.js` wie ein weiteres Gerät. Gemischte Listen laufen abschnittsweise
 - `js/ablage.js`: Oberfläche dazu: Hereinziehen und Einsortieren, Synology verbinden, Abgleich wählen. Kopieren und Etiketten schreiben macht `Import`/`Label` in `native/main.swift`, Originale bleiben unberührt. Ausgeliefert werden Dateien nur unter `/e/<Schlüssel der Sitzung>/`
-- `js/wolke.js`: Abgleich über den App-Ordner in Dropbox oder private Playlists in Navidrome. Drei Texte (`merkzettel`, `listen`, `verlauf`), je Eintrag gilt die jüngste Änderung. In Dropbox schützt `rev` vor gleichzeitigem Schreiben, bei Navidrome eine eigene Kennung mit Gegenlesen. Der öffentliche App key steht in `js/config.js` (`DROPBOX`), ein Secret gibt es nicht
+- `js/wolke.js`: Abgleich über den App-Ordner in Dropbox oder private Playlists in Navidrome. Fünf Texte (`merkzettel`, `listen`, `verlauf`, `tempo`, `neuheiten`), je Eintrag gilt die jüngste Änderung. In Dropbox schützt `rev` vor gleichzeitigem Schreiben, bei Navidrome eine eigene Kennung mit Gegenlesen. Der öffentliche App key steht in `js/config.js` (`DROPBOX`), ein Secret gibt es nicht
 - `sw.js`: hält die App auf dem Gerät vor. Bei jeder Veröffentlichung `CACHE` hochzählen, `node tools/check-sw.mjs` prüft die Dateiliste
 - `js/catalog.js`: Alben, Künstler, Titellisten und Suche aus offenen Quellen. Spotify wird beim Stöbern nicht gefragt, nur zum Abspielen und Speichern
 - `js/apple.js`: Suche, Diskografien und Titellisten aus Apples offenem Katalog
@@ -87,7 +91,7 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/app.js`: Oberfläche
 - `native/main.swift`: Fenster, lokaler Server, Zugriff auf Apple Musik
 
-Favoriten liegen in Spotify als private Playlists `⭐ Lieblingskünstler`, `⭐ Lieblingsalben` und `⭐ Lieblingstitel`, Preisalarme als `⭐ Preisalarm`, gefolgte Mitwirkende als `⭐ Leute`, Bewertungen als `⭐ Bewertungen` (ein Titel pro Album, so oft wie Sterne). Nicht umbenennen.
+Favoriten liegen in Spotify als private Playlists `⭐ Lieblingskünstler` und `⭐ Lieblingsalben` (Lieblingstitel seit 4.0 als „Gefällt mir“, `⭐ Lieblingstitel` bleibt als alter Stand liegen), Preisalarme als `⭐ Preisalarm`, gefolgte Mitwirkende als `⭐ Leute`, Bewertungen als `⭐ Bewertungen` (ein Titel pro Album, so oft wie Sterne). Nicht umbenennen.
 
 **iPhone:** Die App liegt auf GitHub Pages. Jeder Push auf `main` aktualisiert sie. Die Adresse muss im Spotify Dashboard als Redirect URI stehen. Auf dem Server liegt nur der Code, alle persönlichen Daten bleiben auf dem Gerät und bei Spotify.
 

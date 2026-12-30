@@ -94,7 +94,7 @@ export function ablage({ html, dlg, ask, toast, guard, render, cover, nAlb, rout
   const vor = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'gerade eben' : m < 60 ? `vor ${m} Min.` : `vor ${Math.round(m / 60)} Std.`; };
   function abgleich() {
     const w = Wo.wolke, r = (v, t, s, x = '') => html`<button type="button" class="ortw ${w.ort === v ? 'on' : ''}" data-act="ort" data-v="${v}" aria-pressed="${w.ort === v ? 'true' : 'false'}"><b>${t}</b><small>${s}</small>${x}</button>`;
-    zeig(html`<form method="dialog" class="smart"><h3>Abgleich zwischen deinen Geräten</h3><p>Hier liegen Crates, Favoriten, Bewertungen, Labels, gemerkte Konzerte, Notizen und der Verlauf. Stell es auf jedem Gerät gleich ein.</p>
+    zeig(html`<form method="dialog" class="smart"><h3>Abgleich zwischen deinen Geräten</h3><p>Hier liegen Crates, Favoriten, Bewertungen, Labels, gemerkte Konzerte, Notizen und der Verlauf. Über Dropbox oder Synology teilen sich die Geräte auch die Suche nach Neuheiten und Tempo, und die tägliche Sicherung liegt dort mit. Stell es auf jedem Gerät gleich ein.</p>
       ${r('', 'Nur Spotify', 'Wie bisher über Playlists. Kann dauern, wenn Spotify bremst.')}${r('dropbox', 'Dropbox', 'Kommt in Sekunden an, überall. Die App sieht nur ihren eigenen Ordner.')}${r('nas', 'Synology', E.nasDa() ? 'Bleibt ganz bei dir. Am iPhone unterwegs nur mit Tailscale.' : 'Erst die Synology verbinden.')}
       ${w.ort ? html`<p class="hint slim">${w.fehler || (w.at ? `Abgeglichen ${vor(w.at)}.` : 'Gleiche ab …')} Spotify bekommt weiter eine Kopie deiner Crates.</p>` : ''}<div class="btns"><button value="">Fertig</button></div></form>`);
   }

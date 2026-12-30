@@ -8,6 +8,13 @@ export const loggedIn = () => !!read();
 /** Hat die Anmeldung diese Erlaubnis? Ältere Anmeldungen kennen neu dazugekommene noch nicht. */
 export const may = s => (read()?.scope || '').split(' ').includes(s);
 export const forget = () => localStorage.removeItem(KEY);
+// ---- Spotify beendet jede Anmeldung nach sechs Monaten, Verlängern geht nur mit einer neuen. Wann, verrät es nicht, deshalb merkt sich die App den Tag selbst ----
+const SEIT = 'pk.seit', ENDE = 'pk.ende', PRUEF = 'pk.pruef', ANFANG = Date.parse('2026-12-27T11:00:00Z'); // älter als die App selbst kann keine Anmeldung sein
+/** { bis: Zeitpunkt, tage: so viele noch } oder null, wenn niemand angemeldet ist */
+export function anmeldung() { if (!loggedIn()) return null; const d = new Date(+localStorage.getItem(SEIT) || ANFANG); d.setMonth(d.getMonth() + 6); d.setDate(d.getDate() - 1); return { bis: +d, tage: Math.floor((d - Date.now()) / 864e5) }; }
+/** Die Anmeldung ist abgelaufen, aber die Sammlung liegt noch auf dem Gerät und bleibt sichtbar */
+export const abgelaufen = () => !loggedIn() && !!localStorage.getItem(ENDE);
+export const neuAngemeldet = () => !!localStorage.getItem(PRUEF), geprueft = () => localStorage.removeItem(PRUEF);
 
 export async function login() {
   const verifier = b64(crypto.getRandomValues(new Uint8Array(64))), state = (IS_APP ? 'app.' : '') + b64(crypto.getRandomValues(new Uint8Array(16)));
@@ -37,6 +44,7 @@ export async function handleRedirect() {
   if (q.has('error')) throw new Error('Spotify-Anmeldung abgebrochen.');
   if (!saved || saved.state !== q.get('state')) throw new Error('Anmeldung ungültig, bitte noch einmal versuchen.');
   await tokenRequest({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIRECT, code_verifier: saved.verifier });
+  localStorage.setItem(SEIT, Date.now()); localStorage.setItem(PRUEF, '1'); localStorage.removeItem(ENDE);
 }
 
 let refreshing;
@@ -52,7 +60,7 @@ export async function token(force = false) {
     };
     try { await (navigator.locks ? navigator.locks.request('pk.refresh', job) : job()); }
     catch (e) {
-      if (e.code === 'invalid_grant') { forget(); window.dispatchEvent(new Event('pk:logout')); e.auth = true; }
+      if (e.code === 'invalid_grant') { forget(); localStorage.setItem(ENDE, Date.now()); window.dispatchEvent(new Event('pk:logout')); e.auth = true; }
       throw e;
     } finally { refreshing = null; }
   })();
@@ -148,7 +156,7 @@ export async function look(type, id) {
 /** Verbrauch von heute je Bereich, zum Nachsehen in den Einstellungen */
 function count(g, url) {
   const day = new Date().toDateString(), c = JSON.parse(localStorage.getItem('pk.count') || '{}'), n = c.day === day ? c.n : {};
-  n[g] = (n[g] || 0) + (new URL(url).searchParams.get('ids')?.split(',').length || 1); localStorage.setItem('pk.count', JSON.stringify({ day, n }));
+  const q = new URL(url).searchParams; n[g] = (n[g] || 0) + ((q.get('ids') || q.get('uris'))?.split(',').length || 1); localStorage.setItem('pk.count', JSON.stringify({ day, n }));
 }
 export const usage = () => { const c = JSON.parse(localStorage.getItem('pk.count') || '{}'); return c.day === new Date().toDateString() ? c.n : {}; };
 

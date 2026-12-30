@@ -9,7 +9,15 @@ const queue = new Set(), listeners = new Set(); let running = false;
 const offen = new Map(); // zu messen: Nummer → Titel mit Name, Künstler, Album, Länge
 export const tempo = { left: () => queue.size + offen.size, messen: () => offen.size, error: false };
 export const loadTempo = () => ready ||= db.get('tempo').then(x => { memo = x || {}; }).catch(() => {});
-const save = () => { clearTimeout(saveT); saveT = setTimeout(() => db.set('tempo', memo).catch(() => {}), 1500); };
+let neues = () => {}; const save = () => { neues(); clearTimeout(saveT); saveT = setTimeout(() => db.set('tempo', memo).catch(() => {}), 1500); };
+// ---- Austausch mit den anderen Geräten (js/wolke.js): nur fertige Werte, eine Zeile je Titel ----
+export const onTempo = f => { neues = f; };
+export const raus = async () => { await loadTempo(); return Object.entries(memo).filter(x => Array.isArray(x[1])).slice(-30000).map(([id, [b, k, m, s]]) => `${id}${Math.round(b * 10).toString(36)},${k},${m ? 1 : 0}${s ? 1 : 0}`).join('\n'); };
+/** Gibt zurück, wie viele Werte neu waren. Selbst gemessene stehen hinter denen aus dem Verzeichnis zurück */
+export async function rein(t) {
+  await loadTempo(); let n = 0; for (const z of String(t || '').split('\n')) { const m = /^(\w{22})([0-9a-z]+),(-?\d+),([01])([01])$/.exec(z); if (!m) continue; const a = memo[m[1]], b = parseInt(m[2], 36) / 10; if (!(b > 0) || Array.isArray(a) && !(a[3] && m[5] === '0')) continue; memo[m[1]] = [b, +m[3], +m[4], ...(m[5] === '1' ? [1] : [])]; n++; }
+  if (n) { clearTimeout(saveT); saveT = setTimeout(() => db.set('tempo', memo).catch(() => {}), 1500); } return n;
+}
 export const idOf = uri => /^spotify:track:(\w{22})$/.exec(uri || '')?.[1] || '';
 // Camelot-Rad, wie es rekordbox und Traktor zeigen: Moll A, Dur B
 const DUR = [8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1], MOLL = [5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10];
