@@ -2,7 +2,7 @@
 // Die Playlist kennt nur, wann ein Titel eingetragen wurde. Wird etwas später nachgetragen, steht das Ende des Schwungs in der Beschreibung (Platz:Minuten, Basis 36).
 // Davor kann ein kurzer Vermerk stehen, bis wann Neues schon gesehen ist (n=…, js/neu.js).
 import { NOTES } from './config.js';
-import { api, resting } from './spotify.js';
+import { api, resting, knapp } from './spotify.js';
 import { lib, createList, updateList, slimAlbum, slimTrack } from './library.js';
 import { hist, merge, unsent, shared } from './history.js';
 
@@ -33,7 +33,9 @@ async function read(p) {
   return merge(items.map((x, i) => x.t?.type === 'track' && x.t.uri ? { t: at[i], ...slim(x.t), g: 1 } : null).filter(Boolean));
 }
 async function write(p, late) {
-  let l = unsent(Date.now() - 14 * 864e5); if (!l.length) return; p ||= await createList(NOTES.verlauf, TAG);
+  let l = unsent(Date.now() - 14 * 864e5); if (!l.length) return;
+  if (knapp() && l[0].t > Date.now() - 216e5) return; // Kontingent fast leer: Crates und Lieblinge gehen vor, der Verlauf reist gesammelt nach
+  p ||= await createList(NOTES.verlauf, TAG);
   if (p.total > FULL) { await api(`/playlists/${p.id}/items`, { method: 'PUT', body: { uris: [] }, bg: 'sync' }); p.total = 0; hist.box = { id: p.id, seen: 0 }; p.desc = TAG + note(p); }
   const groups = []; l.forEach(x => { const g = groups.at(-1), y = g?.at(-1); if (!g || g.length > 99 || x.t - y.t - y.ms > GAP) groups.push([x]); else g.push(x); });
   const m = marks(p), before = m.size;

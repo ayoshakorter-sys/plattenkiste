@@ -78,6 +78,8 @@ function spend(url) {
   if (n > BUDGET) return false;
   localStorage.setItem('pk.used', JSON.stringify({ day, n })); return true;
 }
+/** Hat Spotify Playlists in den letzten zwölf Stunden wegen eines leeren Kontingents abgelehnt? Dann geht nur noch das Wichtigste dorthin */
+export const knapp = () => Date.now() - (+localStorage.getItem('pk.knapp') || 0) < 432e5;
 const limited = until => { const m = Math.ceil((until - Date.now()) / 60000); return Object.assign(new Error(until > Date.now() ? `Spotify macht gerade Pause, in etwa ${m} Min. geht es weiter.` : 'Spotify macht gerade kurz Pause.'), { status: 429, until: until > Date.now() ? until : Date.now() + 20000 }); };
 const offline = () => Object.assign(new Error('Keine stabile Verbindung zu Spotify. Bitte gleich noch einmal versuchen.'), { offline: true });
 async function calm(sync) {
@@ -102,7 +104,7 @@ async function request(url, method, body, bg) {
   for (let tries = 0, fresh = false; ; tries++) {
     // Auch Änderungen warten eine Bremse ab: jeder weitere Versuch würde sie nur verlängern
     if ((read || g !== 'player') && Date.now() < lim.fg) throw limited(lim.fg);
-    if (g !== 'player' && shut[g]?.until > Date.now()) throw limited(shut[g].until);
+    if (g !== 'player' && shut[g]?.until > Date.now()) throw Object.assign(limited(shut[g].until), { voll: true });
     const access = await token().catch(e => { throw e instanceof TypeError ? offline() : e; });
     let r, txt;
     if (!bg) { active++; lastFg = Date.now(); }
@@ -119,11 +121,11 @@ async function request(url, method, body, bg) {
       const quota = (j?.error?.reason || j?.reason) === 'QUOTA_EXCEEDED', after = +r.headers.get('Retry-After') || 0;
       if (!quota) lim.sync = Date.now() + Math.max(after * 1000, 45000);
       if (!paused()) lim.bg = Date.now() + Math.max(after * 1000, quota ? 36e5 : Math.min(18e5, 6e4 * 2 ** lim.step++));
-      if (quota || tries >= 2) { const n = Math.min(5, (shut[g]?.n || 0) + 1); shut[g] = { n, until: Date.now() + (after * 1000 || (quota ? 12e4 : 3e4) * 2 ** (n - 1)) }; localStorage.setItem('pk.shut', JSON.stringify(shut)); }
+      if (quota || tries >= 2) { const n = Math.min(5, (shut[g]?.n || 0) + 1); shut[g] = { n, until: Date.now() + (after * 1000 || (quota ? 12e4 : 3e4) * 2 ** (n - 1)) }; localStorage.setItem('pk.shut', JSON.stringify(shut)); if (quota && /playlists/.test(g)) localStorage.setItem('pk.knapp', String(Date.now())); }
       else if (after > 5) lim.fg = Date.now() + after * 1000;
       localStorage.setItem(PAUSE, JSON.stringify(lim));
       if (!bg && !quota && after <= 5 && tries < 2) { await sleep(1000 * Math.max(after, 1 + tries * 2)); continue; }
-      throw limited(shut[g]?.until || lim.fg);
+      throw Object.assign(limited(shut[g]?.until || lim.fg), { voll: shut[g]?.until > Date.now() });
     }
     if (r.ok && shut[g]) { delete shut[g]; localStorage.setItem('pk.shut', JSON.stringify(shut)); }
     // Anmelden klappt bei Spotify auch ohne Freischaltung, erst danach kommt die Absage

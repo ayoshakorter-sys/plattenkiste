@@ -4,7 +4,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { bare, shardOf } from '../js/shard.js';
 import { canon, allGenres } from '../js/genres.js';
-import { sleep, get, text, short, tag, items, day, walk, clean, alike, who, ask, q, musicbrainz, uuid } from './lib.mjs';
+import { sleep, get, text, short, tag, items, day, walk, clean, alike, who, ask, q, musicbrainz, uuid, mixmag } from './lib.mjs';
 const FILE = new URL('../data/reviews.json', import.meta.url), DAYS = 400;
 const quoted = t => { const m = text(t).match(/^(.*?)(?:,| [–-])\s*[“„"](.+)[”“"]/); return m && { artist: m[1].trim(), title: m[2].trim() }; };
 
@@ -46,6 +46,19 @@ const SOURCES = {
     for (const x of more.slice(0, 80)) { await sleep(1200); x.x = short((await get(x.u).catch(() => '')).match(/<p[ >](?:(?!<\/p>)[\s\S]){120,}<\/p>/)?.[0]); if (x.x) l.push(x); }
     return l;
   },
+  /** The Needle Drop: der Feed nennt die Punkte als Schlagwort, ältere Kritiken stehen in der Übersicht. Eine 7/10 heißt dort „tag-710“ */
+  async nd() {
+    const W = 'https://theneedledrop.com', l = new Map(), split = t => { const m = text(t).match(/^(.+?)\s+[-–—]\s+(.+)$/); return m && { artist: m[1], title: m[2] }; }, put = (t, u, d, v, x) => { const k = split(t); if (k && u && d) l.set(u, { ...k, u, d, x: short(x), ...(v !== undefined && v !== null && { v, m: 10 }), ...(v >= 8 && { b: 1 }) }); };
+    const known = [...seen.keys()].filter(u => u.startsWith(W)).length;
+    for (let p = 1; p <= (known < 60 ? 12 : 1); p++) {
+      if (p > 1) await sleep(2000); const h = await get(`${W}/album-reviews/${p > 1 ? `page/${p}/` : ''}`).catch(e => { if (p === 1) throw e; return ''; });
+      for (const c of h.split('blog__item_masonry').slice(1)) { const m = c.match(/<h3><a href="(\/album-reviews\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/), n = c.slice(0, 600).split('data-short')[0].match(/ tag-(10|\d)10(?=[ "])/)?.[1]; if (m) put(m[2], W + m[1], c.match(/datetime="([\d-]+)"/)?.[1], n && +n, c.match(/<div class="desc">\s*<p>([\s\S]*?)<\/p>/)?.[1]); }
+    }
+    for (const i of items(await get(W + '/album-reviews/rss/').catch(() => ''))) { const n = i.match(/<category><!\[CDATA\[(\d+)\/10\]\]>/)?.[1]; put(tag(i, 'title'), text(tag(i, 'link')), day(text(tag(i, 'pubDate'))), n && +n, tag(i, 'description')); }
+    return [...l.values()];
+  },
+  /** Mixmag: die Alben des Monats, eine Seite je Monat, untereinander verkettet. Nachgelesen wird nur, was noch fehlt. */
+  mm: async () => (await mixmag('alben', new Date().getFullYear(), u => [...seen.keys()].some(k => k.startsWith(u)))).flatMap(p => p.l.map((e, i) => ({ artist: e.artist, title: e.title, u: `${p.u}#${bare(e.artist + ' ' + e.title).replace(/ /g, '-')}`, d: p.d, x: e.x, b: 1 }))),
   bf: async () => items(await get('https://www.byte.fm/blog/alben-der-woche/feed/')).map(i => ({ ...quoted(tag(i, 'title')), u: text(tag(i, 'link')), d: day(text(tag(i, 'pubDate'))), x: short(tag(i, 'description')), b: 1 }))
 };
 

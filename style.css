@@ -461,3 +461,5 @@ dialog:has(.bkform){max-height:calc(92*var(--vh));overflow-y:auto}.bkform label{
   .fkopf{align-items:center}.fkopf .link{margin:0 7px;padding:6px 0}.fkopf .lead{text-align:left}.fz{width:62px;padding:12px 0 12px 8px}.fnow{flex-wrap:wrap;gap:10px 12px;margin:0}.fnow .pill{flex:1 1 auto;padding:10px}.fnow>div{flex:1 1 60%}
   .ftx{padding:11px 18px}.live #now .ctl{margin-top:18px}
 }
+#regal+.hint{margin-top:26px}
+.notice+#regal{margin-top:18px}

@@ -104,10 +104,21 @@ export function funkhaus(ui) {
     const chips = html`<div class="chips subs nav">${N.GENRES.map(([k, t]) => html`<a href="#/sendungen${k ? '/' + k : ''}" class="${k === g ? 'yes' : ''}">${t}</a>`)}</div>`;
     if (arch.g !== g || Date.now() - arch.at > 18e5) { put(html`${feld}${chips}${spinner}`); const [x, y] = await Promise.all([N.neu(g), g || tips.length ? tips : N.tipps().catch(() => [])]); arch = { g, ...x, at: Date.now() }; tips = y.length ? y : tips; if (!hier('sendungen')) return; }
     const mein = R.meineSendungen(), kach = mein.map(a => ({ a, n: R.platz.sh[a]?.n || a.replace(/-/g, ' '), b: R.platz.sh[a]?.b, g: R.platz.sh[a]?.g }));
-    put(html`${feld}${chips}${g ? '' : html`${row('Weiterhören', angefangen().map(folgeKarte), { cls: 'small' })}${row('Neues aus deinen Sendungen', neues.l.slice(0, 16).map(folgeKarte))}${row('Deine Sendungen', kach.map(sendungKachel), { cls: 'small' })}${row('Von NTS empfohlen', tips.map(folgeKarte))}`}
+    put(html`${feld}${chips}${g ? '' : html`${row('Weiterhören', angefangen().map(folgeKarte), { cls: 'small' })}${row('Neues aus deinen Sendungen', neues.l.slice(0, 16).map(folgeKarte))}${row('Deine Sendungen', kach.map(sendungKachel), { cls: 'small' })}${row('Von deinen Künstlern', eigene.l.slice(0, 40).map(s => sendungKachel({ ...s, g: [norm(s.n) === norm(s.von) ? 'Eigene Sendung' : s.von] })), { cls: 'small' })}${row('Von NTS empfohlen', tips.map(folgeKarte))}`}
       <h2 class="rowh">${g ? N.GENRES.find(x => x[0] === g)?.[1] || g : 'Neu im Archiv'}<span class="count">${num(arch.n)}${arch.n === 5000 ? '+' : ''} Folgen</span></h2><div class="grid">${arch.l.map(folgeKarte)}</div>${arch.l.length < arch.n ? html`<button class="pill wide" data-act="nts-mehr">Mehr Folgen</button>` : ''}
-      <p class="hint">Sendungen und Titellisten: ${web('https://www.nts.live', 'NTS')}. Ton: SoundCloud.</p>`); malen(); if (mein.length) pullNeues(archTick).catch(() => {});
+      <p class="hint">Sendungen und Titellisten: ${web('https://www.nts.live', 'NTS')}. Ton: SoundCloud.</p>`); malen(); if (mein.length) pullNeues(archTick).catch(() => {}); if (!g) pullEigene(archTick).catch(() => {});
   }
+  // Auf der Künstlerseite: eigene Sendungen zuerst, dann ihre neuesten Folgen und Auftritte bei anderen
+  const beiNts = new Map(); // Künstler → { s: Sendungen, f: Folgen }
+  const ntsBlock = name => { const x = beiNts.get(norm(name)); return x?.s.length || x?.f.length ? row(x.s.length ? 'Eigene Sendung auf NTS' : 'Zu Gast bei NTS', [...x.s.map(s => html`<a class="card tile" href="#/sendung/${s.a}"><span class="art">${cover(s.b, '', s.n)}</span><span class="t">${s.n}</span><span class="s">${s.n2 ? `Sendung · ${num(s.n2)} ${s.n2 === 1 ? 'Folge' : 'Folgen'}` : 'Sendung'}</span></a>`), ...x.f.map(folgeKarte)]) : ''; };
+  async function ntsVon(name, tick) {
+    const k = norm(name); if (beiNts.has(k)) return; const x = { s: [], f: [] }; let ganz = true;
+    x.s = (await N.vonKuenstlern([name])).slice(0, 4); const own = await Promise.all(x.s.map(s => N.sendung(s.a).catch(() => (ganz = false, null)))); own.forEach((d, i) => { if (d) Object.assign(x.s[i], { n2: d.n2, b: d.b || x.s[i].b }); });
+    const gast = await N.gastspiele(name, x.s.map(s => s.a)).catch(() => (ganz = false, [])), neu = (a, b) => b.d.localeCompare(a.d); x.f = [...own.flatMap(d => d?.l || []).sort(neu).slice(0, 10), ...gast.sort(neu).slice(0, 12)];
+    beiNts.set(k, x); if (!ganz) setTimeout(() => beiNts.delete(k), 60000); tick();
+  }
+  /** Sendungen von Künstlern aus der Mediathek, für das NTS-Archiv */
+  const eigene = { l: [], k: '' }; async function pullEigene(tick) { const n = ui.meine(), k = n.length + '|' + n[0]; if (!n.length || eigene.k === k) return; eigene.k = k; try { eigene.l = await N.vonKuenstlern(n); } catch (e) { eigene.k = ''; throw e; } if (eigene.l.length) tick(); }
   const shows = new Map();
   async function sendungView(put, a) {
     if (!shows.has(a)) { put(html`${head(R.platz.sh[a]?.n || 'Sendung', '', 'zurück')}${spinner}`); shows.set(a, await N.sendung(a)); if (!hier('sendung', a)) return; } const s = shows.get(a);
@@ -148,12 +159,7 @@ export function funkhaus(ui) {
     'funk-welt': async () => { const w = q; welt = { q: w, l: null, busy: true }; maleListe(); try { const l = await R.weltweit(w.trim()); l.forEach(s => weltSender.set(s.i, s)); welt = { q: w, l, busy: false }; } catch (e) { welt = { q: '', l: null, busy: false }; throw e; } finally { maleListe(); } },
     'nts-mehr': async b => { b.disabled = true; try { if (nq.trim().length > 1) { const x = await N.folgenSuche(nq.trim(), such.f.l.length); such.f.l.push(...x.l); maleSuche(); } else { const x = await N.neu(arch.g, arch.l.length); arch.l.push(...x.l); if (!x.l.length) arch.n = arch.l.length; ui.render(true); } } finally { b.disabled = false; } },
     'nts-folgen': async b => { b.disabled = true; const s = shows.get(b.dataset.a); try { const l = await N.folgen(b.dataset.a, s.l.length); if (!l.length) s.n2 = s.l.length; s.l.push(...l); } finally { ui.render(true); } },
-    'funk-liste': async b => {
-      const f = await holeFolge(b.dataset.a, b.dataset.e), n = await ui.ask('Als Playlist speichern', { value: `${f.n}, ${tag(f.d)}`.slice(0, 80), text: `Ich suche ${f.t.length === 1 ? 'den Titel' : `die ${f.t.length} Titel`} auf Spotify. Was es dort nicht gibt, fehlt in der Playlist.`, ok: 'Speichern' }); if (!n) return;
-      const alt = b.innerHTML; b.disabled = true;
-      try { const { l, ab } = await T.alle(f.t, (g, i, m) => { b.textContent = `Suche ${i} von ${m} …`; }); if (!l.length) throw new Error('Auf Spotify habe ich keinen dieser Titel gefunden.'); const p = await L.createList(n, `Titelliste einer NTS-Sendung: https://www.nts.live/shows/${f.a}/episodes/${f.e}`); await L.addTracks(p, l); toast(`${l.length} von ${f.t.length} Titeln gespeichert${ab ? ', dann hat Spotify gebremst' : ''}`); location.hash = '#/playlist/' + p.id; }
-      finally { b.disabled = false; b.innerHTML = alt; }
-    },
+    'funk-liste': async b => { const f = await holeFolge(b.dataset.a, b.dataset.e); await alsPlaylist(f.t, `${f.n}, ${tag(f.d)}`, `Titelliste einer NTS-Sendung: https://www.nts.live/shows/${f.a}/episodes/${f.e}`, b); },
     'funk-zu': () => F.stop(),
   };
   /** Startseite: gemerkte Sender, dazu frische Folgen gemerkter Sendungen */
@@ -169,5 +175,12 @@ export function funkhaus(ui) {
     const zeile2 = funk.fehler || (funk.tipp ? 'Tippe im SoundCloud-Fenster auf Wiedergabe' : funk.laedt && !funk.playing ? 'Verbinde …' : t ? t.artist : live ? r?.titel?.text && r.sendung ? r.titel.text : ort(s) : tag(funk.ep.d));
     return { live, url, titel: t ? t.title : live ? r?.sendung || r?.titel?.text || s.n : funk.name, zeile: zeile2, von: t || (live && (r?.sendung || r?.titel)) ? funk.name : '', bild: (live ? funk.titel?.img || r?.bild || s.b : funk.ep.b) || '', logo: live && !funk.titel?.img && !r?.bild, merk: live ? s.i : 's_' + funk.ep.a, track: t ? alsTitel(t)[1] : null, key: t ? alsTitel(t)[0] : '', name: funk.name };
   }
-  return { stern, senderView, stationView, archivView, sendungView, folgeView, malen, finde, ACT, startReihe, startLaden, treffer, senderZeile, anzeige };
+  /** Titelliste, die nicht aus dem Radio kommt (Songs des Jahres): Antippen sucht den Titel auf Spotify */
+  const liedZeile = (t, zeit) => zeile(t, { bild: t.img || '', zeit });
+  async function alsPlaylist(l, name, text, b) {
+    const n = await ui.ask('Als Playlist speichern', { value: name.slice(0, 80), text: `Ich suche ${l.length === 1 ? 'den Titel' : `die ${l.length} Titel`} auf Spotify. Was es dort nicht gibt, fehlt in der Playlist.`, ok: 'Speichern' }); if (!n) return; const alt = b.innerHTML; b.disabled = true;
+    try { const { l: da, ab } = await T.alle(l, (g, i, m) => { b.textContent = `Suche ${i} von ${m} …`; }); if (!da.length) throw new Error('Auf Spotify habe ich keinen dieser Titel gefunden.'); const p = await L.createList(n, text); await L.addTracks(p, da); toast(`${da.length} von ${l.length} Titeln gespeichert${ab ? ', dann hat Spotify gebremst' : ''}`); location.hash = '#/playlist/' + p.id; }
+    finally { b.disabled = false; b.innerHTML = alt; }
+  }
+  return { ntsBlock, ntsVon, liedZeile, alsPlaylist, stern, senderView, stationView, archivView, sendungView, folgeView, malen, finde, ACT, startReihe, startLaden, treffer, senderZeile, anzeige };
 }

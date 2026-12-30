@@ -2,26 +2,27 @@
 import { mb, searchDown } from './mbrainz.js';
 import { db, norm, sleep } from './util.js';
 import { KNOWN } from './genrelist.js';
+import * as stile from './stile.js';
 
 const MAP = [
-  ['Hip-Hop', /hip.?hop|\brap\b|trap|boom bap|grime|drill|g-funk/],
-  ['R&B & Soul', /r&b|rnb|soul|funk|motown|disco|rhythm and blues/],
-  ['Metal', /metal|grindcore|djent/],
-  ['Punk', /(?<!post.)punk|hardcore|\bemo\b/],
-  ['Jazz', /jazz|bebop|\bbop\b|big band|swing/],
-  ['Klassik', /classical|baroque|opera|orchestra|romantic|composer|chamber/],
+  ['Hip-Hop', /hip.?hop|crunk|horrorcore|turntablism|britcore|beatbox|chopped and screwed|\brap\b|trap|boom bap|grime|drill|g-funk/],
+  ['R&B & Soul', /(?<!bluegrass |country )gospel(?! house| reggae)|^boogie$|go-go|minneapolis sound|r&b|rnb|soul|funk|motown|disco|rhythm and blues/],
+  ['Metal', /metal|blackgaze|goregrind|pornogrind|gorenoise|mathcore|grindcore|djent/],
+  ['Punk', /(?<!post.)punk|hardcore|\bemo\b|^oi!?$/],
+  ['Jazz', /jazz|bebop|\bbop\b|ragtime|free improvisation|big band|swing/],
+  ['Klassik', /classical|serialism|minimalism|^medieval$|baroque|opera|orchestra|romantic|composer|chamber|symphony|sonata|concerto|choral|renaissance|requiem|cantata|contemporary classical/],
   ['Soundtrack', /soundtrack|score|musical/],
   ['Ambient', /ambient|drone|new age/],
-  ['Electronic', /electro|techno|house|trance|edm|\bidm\b|drum and bass|dubstep|downtempo|trip.?hop|(uk|future|speed) garage|2-step|synthwave|breakbeat|jungle|\bdance\b|\bbass\b/],
-  ['Karibik', /kompa|konpa|compas|zouk|soca\b|calypso|cadence|haiti|caribbean|biguine|gwo ka|mento|méringue|\brara\b/],
-  ['Reggae', /reggae(?!ton)|\bdub\b|\bska\b|dancehall/],
-  ['Latin', /latin|salsa|reggaeton|bossa|samba|cumbia|\bmpb\b|tango/],
-  ['Afro & Global', /afro|african|highlife|kizomba|kuduro|amapiano|singeli|gqom|soukous|mbalax|semba|world|\braï\b|k-pop|j-pop/],
-  ['Country & Folk', /country|folk|americana|bluegrass|singer.?songwriter/],
+  ['Electronic', /electro|techno|house|trance|edm|\bidm\b|drum and bass|dubstep|downtempo|trip.?hop|(uk|future|speed) garage|2-step|synthwave|breakbeat|jungle|\bdance\b|\bbass\b|\bebm\b|new beat|leftfield|breakcore|glitch|big beat|broken beat|gabber|hardstyle|footwork|\bjuke\b|ghettotech|balearic|minimal wave|coldwave|chillwave|vaporwave|illbient|\bbreaks\b|deconstructed club|eurobeat|bassline|eurodance|hands up|makina|schranz|tekno|jumpstyle|\bdonk\b|speedcore|chiptune|hi-nrg|italo|^industrial$|^(harsh |power )?noise$|skweee|futurepop/],
+  ['Karibik', /kompa|konpa|compas|zouk|soca\b|calypso|cadence|haiti|caribbean|biguine|gwo ka|mento|méringue|\brara\b|beguine|junkanoo|rapso|steel ?(band|pan)|kaseko|chutney|bouyon/],
+  ['Reggae', /reggae(?!ton)|^ragga$|^deejay$|\bdub\b|\bska\b|dancehall/],
+  ['Latin', /latin|salsa|reggaeton|bossa|samba|cumbia|\bmpb\b|tango|bolero|son cubano|son montuno|\bson\b|guaguanc|guaracha|guajira|porro|vallenato|bullerengue|champeta|currulao|\bgaita\b|merengue|bachata|mambo|rumba|cha-?cha|pachanga|boogaloo|descarga|timba|charanga|danz[oó]n|\bplena\b|\bbomba\b|ranchera|mariachi|norte[nñ]o|corrido|banda\b|tejano|conjunto|huayno|chicha|andean|quechua|forr[oó]|choro|bai[aã]o|pagode|sertanejo|\baxé|batucada|carimb|frevo|brega|lambada|candombe|milonga|joropo|zamba|chacarera|chamam|nueva canci|nueva trova|\btrova\b|cubano|afro-cuban|música criolla|bambuco|baile funk|sonero/],
+  ['Afro & Global', /afro|african|highlife|kizomba|kuduro|amapiano|singeli|gqom|soukous|mbalax|semba|world|\braï\b|k-pop|j-pop|ethio|gnawa|gnaoua|j[uù]j[uú]\b|fuji|benga\b|mbaqanga|marabi|kwaito|morna|coladeira|funan|zouglou|coup[eé].d[eé]cal|bongo flava|hiplife|griot|mande|taarab|chimurenga|salegy|s[eé]ga\b|maloya|azonto|yoruba|batida|zamrock|arab|shaabi|dabke|khaliji|ghazal|qawwali|hindustani|carnatic|bollywood|filmi|raga\b(?! rock)|bhangra|gamelan|dangdut|kroncong|keroncong|molam|mo lam|luk thung|luk krung|enka|kay[oō]ky|city pop|min'y[oō]|gagaku|fado|flamenco|rebetiko|la[iï]k[oó]|klezmer|sephardic|mizrahi|mugham|ottoman|turk|anatol|balkan|romani|pacific|hawaiian|aboriginal|ethnic|fourth world/],
+  ['Country & Folk', /country|sea shanty|old-time|volkstümliche|folk|americana|bluegrass|singer.?songwriter|cajun|zydeco|honky tonk|hillbilly|celtic(?! rock)/],
   ['Blues', /blues/],
-  ['Indie & Alternative', /indie|alternative|shoegaze|dream pop|post-rock|new wave|post-punk|grunge/],
-  ['Rock', /rock|psychedelic/],
-  ['Pop', /pop|schlager|chanson/],
+  ['Indie & Alternative', /indie|alternative|shoegaze|dream pop|post-rock|new wave|post-punk|grunge|slowcore|no wave|lo-fi/],
+  ['Rock', /rock|psychobilly|^surf$|^glam$|^mod$|psychedelic/],
+  ['Pop', /pop|schlager|chanson|\baor\b|doo-?wop|easy listening|lounge|exotica|yé-yé/],
 ];
 export const MAIN = MAP.map(m => m[0]);
 export const NONE = 'Ohne Genre';
@@ -49,19 +50,29 @@ function merge(e) {
   return e;
 }
 
+/** Zu grob, um etwas über ein Album zu sagen. Steht nur so etwas da, helfen die Stile von Discogs */
+const BREIT = new Set(['pop', 'rock', 'electronic', 'dance', 'alternative', 'world', 'worldwide', 'latin', 'jazz', 'folk', 'hip hop', 'r&b', 'soul', 'classical', 'reggae', 'african', 'afro', 'vocal', 'experimental', 'indie', 'singer-songwriter', 'metal', 'blues', 'country', 'house', 'techno']);
+/** Was ein Künstler nach seiner genauen Spotify-Nummer ist (Wikidata, MusicBrainz), nicht nur nach dem Namen */
+const genau = e => !!(e?.wd?.length || e?.mbw?.length || e?.sp?.length);
 export const genres = {
   artists: {}, overrides: {}, albums: {}, raw: {}, mine: {}, open: {}, pending: 0,
   async load() {
     for (const [k, f] of [['genres', 'artists'], ['overrides', 'overrides'], ['albumGenres', 'albums'], ['albumRaw', 'raw'], ['mySubs', 'mine'], ['openGenres', 'open']]) this[f] = await db.get(k) || {};
     Object.values(this.artists).forEach(e => { if (!e.sub) { if (!e.wdDone) e.mbDone = true; merge(e); } });
   },
-  of(a) { const m = this.artists[a.artists[0]?.id]?.main; return this.overrides[a.id] || this.albums[a.id] || (m && m !== NONE ? m : '') || (this.open[a.id] || a.gs ? classify((this.open[a.id] || a.gs).map((g, i) => [g, 9 - i])) : NONE); },
+  /** Stile laut Discogs für alle Künstler des Albums, die sicheren zuerst */
+  stile(a) { return stile.von(a.artists); },
+  of(a) {
+    const e = this.artists[a.artists[0]?.id], m = e?.main, eigen = this.overrides[a.id] || this.albums[a.id]; if (eigen) return eigen; const gut = m && m !== NONE; if (gut && genau(e)) return m;
+    const o = this.open[a.id] || a.gs || [], s = this.stile(a), g = classify([...s.map((x, i) => [x, 9 - i]), ...o.map((x, i) => [canon(x), 6 - i])].filter(x => x[1] > 0)); return g !== NONE ? g : gut ? m : NONE;
+  },
   /** Genres aus den offenen Quellen merken, die zum Album selbst gehören */
   learn(id, gs) { const l = uniq((gs || []).map(canon)); if (!l.length || this.open[id]?.join() === l.join()) return; delete this.open[id]; this.open[id] = l; const k = Object.keys(this.open); k.slice(0, Math.max(0, k.length - 3000)).forEach(x => delete this.open[x]); clearTimeout(this.saving); this.saving = setTimeout(() => db.set('openGenres', this.open).catch(() => {}), 1500); },
   /** Subgenres eines Albums: automatisch gefundene, aus Apple Musik und eigene */
   subs(a) {
-    const id = a.artists[0]?.id, m = this.mine[id], r = this.raw[a.id], l = [...(m?.add || []), ...(this.open[a.id] || a.gs || []).map(canon).filter(g => KNOWN.has(g)), ...(this.artists[id]?.sub || []), ...(r ? [r] : [])];
-    return uniq(m?.off?.length ? l.filter(x => !m.off.includes(x)) : l);
+    const id = a.artists[0]?.id, e = this.artists[id], m = this.mine[id], r = this.raw[a.id], st = this.stile(a), name = !genau(e) && st.length, basis = [...(this.open[a.id] || a.gs || []).map(canon).filter(g => KNOWN.has(g)), ...(name ? [] : e?.sub || []), ...(r ? [r] : [])]; // was nur unter dem Namen gefunden wurde, tritt hinter Discogs zurück
+    const fein = basis.filter(g => !BREIT.has(g)), alle = fein.length > 1 ? [...basis, ...st] : [...fein, ...st, ...basis], l = [...(m?.add || []), ...alle], eng = l.some(g => !BREIT.has(g)); // „Pop“ neben „Cumbia“ sagt nichts mehr
+    return uniq(l.filter(x => !(m?.off || []).includes(x) && !(eng && st.length && name && BREIT.has(x) && !st.includes(x))));
   },
   country(a) { return this.artists[a.artists[0]?.id]?.cc || ''; },
   async set(id, g) { if (g) this.overrides[id] = g; else delete this.overrides[id]; await db.set('overrides', this.overrides); },

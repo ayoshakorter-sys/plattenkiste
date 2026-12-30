@@ -4,7 +4,7 @@ import { bare } from './shard.js';
 import { db } from './util.js';
 
 const LIVE = 'https://raw.githubusercontent.com/ayoshakorter-sys/plattenkiste/main/data/listen.json', HOUR = 36e5;
-export const best = { y: 0, t: '', at: 0, lists: [], l: [] };
+export const best = { y: 0, t: '', at: 0, lists: [], l: [], songs: [] };
 let byKey = new Map(), byId = new Map(), busy = false;
 const key = (a, t) => bare(String(a).split(/ [&/+] |, /)[0]) + '|' + bare(String(t).replace(/\$/g, 's'));
 const index = () => { byKey = new Map(best.l.map(x => [key(x.artist, x.title), x])); byId = new Map(best.l.filter(x => x.id).map(x => [x.id, x])); };
@@ -18,7 +18,7 @@ export async function pullBest(onUpdate) {
   const get = async u => { const r = await fetch(u, { cache: 'no-cache', signal: AbortSignal.timeout(20000) }); if (!r.ok) throw Error('Bestenlisten: ' + r.status); return r.json(); };
   try {
     const j = await get(LIVE).catch(() => best.y === y ? null : get('data/listen.json')); best.at = Date.now(); if (j?.y !== y || !Array.isArray(j.l) || !j.l.length) return;
-    const neu = j.t !== best.t; Object.assign(best, { y, t: j.t, lists: j.lists, l: j.l }); index(); await db.set('best', { ...best }); if (neu) onUpdate();
+    const neu = j.t !== best.t; Object.assign(best, { y, t: j.t, lists: j.lists, l: j.l, songs: j.songs || [] }); index(); await db.set('best', { ...best }); if (neu) onUpdate();
   } finally { busy = false; }
 }
 /** Nennungen eines Albums, sonst undefined */

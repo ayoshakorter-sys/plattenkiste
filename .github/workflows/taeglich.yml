@@ -31,8 +31,10 @@ jobs:
           MAX: 60
       - run: if [ "$(date +%u)" = 1 ] && [ "$(date +%H)" -lt 12 ]; then node tools/build-labels.mjs && node tools/build-logos.mjs 300 400; fi
         continue-on-error: true
+      - run: if [ "$(date +%u)" = 1 ] && [ "$(date +%H)" -lt 12 ]; then node tools/build-nts.mjs; fi
+        continue-on-error: true
       - run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add data/reviews.json data/gigs.json data/gigs-genres.json data/hoeren.json data/listen.json data/l data/logo data/labeltipps.json
+          git add data/reviews.json data/gigs.json data/gigs-genres.json data/hoeren.json data/listen.json data/l data/logo data/labeltipps.json data/nts.json
           git diff --cached --quiet || { git commit -m 'Kritiken und Konzerte aktualisiert'; git pull --rebase -X theirs; git push; }

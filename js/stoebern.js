@@ -105,7 +105,7 @@ export function stoebern(ui) {
   // ---------- 5 Merkliste „Noch hören“: eine Crate mit festem Namen ----------
   const LATER = 'Noch hören', later = () => L.crates().find(c => L.crateName(c) === LATER), inLater = id => { const c = later(), a = L.lib.byId.get(id) || L.peek(id); return !!c && !!a && L.crateAlbums(c).some(x => L.sameAlbum(x, a)); };
   let making = null;
-  async function addLater(id) { const c = later() || await (making ||= L.createCrate(LATER).finally(() => { making = null; })), ok = await L.addToCrate(c, id); ui.toast(ok ? 'Steht auf „Noch hören“' : 'Steht schon auf „Noch hören“'); return ok; }
+  async function addLater(id) { const c = later() || await (making ||= L.createCrate(LATER).finally(() => { making = null; })), ok = await L.addToCrate(c, id); ui.toast(ok ? L.listsLate() ? 'Steht auf „Noch hören“. Auf dem anderen Gerät erscheint es, sobald Spotify wieder mitmacht.' : 'Steht auf „Noch hören“' : 'Steht schon auf „Noch hören“'); return ok; }
   async function toggleLater(id) { const c = later(), a = await L.meta(id), x = c && L.crateAlbums(c).find(y => L.sameAlbum(y, a)); if (x) { await L.removeFromCrate(c, x.id); ui.toast('Von „Noch hören“ genommen'); } else await addLater(id); render(true); }
   /** Gehört heißt: in den letzten 60 Tagen mindestens vier Stücke oder die Hälfte davon */
   const heardOf = as => { const m = new Map(), from = Date.now() - 60 * 864e5; H.hist.list.filter(x => x.t > from && x.album?.name).forEach(x => { const k = bare(x.artists[0]?.name || '') + '|' + bare(x.album.name); (m.get(k) || m.set(k, new Set()).get(k)).add(x.name); }); return as.filter(a => (m.get(bare(a.artists[0]?.name || '') + '|' + bare(a.name))?.size || 0) >= Math.min(4, Math.ceil((a.total || 8) / 2))); };

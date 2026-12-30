@@ -10,7 +10,7 @@ for A in arm64 x86_64; do swiftc -O -swift-version 5 -target $A-apple-macos14.0 
 lipo -create "$TMP/arm64" "$TMP/x86_64" -output "$APP/Contents/MacOS/Plattenkiste"; rm "$TMP/arm64" "$TMP/x86_64"
 VER=$(plutil -extract version raw version.json); BUILD=$(plutil -extract build raw version.json)
 cp -R index.html version.json style.css sw.js manifest.webmanifest js icons data lib "$APP/Contents/Resources/web/"
-rm -rf "$APP/Contents/Resources/web/data/s" "$APP/Contents/Resources/web/data/logo" # Nummern-Verzeichnis kommt aus dem Netz
+rm -rf "$APP/Contents/Resources/web/data/s" "$APP/Contents/Resources/web/data/g" "$APP/Contents/Resources/web/data/logo" # Nummern-Verzeichnis kommt aus dem Netz
 cp native/AppIcon.icns "$APP/Contents/Resources/"
 cp native/icon-512.png "$APP/Contents/Resources/web/icons/icon-512.png"  # Mac: rotes Logo, iPhone: weißes
 cat > "$APP/Contents/Info.plist" <<P

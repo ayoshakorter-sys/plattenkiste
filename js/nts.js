@@ -1,5 +1,6 @@
 // Archiv von NTS: rund 90.000 Sendungen mit Titellisten, offen über die Schnittstelle von nts.live. Der Ton liegt bei SoundCloud.
 import { sauber } from './sender.js';
+import { who } from './shard.js';
 const API = 'https://www.nts.live/api/v2', memo = new Map(), MON = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 async function hole(path, ttl = 6e5) {
   const c = memo.get(path); if (c && Date.now() - c.t < ttl) return c.p;
@@ -26,3 +27,17 @@ export const sendung = async a => { const d = await hole('/shows/' + encodeURICo
 export const folgen = async (a, off) => (await hole(`/shows/${encodeURIComponent(a)}/episodes?offset=${off}&limit=12`)).results.map(ausFolge);
 const zahlOder = (...l) => l.find(x => Number.isFinite(x));
 export const folge = async (a, e) => { const d = await hole(`/shows/${encodeURIComponent(a)}/episodes/${encodeURIComponent(e)}`, 36e5), f = ausFolge(d); f.t = (d.embeds?.tracklist?.results || []).filter(t => t.title).map(t => { const at = zahlOder(t.offset, t.offset_estimate); return { artist: sauber(t.artist), title: sauber(t.title), isrc: t.isrc_id || '', at: at ?? null, etwa: !Number.isFinite(t.offset) }; }); if (f.t.every(t => t.at !== null)) f.t.sort((x, y) => x.at - y.at); return f; };
+
+// ---------- Sendungen von Künstlern ----------
+// data/nts.json nennt alle Sendungen. Verglichen wird auf dem Gerät, die Namen eigener Künstler gehen dafür nirgendwohin.
+const GAST = /\s+w\/\s*|\s+with\s+|\s+feat\.?\s+/i, TEIL = /\s*(?:,|&|\+|\/|\band\b|\bund\b|\bb2b\b|\bx\b|\bvs\.?\s)\s*/i, REST = /\s+(?:radio|show|and friends|& friends|and guests|& guests|takeover|residency|mix|live|dj set|special|guest mix)$/i, NUR = /^(guests?|friends|special guests?|live|dj|various|tba)$/i;
+/** Wer eine Sendung macht, nach ihrem Namen: „Nightwind w/ Legowelt“ ist von Legowelt, „Moxie“ von Moxie */
+export function macher(name, streng) { // streng: „Elements: Air“ meint nicht die Band Air
+  const [vorn, ...gast] = String(name || '').replace(/\s*\((?:r|repeat|live|part \d+)\)/gi, '').split(GAST), echt = gast.filter(g => !NUR.test(g.trim())), roh = echt.length ? echt : streng ? [vorn] : vorn.split(/\s*[:|–—]\s+|\s+-\s+|\s+presents?:?\s+|\s+by\s+/i), s = new Set();
+  for (let t of roh) { t = t.trim(); for (let i = 0; i < 2; i++) t = t.replace(REST, ''); for (const x of [t, ...t.split(TEIL)]) { const y = x.replace(REST, '').trim(); if (y.length > 1 && !NUR.test(y)) s.add(who(y)); } } return s;
+}
+let verz; const verzeichnis = () => verz ||= fetch('data/nts.json').then(r => { if (!r.ok) throw new Error('Das NTS-Verzeichnis lädt gerade nicht.'); return r.json(); }).then(({ l }) => { const m = new Map(); for (const [a, n, b] of l) { const x = { a, n, b: b ? 'https://media.ntslive.co.uk/resize/400x400/' + b : '', g: [] }; for (const k of macher(n)) m.has(k) ? m.get(k).push(x) : m.set(k, [x]); } return m; }).catch(e => { verz = null; throw e; });
+/** Eigene Sendungen dieser Künstler: [{ a, n, b, von }], jede nur einmal */
+export async function vonKuenstlern(namen) { const m = await verzeichnis(), out = new Map(); for (const n of namen) for (const x of m.get(who(n)) || []) if (!out.has(x.a)) out.set(x.a, { ...x, von: n }); return [...out.values()]; }
+/** Einzelne Folgen, in denen jemand zu Gast war oder selbst auflegt */
+export async function gastspiele(name, ohne = []) { const k = who(name), { l } = await folgenSuche(name); return l.filter(f => f.e && !ohne.includes(f.a) && macher(f.n.replace(/\s*[-–]?\s*\d{1,2}(st|nd|rd|th)?\s+\w+\s+\d{4}$/i, ''), k.length < 5).has(k)); }

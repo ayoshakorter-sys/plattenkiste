@@ -16,8 +16,11 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/spotify.js`: Login (PKCE) und Web API
 - `js/library.js`: Mediathek, Cache, Crates (private Playlists mit 📦 im Namen)
 - `js/genres.js`: Genres, Subgenres und Herkunft (Wikidata, MusicBrainz, Apple Musik, eigene)
+- `js/stile.js`, `data/g/`: Stile je Künstler (Cumbia, Kompa, Dub Techno …) aus dem monatlichen Datensatz von Discogs (CC0, https://data.discogs.com). Halbjährlich von Hand bauen, der Aufruf steht oben in `tools/build-stile.mjs`; danach in `js/stile.js` den Namen `stile2` hochzählen, damit alle Geräte neu nachschlagen. Liegt nur im Netz, nicht in der Mac-App
+- `data/nts.json`: alle Sendungen von NTS, montags mit `tools/build-nts.mjs` erneuert. Welche davon zu den eigenen Künstlern gehören, entscheidet das Gerät
 - `js/player.js`: Wiedergabe (Web Playback SDK am Mac, Fernsteuerung der Spotify-App am iPhone)
 - `js/import.js`: Import aus Apple Musik (Mac-App oder XML-Datei). Nachgeschlagen wird im Nummern-Verzeichnis, höchstens 20 Alben am Tag bei Spotify
+- Abgleich: Alben und Playlists zählen bei Spotify getrennt. Playlists (Crates, ⭐-Listen) fragt `doSync()` höchstens alle 3 Minuten ab, im Hintergrund alle 30. Ist ihr Kontingent leer (`knapp()` in `js/spotify.js`), laufen die Alben weiter, der Verlauf wartet, und die Crate-Seite nennt den nächsten Versuch
 - `js/smart.js`: Smarte Crates (private Playlists mit ✨, Regeln stehen in der Beschreibung)
 - `js/queue.js`: eigene, sortierbare Warteschlange (am iPhone direkt die von Spotify). Wer etwas Neues startet, wird gefragt, ob sie geleert oder behalten werden soll
 - `js/labels.js`: Label-Seiten und gefolgte Labels (private Playlist `⭐ Labels`)
@@ -50,8 +53,8 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - Offline: die Crate `📦 Offline`. Die App lädt keine Musik, das darf nur Spotify. Der Nutzer stellt diese Playlist einmal in der Spotify-App auf „Herunterladen“
 - `js/discover.js`: Neuerscheinungen und Playlist-Vorschläge (ListenBrainz)
 - `js/neu.js`: Punkt bei Künstlern und Labels für Neues, das noch nicht geöffnet, gehört oder gespeichert wurde, und die Zahl an den Neuerscheinungen
-- `js/press.js`, `data/reviews.json`: besprochene Alben mit Bewertung, kurzem Anreißer und Link (Pitchfork, Musikexpress, Resident Advisor, Bandcamp Daily, ByteFM), gebaut mit `node tools/build-reviews.mjs`
-- `js/lists.js`, `data/listen.json`: „Best of“-Listen des Jahres (Pitchfork, Bandcamp Daily, Resident Advisor, Musikexpress), sichtbar vom 15. November bis 15. Januar, gebaut mit `tools/build-lists.mjs`
+- `js/press.js`, `data/reviews.json`: besprochene Alben mit Bewertung, kurzem Anreißer und Link (Pitchfork, Musikexpress, The Needle Drop, Mixmag, Resident Advisor, Bandcamp Daily, ByteFM), gebaut mit `node tools/build-reviews.mjs`
+- `js/lists.js`, `data/listen.json`: „Best of“-Listen des Jahres (Pitchfork, Bandcamp Daily, Resident Advisor, Musikexpress, Mixmag, The Needle Drop) und „Songs des Jahres“ (Musikexpress, Mixmag), sichtbar vom 15. November bis 15. Januar, gebaut mit `tools/build-lists.mjs`
 - `js/stoebern.js`: Kiste durchblättern, Zeitmaschine, Dir fehlt, Mitwirkende, KEXP, Songtexte, Rückblick, „Noch hören“ (Crate `📦 Noch hören`)
 - `js/credits.js` (Mitwirkende und Samples, MusicBrainz), `js/lyrics.js` (Songtexte, LRCLIB), `js/kexp.js` (Radio-Playlist, KEXP), `js/needle.js` (Reinhören)
 - Radio: `js/sender.js` (Senderliste `data/sender.json`, gemerkte Sender in der Playlist `⭐ Radio`, weltweite Suche, laufender Titel), `js/nts.js` (NTS-Archiv), `js/funk.js` (Ton: Live über ein eigenes Tonelement, Archiv über den eingebetteten SoundCloud-Player), `js/funkhaus.js` (Seiten), `js/titelfund.js` (Radiotitel auf Spotify finden). Die Liste entsteht mit `node tools/build-sender.mjs <radios.json>` aus „Worldwide Radios“ und nimmt nur Sender auf, die wirklich Ton liefern

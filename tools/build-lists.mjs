@@ -4,7 +4,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { bare } from '../js/shard.js';
 import { canon, allGenres } from '../js/genres.js';
-import { sleep, get, text, short, items, day, tag, walk, clean, alike, near, who, ask, musicbrainz } from './lib.mjs';
+import { sleep, get, text, short, items, day, tag, walk, clean, alike, near, who, ask, musicbrainz, mixmag } from './lib.mjs';
 
 const now = new Date(process.env.NOW || Date.now()), Y = now.getMonth() < 6 ? now.getFullYear() - 1 : now.getFullYear(), FILE = new URL('../data/listen.json', import.meta.url);
 if (![10, 11, 0].includes(now.getMonth()) && !process.env.NOW) { console.log('Gerade keine Zeit für Bestenlisten'); process.exit(); }
@@ -83,15 +83,38 @@ const SOURCES = {
     }
     return out;
   },
+  /** Mixmag: alle Monate zusammen sind die Auswahl des Jahres */
+  async mm() { const p = await mixmag('alben', Y); return [{ s: 'mm', u: p.length ? `https://mixmag.net/feature/best-dance-electronic-rap-albums-eps-mixtapes-${Y}` : '', t: 'Die besten Alben', g: '', l: p.flatMap(x => x.l) }]; },
+  /** The Needle Drop: die „Loved List“, alles ab 8 von 10 Punkten */
+  async nd() {
+    const u = `https://theneedledrop.com/loved-list/${Y}/`, h = await get(u), b = h.match(/8\/10\+ Albums[\s\S]*?<\/h3>\s*<p>([\s\S]*?)<\/p>/)?.[1] || '';
+    return [{ s: 'nd', u, t: 'Ab 8 von 10 Punkten', g: '', l: b.split(/<br\s*\/?>/).map(z => text(z).match(/^(.+?)\s+[-–—]\s+(.+)$/)).filter(Boolean).map(m => ({ artist: m[1], title: m[2], x: '' })) }];
+  },
+};
+/** Songs des Jahres: eigene Listen, weil hier einzelne Titel stehen und keine Alben */
+const SONGS = {
+  async me() {
+    const urls = new Set((prev.songs || []).filter(x => x.s === 'me').map(x => x.u)), out = [];
+    for (const p of ['tag/jahresrueckblick/', 'feed/', 'tag/jahresbestenliste/']) { const h = await get('https://www.musikexpress.de/' + p).catch(() => ''); for (const m of h.matchAll(/https:\/\/www\.musikexpress\.de\/[\w-]+\//g)) if (new RegExp(`beste-(songs|lieder)-(des-jahres-)?${Y}`).test(m[0])) urls.add(m[0]); }
+    if (Y === 2026) urls.add('https://www.musikexpress.de/beste-songs-2026-jahresbestenliste-3273263/');
+    for (const u of [...urls].slice(0, 3)) {
+      await sleep(2000); const h = await get(u).catch(() => ''), l = [];
+      for (const [m, rest] of entries(h, /<(?:h[23]|p)[^>]*>\s*(\d{1,3}\.\s[\s\S]*?)<\/(?:h[23]|p)>/g)) { const v = text(m[1]).match(/^(\d+)\.\s*(.{1,90}?)\s+[–—-]\s+(.{1,90})$/); if (v && !l.some(e => e.n === +v[1])) l.push({ artist: v[2], title: v[3], n: +v[1], x: /^<h/.test(m[0]) ? short(paras(rest)[0] || '') : '' }); }
+      out.push({ s: 'me', u, t: 'Die besten Songs', l: l.sort((a, b) => a.n - b.n) });
+    }
+    return out;
+  },
+  async mm() { const p = await mixmag('titel', Y); return [{ s: 'mm', u: p.length ? `https://mixmag.net/feature/best-dance-electronic-club-tracks-${Y}` : '', t: 'Die besten Tracks', l: p.flatMap(x => x.l.map(({ artist, title, x: t }) => ({ artist, title, x: t }))) }]; },
 };
 const only = process.env.ONLY?.split(','), found = await Promise.all(Object.entries(SOURCES).filter(([s]) => !only || only.includes(s)).map(([s, f]) => f().catch(e => (console.warn(s, 'übersprungen:', e.message), []))));
 // Was eine Quelle gerade nicht hergibt, bleibt aus dem letzten Lauf stehen
 const fresh = found.flat().filter(x => x.l.length > 5), lists = [...prev.lists.filter(x => !fresh.some(y => y.u === x.u)).map(x => ({ ...x, keep: true })), ...fresh];
 lists.forEach(x => console.log(x.s, x.t, x.keep ? '(vom letzten Mal)' : x.l.length + ' Alben, mit Text ' + x.l.filter(e => e.x).length + ', mit Bild ' + x.l.filter(e => e.img).length));
-if (process.env.DRY) { console.log(JSON.stringify(fresh.map(x => [x.t, x.l[0], x.l.at(-1)]), null, 1)); process.exit(); }
+if (process.env.DRY) { for (const [k, f] of Object.entries(SONGS)) if (!only || only.includes(k)) (await f()).forEach(x => console.log('Songs', k, x.l.length, JSON.stringify([x.l[0], x.l.at(-1)]))); console.log(JSON.stringify(fresh.map(x => [x.t, x.l[0], x.l.at(-1)]), null, 1)); process.exit(); }
 
 const key = (a, t) => bare(a.split(/ [&/+] |, /)[0]) + '|' + bare(clean(t).replace(/\$/g, 's')), by = new Map();
-lists.sort((a, b) => ['pf', 'bc', 'ra', 'me'].indexOf(a.s) - ['pf', 'bc', 'ra', 'me'].indexOf(b.s) || !!a.g - !!b.g || (a.t === 'Die besten Alben' ? -1 : b.t === 'Die besten Alben' ? 1 : a.t.localeCompare(b.t)));
+const ORD = ['pf', 'bc', 'ra', 'me', 'mm', 'nd'];
+lists.sort((a, b) => ORD.indexOf(a.s) - ORD.indexOf(b.s) || !!a.g - !!b.g || (a.t === 'Die besten Alben' ? -1 : b.t === 'Die besten Alben' ? 1 : a.t.localeCompare(b.t)));
 const known = new Map(prev.l.map(a => [key(a.artist, a.title), a]));
 lists.forEach((x, i) => {
   const l = x.keep ? prev.l.flatMap(a => a.r.filter(r => prev.lists[r.l]?.u === x.u).map(r => ({ artist: a.artist, title: a.title, n: r.n, x: r.x }))) : x.l;
@@ -100,18 +123,26 @@ lists.forEach((x, i) => {
     a.ap ||= e.ap; a.spx ||= e.sp; a.w ||= e.w; a.alt ||= e.img; if (!a.r.some(r => r.l === i)) a.r.push({ l: i, ...(e.n && { n: e.n }), p: k, x: e.x });
   });
 });
+// Songs des Jahres: Reihenfolge des Magazins, dazu ein Cover von Apple. Gefunden wird der Titel auf Spotify erst beim Antippen in der App.
+const skey = e => bare(e.artist) + '|' + bare(e.title), kannte = new Map((prev.songs || []).flatMap(x => x.l.map(e => [skey(e), e]))), neueSongs = (await Promise.all(Object.entries(SONGS).filter(([s]) => !only || only.includes(s)).map(([s, f]) => f().catch(e => (console.warn('Songs', s, 'übersprungen:', e.message), []))))).flat().filter(x => x.u && x.l.length > 5);
+const songs = [...neueSongs, ...(prev.songs || []).filter(x => !neueSongs.some(y => y.u === x.u))]; songs.forEach(x => { x.l = x.l.map(e => { const o = kannte.get(skey(e)); return { ...e, ...(o?.img && { img: o.img }), ...(o?.k && { k: o.k }) }; }); });
 const all = [...by.values()], KNOWN = new Set(allGenres()), art = m => m.artworkUrl100?.replace('100x100', '600x600');
 const take = (a, m) => { a.id = 'ap' + m.collectionId; a.img = art(m) || a.alt; a.rel = day(m.releaseDate); a.tn = m.trackCount; const g = (m.primaryGenreName || '').split('/').map(canon).filter(t => KNOWN.has(t)); if (g.length && !a.g) a.g = g.slice(0, 2); };
 // Nummern, die Pitchfork gleich mitliefert: 150 auf einmal nachsehen
 const open = all.filter(a => !a.id && a.ap); for (let i = 0; i < open.length; i += 150) { const part = open.slice(i, i + 150); for (const country of ['DE', 'US']) { const need = part.filter(a => !a.id); if (!need.length) break; await sleep(3000); const r = (await get('https://itunes.apple.com/lookup?' + new URLSearchParams({ id: need.map(a => a.ap).join(), country, lang: 'en_us' }), true).catch(e => (console.warn(e.message), {}))).results || []; need.forEach(a => { const m = r.find(x => String(x.collectionId) === a.ap); if (m) take(a, m); }); } }
 let asked = 0, broke = 0; const MAX = +(process.env.MAX || 260);
 const pick = (l, a) => l.filter(x => x.collectionName && alike(x.collectionName, a.title) && who(x.artistName, a.artist)).sort((x, y) => (bare(clean(y.collectionName)) === bare(clean(a.title))) - (bare(clean(x.collectionName)) === bare(clean(a.title))) || y.trackCount - x.trackCount)[0];
-const write = () => { const l = all.map(({ ap, alt, spx, tn, ...a }) => ({ ...a, ...(spx && !a.sp && { sp: [spx, tn || 0] }), img: a.img || alt || '', r: a.r })); return writeFile(FILE, JSON.stringify({ y: Y, t: new Date().toISOString(), lists: lists.map(({ l, keep, ...x }) => ({ ...x, c: all.filter(a => a.r.some(r => lists[r.l].u === x.u)).length })), l })); };
+const write = () => { const l = all.map(({ ap, alt, spx, tn, ...a }) => ({ ...a, ...(spx && !a.sp && { sp: [spx, tn || 0] }), img: a.img || alt || '', r: a.r })); return writeFile(FILE, JSON.stringify({ y: Y, t: new Date().toISOString(), songs, lists: lists.map(({ l, keep, ...x }) => ({ ...x, c: all.filter(a => a.r.some(r => lists[r.l].u === x.u)).length })), l })); };
 for (const a of all.sort((x, y) => (x.n || 0) - (y.n || 0) || y.r.length - x.r.length)) {
   if (a.id || (a.n || 0) > 3 || asked >= MAX || broke > 3) continue;
   try { asked++; const m = pick(await ask({ term: a.artist + ' ' + clean(a.title), limit: 10, lang: 'en_us' }), a); if (m) take(a, m); else { await musicbrainz(a); a.img ||= a.alt; } if (a.id) delete a.n; else a.n = (a.n || 0) + 1; }
   catch (e) { broke++; console.warn('Apple:', e.message); }
   if (asked % 25 === 0) { console.log('  nachgesehen:', asked); await write(); }
+}
+let lied = 0; for (const e of songs.flatMap(x => x.l)) {
+  if (e.img || (e.k || 0) > 2 || lied >= +(process.env.SONGS || 40) || broke > 3) continue;
+  try { lied++; const t = clean(e.title).replace(/\s+(feat|ft)\.? .*$/i, ''), m = (await ask({ entity: 'song', term: e.artist.replace(/\s+(feat|ft)\.? .*$/i, '') + ' ' + t, limit: 10, lang: 'en_us' })).find(x => near(clean(x.trackName || ''), t) && who(x.artistName, e.artist.replace(/\s+(feat|ft)\.? .*$/i, ''))); if (m) { e.img = art(m); delete e.k; } else e.k = (e.k || 0) + 1; } catch (x) { broke++; console.warn('Apple:', x.message); }
+  if (lied % 20 === 0) await write();
 }
 all.sort((x, y) => y.r.length - x.r.length || x.r[0].l - y.r[0].l || x.r[0].p - y.r[0].p); await write();
 console.log('Fertig:', lists.length, 'Listen,', all.length, 'Alben,', all.filter(a => a.id).length, 'gefunden,', all.filter(a => a.r.length > 1).length, 'mehrfach genannt');

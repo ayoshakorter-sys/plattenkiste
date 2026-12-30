@@ -3,7 +3,7 @@ import { bare } from './shard.js';
 import { db } from './util.js';
 
 const LIVE = 'https://raw.githubusercontent.com/ayoshakorter-sys/plattenkiste/main/data/reviews.json', HOUR = 36e5;
-export const SRC = { pf: 'Pitchfork', me: 'Musikexpress', ra: 'Resident Advisor', bc: 'Bandcamp Daily', bf: 'ByteFM' };
+export const SRC = { pf: 'Pitchfork', me: 'Musikexpress', ra: 'Resident Advisor', bc: 'Bandcamp Daily', bf: 'ByteFM', mm: 'Mixmag', nd: 'The Needle Drop' };
 export const press = { t: '', at: 0, l: [] };
 const plain = t => bare(String(t).replace(/\$/g, 's').replace(/\s+(EP|LP)$/i, '')), key = (a, t) => plain(a) + '|' + plain(t);
 let byKey = new Map(), byId = new Map(), busy = false;
@@ -30,6 +30,6 @@ const days = (a, b) => (new Date(a) - new Date(b)) / (24 * HOUR);
     Pitchfork schreibt mehr als alle anderen zusammen, deshalb bekommt jedes Magazin zuerst ein paar Plätze. */
 export function picks(n = 12) {
   const l = press.l.filter(x => { const d = newest(x); return x.id && x.img && worth(x) > 0.6 && days(Date.now(), d) < 90 && !(x.rel && days(d, x.rel) > 240); }).sort((a, b) => newest(b).localeCompare(newest(a)) || worth(b) - worth(a));
-  const got = new Set(); Object.keys(SRC).forEach(s => l.filter(x => x.r.some(r => r.s === s)).slice(0, Math.floor(n / 5)).forEach(x => got.add(x)));
+  const got = new Set(); Object.keys(SRC).forEach(s => l.filter(x => x.r.some(r => r.s === s)).slice(0, Math.max(1, Math.floor(n / Object.keys(SRC).length))).forEach(x => got.add(x)));
   for (const x of l) { if (got.size >= n) break; got.add(x); } return l.filter(x => got.has(x)).slice(0, n);
 }

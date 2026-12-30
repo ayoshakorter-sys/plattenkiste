@@ -30,3 +30,16 @@ export async function siteLogo(site, key) {
   for (const x of l.slice(0, 2)) { let u; try { u = new URL(x.u.replace(/&amp;|&#0?38;/g, '&'), r.url).href.replace(/^http:/, 'https:'); } catch { continue; } const t = await fetch(u, { method: 'HEAD', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10000) }).catch(() => null); if (t?.ok && /^image\//.test(t.headers.get('content-type') || '')) return u; }
   return '';
 }
+
+const MM = 'https://mixmag.net/feature/', MONATE = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+/** Mixmags Auswahl des Jahres („alben“ oder „titel“): Startseite der Reihe, dahinter je Monat eine Seite. kennt(u): dieser Monat ist schon gelesen */
+export async function mixmag(art, y, kennt = () => false) {
+  const out = []; let u = MM + (art === 'alben' ? `best-dance-electronic-rap-albums-eps-mixtapes-${y}` : `best-dance-electronic-club-tracks-${y}`), h = await get(u).catch(e => { if (/^404/.test(e.message)) return ''; throw e; }); const next = x => x.match(/href="(https:\/\/mixmag\.net\/feature\/[^"]+)" id="js-next"/)?.[1]?.split('?')[0];
+  for (let i = 0; i < 13 && h; i++) {
+    u = next(h); const m = u && MONATE.findIndex(n => u.endsWith('-' + n)); if (!u || m < 0 || !u.includes('-' + y) || out.some(x => x.u === u)) break; if (i > 1 && kennt(u)) break; // die beiden neuesten Monate immer, sie wachsen noch
+    await sleep(6000); h = await get(u).catch(e => (console.warn('Mixmag:', e.message), '')); const t = [...h.matchAll(/<h3 class="sub-title[^>]*>([\s\S]*?)<\/h3>/g)], l = [];
+    t.forEach((x, k) => { const v = text(x[1]).match(/^(.+?)\s+[‘'“"](.+)[’'”"](?:\s*\(([^()]*(?:\([^()]*\))?[^()]*)\))?$/), rest = h.slice(x.index + x[0].length, t[k + 1]?.index ?? x.index + 6000); if (v) l.push({ artist: v[1], title: v[2], x: short(tag(rest, 'p')), w: rest.match(/https:\/\/[\w-]+\.bandcamp\.com\/(?:album|track)\/[\w-]+/)?.[0], ap: rest.match(/music\.apple\.com\/\w+\/album\/(?:[^/"]+\/)?(\d+)/)?.[1] }); });
+    const ende = new Date(Date.UTC(y, m + 1, 0)), jetzt = new Date(); out.push({ u, d: day(ende > jetzt ? jetzt : ende), l });
+  }
+  return out;
+}

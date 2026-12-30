@@ -49,13 +49,13 @@ export async function connectDiscogs(token) {
 }
 export async function disconnectDiscogs() { localStorage.removeItem(TOKEN); own.user = ''; own.discogs = []; own.t = 0; index(); await persist(); }
 export async function syncDiscogs(onUpdate, force) {
-  if (!connected() || own.busy || (!force && own.t > Date.now() - 6 * 36e5)) return;
+  if (!connected() || own.busy || (!force && own.t > Date.now() - 6 * 36e5 && own.discogs.every(d => d.g))) return;
   own.busy = 'Lade Discogs …'; onUpdate();
   try {
     const out = [], old = new Map(own.discogs.map(d => [d.id, d]));
     for (let p = 1; ; p++) {
       const r = await dg(`/users/${encodeURIComponent(own.user)}/collection/folders/0/releases?per_page=100&page=${p}&sort=added&sort_order=desc`);
-      r.releases.forEach(x => { const b = x.basic_information; out.push({ id: x.id, artist: b.artists?.[0]?.name.replace(/\s\(\d+\)$/, '') || '', title: b.title, year: b.year || 0, img: b.cover_image || b.thumb || '', label: b.labels?.[0]?.name || '', kinds: kindsOf(b.formats), format: b.formats?.[0]?.name || '', ...(old.get(x.id)?.hit ? { st: old.get(x.id).st, hit: old.get(x.id).hit } : old.get(x.id)?.st === 'none' && { st: 'none' }) }); });
+      r.releases.forEach(x => { const b = x.basic_information; out.push({ id: x.id, artist: b.artists?.[0]?.name.replace(/\s\(\d+\)$/, '') || '', title: b.title, year: b.year || 0, img: b.cover_image || b.thumb || '', label: b.labels?.[0]?.name || '', kinds: kindsOf(b.formats), format: b.formats?.[0]?.name || '', at: x.date_added || '', g: [...(b.styles || []), ...(b.genres || [])].slice(0, 8), ...(old.get(x.id)?.hit ? { st: old.get(x.id).st, hit: old.get(x.id).hit } : old.get(x.id)?.st === 'none' && { st: 'none' }) }); });
       own.busy = `Lade Discogs: ${out.length} von ${r.pagination.items}`; onUpdate();
       if (p >= r.pagination.pages) break;
       await sleep(1000);
@@ -80,9 +80,9 @@ export const addable = kind => [...new Map(missing().filter(d => d.hit && (!kind
 export async function addRecords(kind, onStep) { const l = addable(kind).reverse(); await putAll(l, async (_, n) => onStep(n, l.length)); return l.length; }
 export async function searchDiscogs(artist, title, format) {
   const r = await dg('/database/search?' + new URLSearchParams({ type: 'release', artist, release_title: title, ...(format && { format }), per_page: 30 }));
-  return r.results.map(x => ({ id: x.id, title: x.title, year: x.year || '', country: x.country || '', label: x.label?.[0] || '', cat: x.catno || '', img: x.thumb || '', formats: x.format || [], kinds: kindsOf(x.format), master: x.master_id || 0, have: x.community?.have || 0 }));
+  return r.results.map(x => ({ id: x.id, title: x.title, year: x.year || '', country: x.country || '', label: x.label?.[0] || '', cat: x.catno || '', g: [...(x.style || []), ...(x.genre || [])], img: x.thumb || '', formats: x.format || [], kinds: kindsOf(x.format), master: x.master_id || 0, have: x.community?.have || 0 }));
 }
-const rowOf = x => ({ id: x.id, artist: (x.title.split(' - ')[0] || '').replace(/\s\(\d+\)$/, '').replace(/\*$/, ''), title: x.title.split(' - ').slice(1).join(' - ') || x.title, year: x.year || '', country: x.country || '', label: x.label?.[0] || '', cat: x.catno || '', img: x.cover_image || x.thumb || '', formats: x.format || [], kinds: kindsOf(x.format), master: x.master_id || 0 });
+const rowOf = x => ({ id: x.id, artist: (x.title.split(' - ')[0] || '').replace(/\s\(\d+\)$/, '').replace(/\*$/, ''), title: x.title.split(' - ').slice(1).join(' - ') || x.title, year: x.year || '', country: x.country || '', label: x.label?.[0] || '', cat: x.catno || '', g: [...(x.style || []), ...(x.genre || [])], img: x.cover_image || x.thumb || '', formats: x.format || [], kinds: kindsOf(x.format), master: x.master_id || 0 });
 /** Freie Suche nach Strichcode oder Worten (Titel, Künstler, Katalognummer) */
 export const discogsCode = async code => (await dg('/database/search?' + new URLSearchParams({ type: 'release', barcode: code, per_page: 10 }))).results.map(rowOf);
 /** Suche nach Katalognummer, in der üblichen Schreibweise und am Stück */
@@ -121,7 +121,7 @@ export async function discogsLabel(id) {
 export async function addDiscogs(x, a, want) {
   await dg(want ? `/users/${encodeURIComponent(own.user)}/wants/${x.id}` : `/users/${encodeURIComponent(own.user)}/collection/folders/1/releases/${x.id}`, want ? 'PUT' : 'POST');
   if (want) return;
-  own.discogs.unshift({ id: x.id, artist: a.artists[0].name, title: a.name, year: +x.year || a.year, img: a.img, label: x.label, kinds: x.kinds, format: x.formats[0] || '' });
+  own.discogs.unshift({ id: x.id, artist: a.artists[0].name, title: a.name, year: +x.year || a.year, img: a.img, label: x.label, kinds: x.kinds, format: x.formats[0] || '', at: new Date().toISOString(), g: x.g || [] });
   index(); await persist();
 }
 
