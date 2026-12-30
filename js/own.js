@@ -1,7 +1,7 @@
 // Was besitze ich wirklich? Discogs-Sammlung, lokale Dateien und eigene Markierungen, abgeglichen mit den Spotify-Alben.
 import { IS_APP } from './config.js';
 import { drip, findAll, putAll } from './import.js';
-import { ownedBy } from './library.js';
+import { ownedBy, dateiZu } from './library.js';
 import { twin, who } from './shard.js';
 import { eigen, setzeDateien } from './eigen.js';
 import { db, sleep } from './util.js';
@@ -14,7 +14,7 @@ let map = new Map();
 const key = (artist, album) => who(artist) + '|' + twin(album);
 const persist = () => db.set('own', { user: own.user, discogs: own.discogs, wants: own.wants, files: own.files, marks: own.marks, dirs: own.dirs, t: own.t, wt: own.wt });
 /** Eigene Alben aus js/eigen.js; ältere Mac-Apps und Sicherungen kennen nur own.files */
-export const dateien = () => eigen.alben.length ? eigen.alben.map(a => ({ artist: a.artists[0].name, album: a.name, ext: a.ext, n: a.total, year: a.year, id: a.id, at: a.added, path: (a.tracks[0].wo.f || '').split('/').slice(0, -1).join('/') })) : own.files;
+export const dateien = () => eigen.alben.length ? eigen.alben.map(a => ({ artist: a.wer, album: a.name, ext: a.ext, n: a.total, year: a.year, id: a.id, at: a.added, path: (a.tracks[0].wo.f || '').split('/').slice(0, -1).join('/') })) : own.files;
 export function index() {
   map = new Map();
   const add = (k, kind, x) => { const o = map.get(k) || {}; o[kind] = x; map.set(k, o); };
@@ -27,7 +27,7 @@ export const restoreMarks = async m => { Object.assign(own.marks, m || {}); awai
 /** { vinyl: Discogs-Eintrag | true, file: {...} } */
 export function has(a) {
   const o = {}; a.artists.forEach(x => Object.assign(o, map.get(key(x.name, a.name)))); if (a.type === 'compilation') Object.assign(o, map.get(key('Various Artists', a.name)));
-  Object.entries(own.marks[a.id] || {}).forEach(([k, v]) => { if (v) o[k] ||= true; else delete o[k]; });
+  const d = a.eigen ? a : dateiZu(a); if (d) o.file ||= { ext: d.ext, id: d.id }; Object.entries(own.marks[a.id] || {}).forEach(([k, v]) => { if (v) o[k] ||= true; else delete o[k]; });
   return o;
 }
 export const badge = (k, x) => k === 'file' && x?.ext ? x.ext.toUpperCase() : KINDS[k];
@@ -143,7 +143,7 @@ export async function addDiscogs(x, a, want) {
 export async function scanFiles(pick, onUpdate) {
   if (!IS_APP) throw new Error('Ordner lesen kann nur die Mac-App.');
   if (own.busy) return;
-  window.pkScan = (n, t) => { own.busy = `Lese Dateien: ${n} von ${t}`; onUpdate(); };
+  window.pkScan = (n, t) => { own.busy = t ? `Lese die Angaben: ${n} von ${t} Titeln` : `Suche Musik: ${n} Titel gefunden`; onUpdate(); };
   own.busy = 'Suche Musikdateien …'; onUpdate();
   try {
     const r = await window.webkit.messageHandlers.pk.postMessage({ cmd: 'scan', pick });
@@ -151,6 +151,7 @@ export async function scanFiles(pick, onUpdate) {
     await nimm(r); return dateien().length;
   } finally { own.busy = ''; onUpdate(); }
 }
-export async function nimm(r) { own.dirs = r.dirs; if (r.rows) { own.files = []; await setzeDateien(r.rows); } else own.files = r.albums; index(); await persist(); }
+/** gewollt: selbst hereingezogen, kommt ohne Nachfrage in die Mediathek */
+export async function nimm(r, gewollt) { own.dirs = r.dirs; if (r.rows) { own.files = []; await setzeDateien(r.rows, gewollt); } else own.files = r.albums; index(); await persist(); }
 export const reveal = path => window.webkit.messageHandlers.pk.postMessage({ cmd: 'reveal', path });
 export async function forgetFiles() { own.files = []; await setzeDateien([]); own.dirs = []; index(); await persist(); if (IS_APP) await window.webkit.messageHandlers.pk.postMessage({ cmd: 'unscan' }); }

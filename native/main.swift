@@ -175,8 +175,8 @@ enum Files {
     static var dirs: [String] { get { UserDefaults.standard.stringArray(forKey: "musicDirs") ?? [] } set { UserDefaults.standard.set(newValue, forKey: "musicDirs") } }
     static func allowed(_ u: URL) -> Bool { let p = u.resolvingSymlinksInPath().path; return (dirs + Import.looked).contains { d in let r = URL(fileURLWithPath: d).resolvingSymlinksInPath().path; return p == r || p.hasPrefix(r + "/") } }
     struct Tag: Codable, Sendable {
-        var a = "", b = "", al = "", t = "", g = "", ext = "", at = ""; var n = 0, d = 0, y = 0, ms = 0; var c = false; var m = 0.0
-        func row(_ p: String, _ root: String, _ weg: Bool = false) -> [String: Any] { ["p": p, "root": root, "weg": weg, "a": a, "b": b, "al": al, "t": t, "g": g, "ext": ext, "at": at, "n": n, "d": d, "y": y, "ms": ms, "c": c] }
+        var a = "", b = "", al = "", t = "", g = "", ext = "", at = "", wer: [String] = []; var n = 0, d = 0, y = 0, ms = 0; var c = false; var m = 0.0
+        func row(_ p: String, _ root: String, _ weg: Bool = false) -> [String: Any] { ["p": p, "root": root, "weg": weg, "a": a, "b": b, "al": al, "t": t, "g": g, "ext": ext, "at": at, "n": n, "d": d, "y": y, "ms": ms, "c": c, "wer": wer] }
     }
     static let iso = ISO8601DateFormatter()
     /// „3/12“, „03“ oder die Zahlen aus iTunes-Dateien
@@ -185,7 +185,7 @@ enum Files {
         if let d = try? await i.load(.dataValue), d.count >= 4 { return Int(d[d.startIndex + 2]) << 8 + Int(d[d.startIndex + 3]) }
         return (try? await i.load(.numberValue))?.intValue ?? 0
     }
-    static func read(_ u: URL, _ mod: Double) async -> Tag {
+    static func read(_ u: URL, _ mod: Double, _ pic: Bool? = nil) async -> Tag {
         var t = Tag(); t.ext = u.pathExtension.lowercased(); t.m = mod
         let asset = AVURLAsset(url: u)
         if let d = try? await asset.load(.duration), d.isNumeric { t.ms = Int(d.seconds * 1000) }
@@ -199,6 +199,8 @@ enum Files {
             case "TDRC", "TYER", "©DAY", "DATE", "YEAR", "TYE", "TDRL": if t.y == 0, let r = await s().range(of: #"\b(19|20)\d\d"#, options: .regularExpression) { t.y = Int(await s()[r]) ?? 0 }
             case "TCON", "©GEN", "GENRE", "TCO", "GNRE": let x = await s().replacingOccurrences(of: #"^\(\d+\)(?=.)"#, with: "", options: .regularExpression); if !x.isEmpty, t.g.isEmpty { t.g = x }
             case "APIC", "COVR", "PIC", "METADATA_BLOCK_PICTURE": t.c = true
+            case "ARTISTS", "ALBUMARTISTS", "ALBUM_ARTISTS": for x in await s().components(separatedBy: ";").map({ $0.trimmingCharacters(in: .whitespaces) }) where !x.isEmpty && !t.wer.contains(x) { t.wer.append(x) } // „A meets B“ als einzelne Namen
+            case "TXXX": if let k = (try? await i.load(.extraAttributes))?[.info] as? String, ["ARTISTS", "ALBUMARTISTS"].contains(k.uppercased()) { for x in await s().components(separatedBy: CharacterSet(charactersIn: ";/\0")).map({ $0.trimmingCharacters(in: .whitespaces) }) where !x.isEmpty && !t.wer.contains(x) { t.wer.append(x) } }
             case "TITLE", "TIT2", "©NAM", "TT2": let x = await s(); if !x.isEmpty { t.t = x }
             case "ARTIST", "TPE1", "©ART", "TP1": let x = await s(); if !x.isEmpty { t.a = x }
             case "ALBUM", "TALB", "©ALB", "TAL": let x = await s(); if !x.isEmpty { t.al = x }
@@ -206,12 +208,15 @@ enum Files {
                 if k == .commonKeyArtwork { t.c = true } else if k == .commonKeyTitle, t.t.isEmpty { t.t = await s() } else if k == .commonKeyArtist, t.a.isEmpty { t.a = await s() } else if k == .commonKeyAlbumName, t.al.isEmpty { t.al = await s() }
             }
         }
-        if !t.c { t.c = folderPic(u) != nil }
+        if !t.c { t.c = pic ?? (folderPic(u) != nil) }
         let v = try? u.resourceValues(forKeys: [.addedToDirectoryDateKey, .creationDateKey]); if let d = v?.addedToDirectoryDate ?? v?.creationDate { t.at = iso.string(from: d) }
         return t
     }
     static func folderPic(_ u: URL) -> URL? {
-        let l = ((try? FileManager.default.contentsOfDirectory(at: u.deletingLastPathComponent(), includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []).filter { pics.contains($0.pathExtension.lowercased()) }
+        let l = ((try? FileManager.default.contentsOfDirectory(at: u.deletingLastPathComponent(), includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []); return pick(l)
+    }
+    static func pick(_ all: [URL]) -> URL? {
+        let l = all.filter { pics.contains($0.pathExtension.lowercased()) }
         return l.first { ["cover", "folder", "front", "artwork", "album"].contains($0.deletingPathExtension().lastPathComponent.lowercased()) } ?? (l.count == 1 ? l[0] : nil)
     }
     static func small(_ d: Data) -> Data? {
@@ -233,27 +238,49 @@ enum Files {
         while let u = e?.nextObject() as? URL { if u.lastPathComponent == "@eaDir" || u.lastPathComponent == "#recycle" { e?.skipDescendants(); continue }; if types.contains(u.pathExtension.lowercased()) || also.contains(u.pathExtension.lowercased()) { l.append(u) } }
         return l
     }
-    static func tags(_ files: [(URL, String)], _ known: [String: Tag] = [:], _ progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> [(String, String, Tag)] {
-        var out: [(String, String, Tag)] = [], done = 0; let total = files.count
+    /// Netzlaufwerke antworten auf jeden Ordner einzeln und langsam, darum acht zugleich. Liefert auch die Ordner, in denen ein Cover liegt
+    static func walk(_ dir: String, _ progress: @escaping @Sendable (Int) -> Void) async -> ([URL], Set<String>) {
+        var todo = [URL(fileURLWithPath: dir)], out: [URL] = [], art = Set<String>(), busy = 0
+        await withTaskGroup(of: (URL, [URL], [URL]).self) { g in
+            func next() { while busy < 8, let d = todo.popLast() { busy += 1; g.addTask {
+                let l = (try? FileManager.default.contentsOfDirectory(at: d, includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey], options: .skipsHiddenFiles)) ?? []
+                var dirs: [URL] = [], files: [URL] = []
+                for u in l { let n = u.lastPathComponent, e = u.pathExtension.lowercased(); if types.contains(e) || pics.contains(e) { files.append(u) } else if n != "@eaDir", n != "#recycle", let v = try? u.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]), v.isDirectory == true, v.isPackage != true { dirs.append(u) } }
+                return (d, dirs, files) } } }
+            next()
+            for await (d, dirs, files) in g { busy -= 1; todo += dirs; let m = files.filter { types.contains($0.pathExtension.lowercased()) }; out += m; if !m.isEmpty, pick(files) != nil { art.insert(d.path) }; progress(out.count); next() }
+        }
+        return (out, art)
+    }
+    static func local(_ p: String) -> Bool { (try? URL(fileURLWithPath: p).resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal ?? true }
+    static func tags(_ files: [(URL, String)], _ known: [String: Tag] = [:], _ art: Set<String>? = nil, _ progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }, _ save: (([(String, String, Tag)]) -> Void)? = nil) async -> [(String, String, Tag)] {
+        var out: [(String, String, Tag)] = [], done = 0, neu = 0; let total = files.count
         await withTaskGroup(of: (String, String, Tag).self) { g in
             var i = 0
-            func next() { guard i < total else { return }; let (u, r) = files[i]; i += 1; g.addTask { let m = ((try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970) ?? 0; if var k = known[u.path], k.m == m { if !k.c { k.c = folderPic(u) != nil }; return (u.path, r, k) }; return (u.path, r, await read(u, m)) } }
+            func next() { guard i < total else { return }; let (u, r) = files[i]; i += 1; g.addTask { let m = ((try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970) ?? 0; let pic = art?.contains(u.deletingLastPathComponent().path); if var k = known[u.path], k.m == m { if !k.c { k.c = pic ?? (folderPic(u) != nil) }; return (u.path, r, k) }; return (u.path, r, await read(u, m, pic)) } }
             for _ in 0..<8 { next() }
-            for await t in g { next(); out.append(t); done += 1; if done % 100 == 0 { progress(done, total) } }
+            for await t in g { next(); out.append(t); done += 1; if done % 50 == 0 { progress(done, total) }; if known[t.0]?.m != t.2.m { neu += 1; if neu % 200 == 0 { save?(out) } } }
         }
         return out.sorted { $0.0.localizedStandardCompare($1.0) == .orderedAscending }
     }
     static let cache = Update.store.appendingPathComponent("etiketten.json")
     /// Alle gewählten Ordner. Was sich seit dem letzten Mal nicht geändert hat, wird nicht noch einmal gelesen. Ein Ordner, der gerade fehlt (Platte ab), behält seine bekannten Titel
-    static func scan(_ progress: @escaping @Sendable (Int, Int) -> Void) async -> [[String: Any]] {
-        let known = (try? JSONDecoder().decode([String: Tag].self, from: Data(contentsOf: cache))) ?? [:]; var files: [(URL, String)] = [], seen = Set<String>(), gone: [(String, String, Tag)] = []
+    /// Ordner im Netz werden ohne Auftrag nur einmal am Tag ganz durchgesehen. fresh: diese auf jeden Fall, touched: diese Dateien haben sich gerade geändert, nil: alles
+    static func scan(fresh: [String]? = nil, touched: Set<String> = [], _ progress: @escaping @Sendable (Int, Int) -> Void) async -> [[String: Any]] {
+        let known = (try? JSONDecoder().decode([String: Tag].self, from: Data(contentsOf: cache))) ?? [:]; var files: [(URL, String)] = [], seen = Set<String>(), gone: [(String, String, Tag)] = [], ruht: [(String, String, Tag)] = [], art = Set<String>()
+        var when = UserDefaults.standard.dictionary(forKey: "musicWalk") as? [String: Double] ?? [:]; let now = Date().timeIntervalSince1970
         for d in dirs.sorted(by: { $0.count < $1.count }) {
             if !FileManager.default.fileExists(atPath: d) { gone += known.filter { $0.key.hasPrefix(d + "/") }.map { ($0.key, d, $0.value) }; continue }
-            for u in list(d) where seen.insert(u.path).inserted { files.append((u, d)) }
+            if let fresh, !fresh.contains(where: { $0 == d || d.hasPrefix($0 + "/") }), now - (when[d] ?? 0) < 86400, !local(d) {
+                for (p, k) in known where p.hasPrefix(d + "/") && seen.insert(p).inserted { if touched.contains(p) { files.append((URL(fileURLWithPath: p), d)) } else { ruht.append((p, d, k)) } }; continue
+            }
+            let n = files.count, (l, a) = await walk(d) { progress(n + $0, 0) }; art.formUnion(a); when[d] = now
+            for u in l where seen.insert(u.path).inserted { files.append((u, d)) }
         }
-        let l = await tags(files, known, progress) + gone
-        try? FileManager.default.createDirectory(at: Update.store, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(Dictionary(l.map { ($0.0, $0.2) }, uniquingKeysWith: { a, _ in a })).write(to: cache, options: .atomic)
+        UserDefaults.standard.set(when, forKey: "musicWalk"); try? FileManager.default.createDirectory(at: Update.store, withIntermediateDirectories: true)
+        func write(_ d: [String: Tag]) { try? JSONEncoder().encode(d).write(to: cache, options: .atomic) }
+        let l = await tags(files, known, art, progress) { write(known.merging($0.map { ($0.0, $0.2) }, uniquingKeysWith: { $1 })) } + ruht + gone // zwischendurch sichern, ein großer Ordner braucht lange
+        write(Dictionary(l.map { ($0.0, $0.2) }, uniquingKeysWith: { a, _ in a }))
         let fort = Set(gone.map { $0.0 }); return l.map { $0.2.row($0.0, $0.1, fort.contains($0.0)) }
     }
 }
@@ -649,8 +676,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
             }
             let gone = Files.dirs.filter { !FileManager.default.fileExists(atPath: $0) }
             if !gone.isEmpty, b["still"] as? Bool != true, gone.count == Files.dirs.count || b["pick"] as? Bool != true { return reply(nil, "Nicht erreichbar: \(gone.joined(separator: ", ")). Ist die Festplatte angeschlossen?") }
+            let still = b["still"] as? Bool == true
             Task.detached {
-                let r = await Files.scan { n, t in DispatchQueue.main.async { self.js("window.pkScan?.(\(n),\(t))") } }
+                let r = await Files.scan(fresh: still ? [] : nil) { n, t in DispatchQueue.main.async { self.js("window.pkScan?.(\(n),\(t))") } }
                 await MainActor.run { reply(["rows": r, "dirs": Files.dirs], nil) }
             }
         case "eigen": reply(["basis": base + "e/\(Server.key)/", "ziel": Import.target.path, "haus": Array(Set([Import.home, Import.target.path] + Import.own)), "kann": 2], nil)
@@ -670,7 +698,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
                     let tell: @Sendable (Int, Int) -> Void = { n, t in DispatchQueue.main.async { self.js("window.pkImport?.(\(n),\(t))") } }; var n = l.count
                     if what == "mitnehmen" { n = try await Import.carry(tell) } else if what == "aendern" { try await Import.change(l, c, tell) }
                     else if let c { let d = Set(ps.map { URL(fileURLWithPath: Share.now($0)).deletingLastPathComponent() }.filter { Files.allowed($0) }); n = d.count; try await Import.picture(Array(d), c) }
-                    let r = await Files.scan { _, _ in }, k = n; await MainActor.run { reply(["n": k, "rows": r, "dirs": Files.dirs], nil) }
+                    let r = await Files.scan(fresh: Array(Set([Import.target.path] + (l.compactMap { $0["p"] as? String } + ps).compactMap { Import.managed(URL(fileURLWithPath: Share.now($0))) })), touched: Set(l.compactMap { ($0["p"] as? String).map(Share.now) })) { _, _ in }, k = n; await MainActor.run { reply(["n": k, "rows": r, "dirs": Files.dirs], nil) }
                 } catch { let m = error.localizedDescription; await MainActor.run { reply(nil, m) } }
             }
         case "bildwahl":
@@ -691,7 +719,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
             Task.detached {
                 do {
                     let n = try await Import.run(l, covers, link) { n, t in DispatchQueue.main.async { self.js("window.pkImport?.(\(n),\(t))") } }
-                    let r = await Files.scan { _, _ in }
+                    let r = await Files.scan(fresh: [Import.target.path]) { _, _ in }
                     await MainActor.run { reply(["n": n, "rows": r, "dirs": Files.dirs], nil) }
                 } catch { let m = error.localizedDescription; await MainActor.run { reply(nil, m) } }
             }

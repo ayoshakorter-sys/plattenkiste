@@ -6,7 +6,7 @@ import * as L from './library.js';
 import { hist, merge } from './history.js';
 import { ueberWolke, vermerk, nimmVermerk } from './verlauf.js';
 import { notes, onNote } from './notes.js';
-import { nasDa, ruf, istEigen } from './eigen.js';
+import { nasDa, ruf, istEigen, nimmWahl, eigen } from './eigen.js';
 import * as Tempo from './tempo.js';
 import * as Neu from './discover.js';
 import { db } from './util.js';
@@ -17,7 +17,7 @@ let zettel = new Map(), revs = {}, dirty = new Set(), tell = () => {}, timer, la
 export const an = () => !!wolke.ort;
 export const onNeu = f => { tell = f; };
 export const dropboxKey = () => localStorage.getItem(KEY) || DROPBOX;
-const key = o => [o.k, o.c || '', o.id].join('|'), KENNT = new Set(['crate', 'fava', 'favr', 'favt', 'rate', 'label', 'merk', 'liste', 'notiz', 'gesehen']);
+const key = o => [o.k, o.c || '', o.id].join('|'), KENNT = new Set(['crate', 'fava', 'favr', 'favt', 'rate', 'label', 'merk', 'liste', 'notiz', 'gesehen', 'eig']);
 const sichern = () => db.set('wolke', { zettel: [...zettel.values()], revs, dirty: [...dirty, ...Object.keys(spaeter)] }).catch(() => {});
 
 // ---------- Dropbox: nur der eigene App-Ordner, Anmeldung ohne Secret (PKCE) ----------
@@ -96,7 +96,7 @@ export function setzeOrt(o) { wolke.ort = o; wolke.fehler = ''; wolke.at = 0; o 
 /** Neu verbunden: alles mitnehmen, was dieses Gerät schon weiß. Notizen gelten als alt, damit sie nichts Neueres überschreiben */
 export async function saat() {
   if (!localStorage.getItem(NEU)) return; localStorage.removeItem(NEU); dirty = new Set(Object.keys(DOKS));
-  for (const o of L.nachWolke()) zettel.set(key(o), schmal(o)); for (const [id, a] of Object.entries(notes.all)) zettel.set(`notiz||${id}`, { k: 'notiz', id, v: true, a, t: 1 }); await sichern();
+  for (const o of L.nachWolke()) zettel.set(key(o), schmal(o)); for (const [id, a] of Object.entries(notes.all)) zettel.set(`notiz||${id}`, { k: 'notiz', id, v: true, a, t: 1 }); for (const [id, o] of Object.entries(eigen.wahl)) zettel.set('eig||' + id, { k: 'eig', id, ...o }); await sichern();
 }
 export async function trennen() { setzeOrt(''); [TOK, IDS].forEach(k => localStorage.removeItem(k)); zettel.clear(); sichern(); }
 
@@ -116,7 +116,7 @@ const DOKS = {
     async rein(j) {
       for (const o of j.e || []) if (o.k === 'notiz' && o.t === 1 && o.a) { const x = zettel.get(key(o)); if (x?.t === 1 && x.a && !x.a.includes(o.a)) { x.a = o.a.includes(x.a) ? o.a : o.a + '\n' + x.a; x.t = 2; } } // zwei Geräte, zwei Notizen: beide behalten
       const n = mischZettel(j.e || []); await L.ueberholt(zettel); let m = await L.nimmListen([...zettel.values()].filter(o => o.k === 'liste'));
-      for (const o of zettel.values()) if (o.k === 'notiz') m += await notes.nimm(o.id, o.v ? o.a : ''); const g = zettel.get('gesehen||n'); if (g) nimmVermerk(g.a);
+      for (const o of zettel.values()) if (o.k === 'notiz') m += await notes.nimm(o.id, o.v ? o.a : ''); const g = zettel.get('gesehen||n'); if (g) nimmVermerk(g.a); m += await nimmWahl([...zettel.values()].filter(o => o.k === 'eig'));
       if ([...zettel.values()].some(o => !(j.e || []).some(x => key(x) === key(o) && x.t >= o.t && (!o.d || x.d)))) dirty.add('merkzettel'); return n + m;
     },
     raus() { aufraeumen(); const g = vermerk(), a = zettel.get('gesehen||n'); if (g && a?.a !== g) zettel.set('gesehen||n', { k: 'gesehen', id: 'n', v: true, a: g, t: Date.now() }); return { v: 1, e: [...zettel.values()] }; },

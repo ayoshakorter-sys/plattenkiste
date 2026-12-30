@@ -149,7 +149,9 @@
 <li>Prüfe Album, Künstler und Jahr. Fehlt etwas, rät die App es aus dem Dateinamen und sucht Cover und Jahr bei Apple.</li>
 <li>Klicke auf <b>Hinzufügen</b>. Die App legt eine Kopie im Ordner <b>Musik/Plattenkiste</b> ab. Deine Originale bleiben, wie sie sind.</li>
 </ol>
-<p>Liegt deine Musik schon ordentlich auf einer Festplatte? Dann genügt <b>Ordner einlesen</b>, dabei wird nichts kopiert.</p>
+<p>Liegt deine Musik schon ordentlich auf einer Festplatte? Dann genügt <b>Ordner einlesen</b>, dabei wird nichts kopiert. Liegt sie auf der Synology, nimm den Ordner lieber <a href="#mehr">dort dazu</a>. Dann hörst du sie auch auf dem iPhone.</p>
+<p>Kommen auf einmal mehr als 20 neue Alben dazu, fragt die App nach: alle aufnehmen, selbst aussuchen oder so lassen. Abspielen und suchen kannst du sie in jedem Fall. Sie stehen unter <b>Sammlung</b>, <b>Dateien</b>.</p>
+<p>Hast du ein Album bei Spotify und als Datei, steht es nur einmal da, mit einer Marke wie <b>FLAC</b>. Auf der Albumseite wählst du unter <b>Spielen von</b>, woher die Musik kommt.</p>
 <p>Stimmt ein Name nicht, oder fehlt das Cover? Klicke mit rechts auf das Album und wähle <b>Angaben ändern …</b>. Die App schreibt alles in die Dateien und benennt den Ordner um. Stern, Crates und Notizen bleiben am Album.</p>
 <p>Eigene Alben findest du über die Suche, unter Alben und beim Künstler. Du kannst sie in Crates legen und mit einem Stern versehen. In Spotify-Playlists passen sie nicht, die nehmen nur Titel von Spotify.</p>
 </section>
@@ -203,7 +205,10 @@
 <h3>3. In der Plattenkiste verbinden</h3>
 <p>Klicke auf dem Mac auf das Zahnrad und auf <b>Synology verbinden</b>. Gib die Adresse, den Benutzernamen und das Passwort von Navidrome ein.</p>
 <p>Danach fragt die Mac-App, ob neue Musik gleich auf der Synology landen soll. Klicke auf <b>Weiter</b> und melde dich mit deinem Benutzer der <b>Synology</b> an, nicht mit dem von Navidrome. Setz das Häkchen beim Schlüsselbund und wähle den Musikordner. Liegen schon Alben auf dem Mac, kopiert die App sie auf Wunsch hinüber. Später findest du das unter <b>Sammlung</b>, <b>Dateien</b>, <b>Einstellen</b>.</p>
-<details><summary>„Kopiert, aber Navidrome sieht es nicht“</summary><p>Dann liest Navidrome einen anderen Ordner oder darf ihn nicht öffnen. Öffne auf der Synology <b>Systemsteuerung</b>, <b>Freigegebener Ordner</b>, wähle den Musikordner und klicke auf <b>Bearbeiten</b>. Stell unter <b>Berechtigungen</b> oben auf <b>Interner Systembenutzer</b> um und gib <b>sc-navidrome</b> das Recht zum Lesen.</p></details>
+<h3 id="mehr">Eine große Musiksammlung dazunehmen</h3>
+<p>Liegt auf der Synology noch ein Ordner mit Musik? Klicke unter <b>Sammlung</b>, <b>Dateien</b> auf <b>Einstellen</b> und dann auf <b>Ordner dazunehmen</b>. Trage den Ordner so ein, wie er im Finder heißt, zum Beispiel <b>Medien/Musik</b>, und das Passwort von Navidrome. Nichts wird kopiert oder verändert. Das erste Einlesen kann bei einigen Tausend Titeln eine Stunde dauern.</p>
+<p>Fehlen in alten Dateien Künstler oder Album, liest die App sie aus den Ordnernamen.</p>
+<details id="rechte"><summary>„Navidrome darf diesen Ordner nicht öffnen“ oder „sieht es nicht“</summary><p>Öffne auf der Synology <b>Systemsteuerung</b>, <b>Freigegebener Ordner</b>, wähle den Ordner mit der Musik, zum Beispiel <b>Medien</b>, und klicke auf <b>Bearbeiten</b>. Stell unter <b>Berechtigungen</b> oben auf <b>Interner Systembenutzer</b> um, gib <b>sc-navidrome</b> das Recht zum Lesen und speichere. Versuche es danach in der App noch einmal.</p></details>
 <h3>4. Auf dem iPhone und unterwegs</h3>
 <p>Dafür gibt es <a href="https://tailscale.com" target="_blank" rel="noopener">Tailscale</a>. Es ist kostenlos und verbindet deine Geräte miteinander, wo du auch bist. Deine Synology steht dabei nicht offen im Internet. Das iPhone braucht es auch zu Hause, weil dort nur Adressen mit https gehen.</p>
 <ol>
@@ -260,6 +265,7 @@
 </main>
 <script>
 document.querySelectorAll('.cp button').forEach(b => { const v = b.parentNode.querySelector('code').textContent; b.setAttribute('aria-label', v + ' kopieren'); b.onclick = async () => { await navigator.clipboard.writeText(v); b.textContent = 'Kopiert'; setTimeout(() => { b.textContent = 'Kopieren'; }, 1600); }; });
+addEventListener('hashchange', auf); function auf() { const d = location.hash && document.querySelector(location.hash)?.closest('details'); if (d) { d.open = true; d.scrollIntoView(); } } auf();
 </script>
 </body>
 </html>

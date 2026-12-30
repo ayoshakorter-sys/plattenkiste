@@ -5,8 +5,8 @@ import * as AP from './apple.js';
 import { genres } from './genres.js';
 import { spOf } from './press.js';
 import { bestSp } from './lists.js';
-import { parts, twin, who, labelName } from './shard.js';
-import { eigen, istEigen, verstecke, jetzt } from './eigen.js';
+import { parts, twin, who, labelName, namen, bund } from './shard.js';
+import { eigen, istEigen, nimmWahl, jetzt } from './eigen.js';
 import { db, norm, sleep } from './util.js';
 
 export const lib = { me: null, albums: [], byId: new Map(), playlists: [], followed: [], images: {}, items: {}, synced: 0, tried: 0, lists: { at: 0, got: 0, wait: 0 }, frisch: {}, followedAt: 0, progress: null,
@@ -36,12 +36,21 @@ export const favList = name => lib.playlists.find(p => p.owner === lib.me?.id &&
 export const crateName = p => p.name.slice(CRATE_PREFIX.length);
 export const sameAlbum = (a, b) => a.id === b.id || (norm(a.name) === norm(b.name) && norm(a.artists[0]?.name) === norm(b.artists[0]?.name));
 export const sameName = (a, b) => who(a) === who(b);
-export const saved = id => lib.byId.has(id);
+export const saved = id => { const a = lib.byId.get(id); return !!a && !a.still; };
 
 /** Gespeichertes bei Spotify und eigene Dateien (js/eigen.js). Nur lib.albums wird mit Spotify abgeglichen */
-const alle = () => eigen.alben.length ? [...lib.albums, ...eigen.alben] : lib.albums;
+const alle = () => eigen.alben.length ? [...lib.albums, ...eigen.alben.filter(a => !a.still)] : lib.albums;
 export const neuEigen = () => { index(); eigen.alben.forEach(a => genres.learn(a.id, a.gs)); };
-const index = () => { lib.albums.forEach(a => { if (a.label) a.label = labelName(a.label); }); lib.byId = new Map(alle().map(a => [a.id, a])); sets = mineBy = allBy = folks = null; };
+const index = () => { lib.albums.forEach(a => { if (a.label) a.label = labelName(a.label); }); lib.byId = new Map([...lib.albums, ...eigen.alben].map(a => [a.id, a])); sets = mineBy = allBy = folks = spT = eiT = null; eigen.alben.forEach(a => { const s = spotifyZu(a); a.leute ||= a.artists; a.artists = s ? s.artists : a.leute; }); };
+// ---- Dasselbe Album bei Spotify und als Datei: gezeigt wird es einmal, die Künstler kommen dann von Spotify ----
+let spT = null, eiT = null; const nachTitel = l => { const m = new Map(); l.forEach(a => { const k = title(a.name), x = m.get(k); x ? x.push(a) : m.set(k, [a]); }); return m; };
+function dasselbe(e, s) {
+  const x = namen(e.wer), y = new Set(s.artists.flatMap(z => [who(z.name), ...namen(z.name)])); if (!x.some(n => y.has(n)) && !y.has(who(e.wer)) && bund(e.wer) !== bund(s.artists.map(z => z.name).join(', '))) return false;
+  const t = title(e.name); return !(VAGUE.test(t) || y.has(t)) || e.total === s.total || !!e.year && !!s.year && Math.abs(e.year - s.year) < 2; // „Live“ oder „Weezer“ gibt es mehrmals
+}
+/** Zu einer eigenen Datei das Album aus der Spotify-Mediathek, und umgekehrt zu irgendeinem Album die eigene Datei */
+export const spotifyZu = a => a?.eigen ? (spT ||= nachTitel(lib.albums)).get(title(a.name))?.find(s => dasselbe(a, s)) : undefined;
+export const dateiZu = a => !a?.name || a.eigen || !a.artists?.length ? undefined : (eiT ||= nachTitel(eigen.alben)).get(title(a.name))?.find(e => dasselbe(e, a));
 // ---- Doppelte: Spotify führt dasselbe Album oft unter mehreren Nummern (andere Ausgabe, anderes Land). Gezeigt wird nur eine. ----
 let sets = null, mineBy = null, allBy = null, prefer = () => 0; const names = new Map();
 const title = s => { if (!names.has(s)) names.set(s, twin(s)); return names.get(s); }, crew = a => new Set(a.artists.map(x => who(x.name)));
@@ -52,8 +61,8 @@ function alike(a, b) {
   const t = title(a.name); return !(norm(a.name) === norm(b.name) && a.total !== b.total && a.type !== 'single' && b.type !== 'single' && (VAGUE.test(t) || x.has(t) || x.has(who(t))));
 }
 function group() {
-  if (sets) return sets; const m = new Map(); sets = { all: [], of: new Map() };
-  for (const a of alle()) { const k = who(a.artists[0]?.name) + '|' + title(a.name), l = m.get(k) || m.set(k, []).get(k), g = l.find(g => alike(g[0], a)); if (g) g.push(a); else { const n = [a]; l.push(n); sets.all.push(n); } }
+  if (sets) return sets; const m = new Map(), bei = new Map(); sets = { all: [], of: new Map() };
+  for (const a of alle()) { const sp = spotifyZu(a), mit = sp && bei.get(sp.id); if (mit) { mit.push(a); continue; } const k = who(a.artists[0]?.name) + '|' + title(a.name), l = m.get(k) || m.set(k, []).get(k), g = l.find(g => alike(g[0], a)); if (g) { g.push(a); bei.set(a.id, g); } else { const n = [a]; l.push(n); sets.all.push(n); bei.set(a.id, n); } }
   for (const g of sets.all) { if (g.length > 1) g.sort((a, b) => prefer(b.id) - prefer(a.id) || !!a.eigen - !!b.eigen || (a.type === 'single') - (b.type === 'single') || b.total - a.total || a.added.localeCompare(b.added)); g.forEach(a => sets.of.set(a.id, g)); }
   return sets;
 }
@@ -286,7 +295,7 @@ async function link(id, a, x) {
 /** Umbenannte eigene Alben haben eine neue Nummer. Vorher merken, was daran hängt, danach wieder anhängen */
 export const anhang = id => ({ fav: favAlbumIds().has(id), stars: ratings().get(id) || 0, cs: crates().filter(c => crateAlbums(c).some(a => a.id === id)) });
 export async function haengeUm(alt, neu, x) {
-  if (alt === neu) return; await moved(alt, neu);
+  if (alt === neu) return; await moved(alt, neu); if (eigen.wahl[neu]) wolke.merke({ k: 'eig', id: neu, ...eigen.wahl[neu] });
   if (x.fav) { await want({ k: 'fava', id: alt, v: false }, favAlbumBase().some(a => a.id === alt)); if (!favAlbumIds().has(neu)) await toggleFavAlbum(neu); }
   if (x.stars) { await rate(alt, 0); await rate(neu, x.stars); }
   for (const c of x.cs) { await removeFromCrate(c, alt); await addToCrate(c, neu); }
@@ -416,9 +425,11 @@ const adr = o => o.k === 'save' ? (C.isOpen(o.id) ? '' : 'spotify:album:' + o.id
 export const inBib = (uris, on, o) => api('/me/library?uris=' + encodeURIComponent(uris.join()), { method: on ? 'PUT' : 'DELETE', ...o });
 const spAlbum = async id => { const r = await realId(id); return album(r); };
 
+/** Eigene Alben in die Mediathek stellen oder nur bei den Dateien lassen. Die Dateien selbst bleiben unberührt */
+export async function aufnehmen(ids, an = true) { const t = Date.now(), l = ids.map(id => ({ k: 'eig', id, v: an, t: Math.max(t, wolke.nach({ k: 'eig', id }) + 1) })); l.forEach(o => wolke.merke(o)); await nimmWahl(l); }
 /** Speichern oder entfernen, wirkt sofort. Gibt den neuen Stand zurück. */
 export async function toggleSaved(id) {
-  if (istEigen(id)) { await verstecke(id); return false; }
+  if (istEigen(id)) { const an = !!lib.byId.get(id)?.still; await aufnehmen([id], an); return an; }
   const was = saved(id), a = was ? lib.byId.get(id) : { ...await meta(id), added: new Date().toISOString().slice(0, 19) + 'Z' };
   if (was) { lib.albums = lib.albums.filter(x => x.id !== id); if (!C.isOpen(id)) extra.set(id, a); } else lib.albums.push(a);
   const pend = ops.find(o => o.k === 'save' && o.id === id && !o.busy); index(); await persist();
