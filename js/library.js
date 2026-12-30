@@ -6,9 +6,10 @@ import { genres } from './genres.js';
 import { spOf } from './press.js';
 import { bestSp } from './lists.js';
 import { parts, twin, who, labelName } from './shard.js';
+import { eigen, istEigen, verstecke } from './eigen.js';
 import { db, norm, sleep } from './util.js';
 
-export const lib = { me: null, albums: [], byId: new Map(), playlists: [], followed: [], images: {}, items: {}, synced: 0, tried: 0, lists: { at: 0, got: 0, wait: 0 }, followedAt: 0, progress: null };
+export const lib = { me: null, albums: [], byId: new Map(), playlists: [], followed: [], images: {}, items: {}, synced: 0, tried: 0, lists: { at: 0, got: 0, wait: 0 }, frisch: {}, followedAt: 0, progress: null };
 const extra = new Map(), discs = new Map(), seeds = new Map(); // seeds: Alben aus Treffern, noch ohne Titel
 let queue = Promise.resolve();
 const serial = f => { const r = queue.then(f); queue = r.catch(() => {}); return r; }; // verhindert doppelte Playlists bei schnellen Klicks
@@ -33,9 +34,13 @@ const isFav = p => p.owner === lib.me?.id && (p.name === FAV_ARTISTS || p.name =
 export const favList = name => lib.playlists.find(p => p.owner === lib.me?.id && p.name === name);
 export const crateName = p => p.name.slice(CRATE_PREFIX.length);
 export const sameAlbum = (a, b) => a.id === b.id || (norm(a.name) === norm(b.name) && norm(a.artists[0]?.name) === norm(b.artists[0]?.name));
+export const sameName = (a, b) => who(a) === who(b);
 export const saved = id => lib.byId.has(id);
 
-const index = () => { lib.albums.forEach(a => { if (a.label) a.label = labelName(a.label); }); lib.byId = new Map(lib.albums.map(a => [a.id, a])); sets = mineBy = allBy = folks = null; };
+/** Gespeichertes bei Spotify und eigene Dateien (js/eigen.js). Nur lib.albums wird mit Spotify abgeglichen */
+const alle = () => eigen.alben.length ? [...lib.albums, ...eigen.alben] : lib.albums;
+export const neuEigen = () => { index(); eigen.alben.forEach(a => genres.learn(a.id, a.gs)); };
+const index = () => { lib.albums.forEach(a => { if (a.label) a.label = labelName(a.label); }); lib.byId = new Map(alle().map(a => [a.id, a])); sets = mineBy = allBy = folks = null; };
 // ---- Doppelte: Spotify führt dasselbe Album oft unter mehreren Nummern (andere Ausgabe, anderes Land). Gezeigt wird nur eine. ----
 let sets = null, mineBy = null, allBy = null, prefer = () => 0; const names = new Map();
 const title = s => { if (!names.has(s)) names.set(s, twin(s)); return names.get(s); }, crew = a => new Set(a.artists.map(x => who(x.name)));
@@ -47,8 +52,8 @@ function alike(a, b) {
 }
 function group() {
   if (sets) return sets; const m = new Map(); sets = { all: [], of: new Map() };
-  for (const a of lib.albums) { const k = who(a.artists[0]?.name) + '|' + title(a.name), l = m.get(k) || m.set(k, []).get(k), g = l.find(g => alike(g[0], a)); if (g) g.push(a); else { const n = [a]; l.push(n); sets.all.push(n); } }
-  for (const g of sets.all) { if (g.length > 1) g.sort((a, b) => prefer(b.id) - prefer(a.id) || (a.type === 'single') - (b.type === 'single') || b.total - a.total || a.added.localeCompare(b.added)); g.forEach(a => sets.of.set(a.id, g)); }
+  for (const a of alle()) { const k = who(a.artists[0]?.name) + '|' + title(a.name), l = m.get(k) || m.set(k, []).get(k), g = l.find(g => alike(g[0], a)); if (g) g.push(a); else { const n = [a]; l.push(n); sets.all.push(n); } }
+  for (const g of sets.all) { if (g.length > 1) g.sort((a, b) => prefer(b.id) - prefer(a.id) || !!a.eigen - !!b.eigen || (a.type === 'single') - (b.type === 'single') || b.total - a.total || a.added.localeCompare(b.added)); g.forEach(a => sets.of.set(a.id, g)); }
   return sets;
 }
 /** Die Mediathek zum Anzeigen: jedes Album einmal */
@@ -56,7 +61,7 @@ export const shelf = () => group().all.map(g => g[0]);
 /** Andere Ausgaben desselben Albums in der Mediathek */
 export const twins = id => (group().of.get(id) || []).filter(a => a.id !== id);
 /** Alle mehrfach gespeicherten Alben, die behaltenswerte Ausgabe zuerst */
-export const doubles = () => group().all.filter(g => g.length > 1);
+export const doubles = () => group().all.map(g => g.filter(a => !a.eigen)).filter(g => g.length > 1);
 /** f(id): wie wichtig eine Ausgabe ist (Favorit, Sterne); davon hängt ab, welche gezeigt wird */
 export const preferring = f => { prefer = f; if (sets?.all.some(g => g.length > 1)) sets = mineBy = null; };
 /** Schon in der Mediathek, egal in welcher Ausgabe? */
@@ -69,7 +74,7 @@ const heads = new Map(), headsOf = s => { if (!heads.has(s)) { if (heads.size > 
  *  Genauer als ownedBy: die gleichnamige Single oder ein anderes „Greatest Hits“ zählt nicht. a.lp: sicher ein Album, auch wenn die Titelzahl fehlt */
 export function mineOf(a) {
   if (!a?.name) return; const { of } = group(), own = of.get(a.id) || of.get(links[a.id]); if (own) return own[0];
-  if (!allBy) { allBy = new Map(); for (const o of lib.albums) for (const x of o.artists) { const k = who(x.name) + '|' + title(o.name), l = allBy.get(k); l ? l.push(o) : allBy.set(k, [o]); } }
+  if (!allBy) { allBy = new Map(); for (const o of alle()) for (const x of o.artists) { const k = who(x.name) + '|' + title(o.name), l = allBy.get(k); l ? l.push(o) : allBy.set(k, [o]); } }
   const t = title(a.name), far = (x, y) => x.lp && y.type === 'single' && y.total < 4 || x.total && y.total && x.total !== y.total && ((x.total < 4) !== (y.total < 4) || ((VAGUE.test(t) || crew(y).has(t)) && x.year && y.year && Math.abs(x.year - y.year) > 1));
   for (const n of headsOf(a.artists?.[0]?.name || '')) { const o = allBy.get(n + '|' + t)?.find(o => !far(a, o)); if (o) return of.get(o.id)[0]; }
 }
@@ -84,7 +89,7 @@ export async function loadCache() {
   links = await db.get('apmap') || {}; ops = await db.get('ops') || []; ops.forEach(o => { delete o.busy; });
   index();
 }
-const persist = () => db.set('lib', { me: lib.me, albums: lib.albums, playlists: lib.playlists, followed: lib.followed, images: lib.images, synced: lib.synced, lists: lib.lists, followedAt: lib.followedAt });
+const persist = () => db.set('lib', { me: lib.me, albums: lib.albums, playlists: lib.playlists, followed: lib.followed, images: lib.images, synced: lib.synced, lists: lib.lists, frisch: lib.frisch, followedAt: lib.followedAt });
 // Zuletzt geöffnete fremde Alben und Künstlerseiten, damit sie beim nächsten Mal sofort da sind
 const keep = () => db.set('seen', { albums: [...extra.values()].slice(-600), discs: [...discs].slice(-80) }).catch(() => {});
 
@@ -102,13 +107,14 @@ async function doSync(force, onUpdate, ruhe = 18e4) {
   let bad; const step = async f => { try { await f(); } catch (e) { if (e.auth || e.offline) throw e; bad ||= e; } };
   // Falls Spotify eine Beschreibung nicht mitliefert, die bekannte behalten (Regeln der smarten Crates)
   const descs = new Map(lib.playlists.map(p => [p.id, p.desc]));
+  if (wolke.an()) ruhe = Math.max(ruhe, 18e5); // Crates und Favoriten kommen schneller über den gemeinsamen Merkzettel, Spotify wird dafür geschont
   const jetzt = Date.now(), dran = force || (jetzt > lib.lists.wait && jetzt - lib.lists.at > (knapp() ? Math.max(ruhe, 27e5) : ruhe)); let voll = null;
   const listen = f => step(() => f().catch(e => { if (!e.voll) throw e; voll = e; if (force) throw e; }));
   if (dran) await listen(async () => {
     if (force || lib.lists.at >= lib.lists.got || jetzt - lib.lists.got > 6e5) { // sonst kam zuletzt nur der Inhalt nicht durch
       lib.playlists = (await all('/me/playlists?limit=50', o)).filter(Boolean).map(slimPlaylist); lib.lists.got = Date.now(); }
     lib.playlists.forEach(p => { p.desc ||= descs.get(p.id) || ''; const e = edits.get(p.id); if (e && e.until > Date.now()) Object.assign(p, e.v); });
-    for (const c of lib.playlists.filter(isFav)) await listen(() => playlistItems(c, o));
+    for (const c of lib.playlists.filter(isFav)) await listen(async () => { await playlistItems(c, o); lib.frisch[c.id] = lib.lists.got; });
   });
   await persist(); onUpdate();
 
@@ -135,7 +141,7 @@ async function doSync(force, onUpdate, ruhe = 18e4) {
   }
   });
 
-  if (dran) for (const c of crates()) if (!voll) await listen(() => playlistItems(c, o));
+  if (dran) for (const c of crates()) if (!voll) await listen(async () => { await playlistItems(c, o); lib.frisch[c.id] = lib.lists.got; });
   if (dran) { if (voll) lib.lists.wait = voll.until; else if (!bad) Object.assign(lib.lists, { at: Date.now(), wait: 0 }); }
   onUpdate();
   if (force || Date.now() - lib.followedAt > 864e5) await step(async () => {
@@ -144,6 +150,7 @@ async function doSync(force, onUpdate, ruhe = 18e4) {
     lib.followed = f.map(a => ({ id: a.id, name: a.name })).filter(a => !ops.some(o => o.k === 'folg' && o.id === a.id)); folks = null; lib.followedAt = Date.now();
     f.forEach(a => { lib.images[a.id] = pick(a.images, 160); });
   });
+  if (dran) wolke.listen();
   if (!bad || bad.voll) lib.synced = Date.now();
   await persist(); if (bad) throw bad;
 }
@@ -177,7 +184,7 @@ function folk() {
     if (!x?.name && !x?.id) return; const k = key.get(x.id) || norm(x.name) || x.id; if (x.id) key.set(x.id, k);
     const e = m.get(k) || m.set(k, { name: x.name, n: new Map(), l: [] }).get(k); if (a) e.l.push(a); if (x.id) { const c = e.n.get(x.id) || { n: 0, f: 0, name: x.name }; a ? c.n++ : c.f = 1; e.n.set(x.id, c); }
   };
-  lib.albums.forEach(a => add(a.artists[0], a)); lib.followed.forEach(a => add(a));
+  alle().forEach(a => add(a.artists[0], a)); lib.followed.forEach(a => add(a));
   const all = [...m.values()].map(e => {
     const ids = [...e.n].sort(([, a], [, b]) => b.n - a.n || b.f - a.f).map(x => x[0]), id = ids[0] || '~' + e.name, r = { id, name: e.n.get(id)?.name || e.name, count: e.l.length, ids: ids.length ? ids : [id], albums: e.l };
     r.ids.forEach(i => of.set(i, r)); return r;
@@ -207,7 +214,7 @@ export async function playlistItems(p, opts) {
 
 /** Alben einer Crate, samt Änderungen, die Spotify noch nicht kennt */
 export function crateAlbums(p) {
-  const l = inCrate(p), w = ops.filter(o => o.k === 'crate' && o.c === p.id); if (!w.length) return l;
+  const l = inCrate(p), w = offen('crate').filter(o => o.c === p.id); if (!w.length) return l;
   const off = new Set(w.filter(o => !o.v).map(o => o.id)); return [...l.filter(a => !off.has(a.id)), ...w.filter(o => o.v && !l.some(a => a.id === o.id)).map(o => lib.byId.get(o.id) || o.a)];
 }
 function inCrate(p) {
@@ -251,12 +258,13 @@ export async function openAlbum(id, onStep) {
 }
 /** Nummer auf Spotify, soweit offene Quellen sie kennen, sonst ''. Fragt Spotify nie. */
 export async function freeId(id) {
-  if (!C.isOpen(id)) return id; if (links[id]) return links[id];
+  if (istEigen(id)) return ''; if (!C.isOpen(id)) return id; if (links[id]) return links[id];
   const a = await meta(id), h = spOf(id) || bestSp(id), o = ownedBy(a.artists[0]?.name || '', a.name); if (o && !C.isOpen(o.id) && o.total === a.total) return link(id, a, o);
   const x = h ? { id: h[0], total: h[1] } : await C.number(a).catch(() => null); return x ? link(id, a, x) : '';
 }
 /** Nummer auf Spotify. Nur wenn die offenen Quellen das Album nicht kennen, kostet das einmalig eine Suche. */
 export async function realId(id, bg) {
+  if (istEigen(id)) throw Object.assign(new Error(`„${lib.byId.get(id)?.name || 'Dieses Album'}“ liegt nur in deinen eigenen Dateien, nicht bei Spotify.`), { none: true });
   const f = await freeId(id); if (f) return f;
   const a = await meta(id), x = await C.onSpotify(a, bg); if (!x) throw Object.assign(new Error(`„${a.name}“ gibt es auf Spotify leider nicht.`), { none: true });
   return link(id, a, x);
@@ -309,22 +317,54 @@ export async function searchSpotify(q) {
 }
 
 // ---- Merkzettel: Änderungen gelten hier sofort und gehen an Spotify, sobald es sie annimmt ----
+/** Gemeinsamer Merkzettel in Dropbox oder auf der Synology (js/wolke.js). fern: Änderungen anderer Geräte, die diese Fassung der Listen noch nicht enthält */
+let wolke = { an: () => false, nach: () => 0, merke() {}, erledigt() {}, fern: () => [], listen() {} };
+export const onWolke = w => { wolke = w; };
+const opKey = o => [o.k, o.c || '', o.id].join('|');
+const listeVon = o => o.k === 'crate' ? o.c : favList({ fava: FAV_ALBUMS, favr: FAV_ARTISTS, favt: FAV_TRACKS, rate: RATINGS, label: LABELS }[o.k])?.id;
+/** Kennt der Stand von Spotify, den dieses Gerät hat, diese Änderung schon? */
+const bekannt = o => !!o.d && (o.k === 'merk' ? lib.lists.got || 0 : lib.frisch[listeVon(o)] || 0) > o.d + 60000; // eine Minute Luft, Uhren gehen nicht gleich
+/** Alles, was über den Stand von Spotify hinaus gilt: von anderen Geräten, dann von hier */
+const offen = k => { const l = ops.filter(o => o.k === k), f = wolke.fern(k); if (!f.length) return l; const hier = new Set(l.map(opKey)); return [...f.filter(o => !hier.has(opKey(o)) && !bekannt(o)), ...l]; };
+/** Ein anderes Gerät hat es sich später anders überlegt: die eigene, ältere Änderung entfällt */
+export const ueberholt = async m => { const n = ops.length; ops = ops.filter(o => o.busy || !((m.get(opKey(o))?.t || 0) > (o.t || 0))); if (ops.length !== n) await keepOps(); };
+export const nachWolke = () => ops.filter(o => !['save', 'folg'].includes(o.k)).map(({ busy, solo, n, ...o }) => o);
+/** Stand der Crates und ⭐-Listen zum Weitergeben, damit nicht jedes Gerät Spotify selbst fragen muss */
+export const listenStand = () => lib.playlists.filter(p => (isCrate(p) || isFav(p)) && lib.items[p.id]?.raw !== undefined && lib.items[p.id].snap === p.snap && lib.frisch[p.id]).map(p => ({ p, t: lib.frisch[p.id], items: lib.items[p.id].items, raw: lib.items[p.id].raw }));
+export async function nimmStand(l) {
+  let n = 0; for (const { p, t, items, raw } of l) {
+    if (!(t > (lib.frisch[p.id] || 0)) || (lib.items[p.id]?.mine || 0) > t) continue; const i = lib.playlists.findIndex(x => x.id === p.id); lib.frisch[p.id] = t; n++;
+    if (i < 0) lib.playlists.unshift(p); else lib.playlists[i] = { ...lib.playlists[i], ...p }; lib.items[p.id] = { snap: p.snap, items, raw, total: p.total };
+  }
+  if (n) { await db.set('items', lib.items); await persist(); } return n;
+}
+/** Neue, umbenannte und gelöschte Crates von anderen Geräten */
+export async function nimmListen(l) {
+  let n = 0; for (const o of l) {
+    if (o.t < (lib.lists.got || 0) - 60000) continue; const i = lib.playlists.findIndex(p => p.id === o.id);
+    if (!o.v) { if (i >= 0) { lib.playlists.splice(i, 1); delete lib.items[o.id]; n++; } } else if (i < 0) { lib.playlists.unshift(o.a); lib.items[o.id] ||= { snap: o.a.snap, items: [], raw: 0, total: 0 }; n++; } else if (lib.playlists[i].name !== o.a.name) { lib.playlists[i].name = o.a.name; n++; }
+  }
+  if (n) { await db.set('items', lib.items); await persist(); } return n;
+}
+const liste = (p, v = true) => wolke.merke({ k: 'liste', id: p.id, v, t: Math.max(Date.now(), wolke.nach({ k: 'liste', id: p.id }) + 1), a: v ? { ...p } : null });
 let ops = [], flushing = null, flushT, told = () => {}, failed = () => {}; // { k: Art, id, v: gewünschter Stand, c: Crate, a: Album }
 const run = {}; // Art → führt die Änderung bei Spotify aus
-const held = o => o.k === 'folg' && !may('user-follow-modify'); // wartet, bis die App entfolgen darf
+const nurHier = o => istEigen(o.id) || istEigen(o.a?.uri) || !!o.nur; // Eigene Dateien kennt Spotify nicht: Stern, Crate und Bewertung bleiben hier und im Abgleich (js/wolke.js)
+const held = o => nurHier(o) || o.k === 'folg' && !may('user-follow-modify'); // wartet, bis die App entfolgen darf
 export const waiting = () => ops.filter(o => !held(o)).length;
 /** Änderungen, die Spotify seit über 15 Sekunden nicht annimmt. Andere Geräte sehen sie erst danach */
 export const stuck = () => ops.filter(o => !held(o) && Date.now() - (o.t || 0) > 15000).length;
 export const onFlush = (f, g) => { told = f; failed = g; };
 const keepOps = () => db.set('ops', ops.map(({ busy, solo, ...o }) => o));
-const bare = a => a && { ...a, tracks: null };
+const bare = a => a && { ...a, tracks: null, ...(a.eigen && { img: '', big: '' }) }; // Bildadressen eigener Dateien gelten nur für diese Sitzung
 async function want(o, base) {
-  o.t = Date.now();
+  o.t = Math.max(Date.now(), wolke.nach(o) + 1); // jünger als alles, was dieses Gerät schon kennt, auch wenn die Uhr eines anderen vorgeht
   const old = ops.find(x => x.k === o.k && x.id === o.id && x.c === o.c && !x.busy);
   if (old) ops = ops.filter(x => x !== old);
   // Zurück zum Stand, den Spotify schon hat: nichts zu tun. Läuft gerade eine Änderung, zählt danach die neue.
-  if (base !== o.v || ops.some(x => x.k === o.k && x.id === o.id && x.c === o.c)) ops.push(o);
-  await keepOps(); clearTimeout(flushT); flushT = setTimeout(flush, 50);
+  // Hat ein anderes Gerät hier zuletzt etwas geändert, ist der eigene Stand alt: dann lieber einmal zu viel an Spotify schicken.
+  if (base !== o.v || ops.some(x => x.k === o.k && x.id === o.id && x.c === o.c) || wolke.fern(o.k).some(x => opKey(x) === opKey(o) && !bekannt(x))) ops.push(o); else o.d = o.t;
+  if (!['save', 'folg'].includes(o.k)) wolke.merke(o); await keepOps(); clearTimeout(flushT); flushT = setTimeout(flush, 50);
 }
 /** Offene Änderungen an Spotify schicken. Was gerade nicht geht, kommt später wieder dran. */
 export const flush = () => flushing ||= doFlush().finally(() => { flushing = null; });
@@ -341,10 +381,11 @@ async function doFlush() {
       await keepOps(); continue;
     }
     o.busy = true;
-    try { await serial(() => run[o.k](o)); ops = ops.filter(x => x !== o); n++; }
+    try { await serial(() => run[o.k](o)); ops = ops.filter(x => x !== o); wolke.erledigt(o); n++; }
     catch (e) {
       delete o.busy; if (e.auth) break;
       if (soft(e)) next = Math.min(next || Infinity, e.until || Date.now() + 30000);
+      else if (o.k === 'favr' && o.v && inLibrary(o.id)?.albums.length && inLibrary(o.id).albums.every(a => a.eigen)) { o.nur = 1; n++; } // gibt es nur in eigenen Dateien
       else if ((o.n = (o.n || 0) + 1) > 2 || e.status === 404 || !e.status) { ops = ops.filter(x => x !== o); if (o.k === 'save') { lib.albums = o.v ? lib.albums.filter(a => a.id !== o.id) : [...lib.albums, o.a]; index(); await persist(); } failed(e); n++; }
       else next = Math.min(next || Infinity, Date.now() + 30000);
     }
@@ -357,6 +398,7 @@ const spAlbum = async id => { const r = await realId(id); return album(r); };
 
 /** Speichern oder entfernen, wirkt sofort. Gibt den neuen Stand zurück. */
 export async function toggleSaved(id) {
+  if (istEigen(id)) { await verstecke(id); return false; }
   const was = saved(id), a = was ? lib.byId.get(id) : { ...await meta(id), added: new Date().toISOString().slice(0, 19) + 'Z' };
   if (was) { lib.albums = lib.albums.filter(x => x.id !== id); if (!C.isOpen(id)) extra.set(id, a); } else lib.albums.push(a);
   const pend = ops.find(o => o.k === 'save' && o.id === id && !o.busy); index(); await persist();
@@ -404,17 +446,17 @@ export async function createList(name, description) {
   p.owner ||= lib.me.id; p.desc = description;
   edits.set(p.id, { v: { desc: description }, until: Date.now() + 300000 });
   lib.playlists.unshift(p);
-  await afterChange(p, p.snap, []);
+  await afterChange(p, p.snap, []); if (name.startsWith(CRATE_PREFIX)) liste(p);
   return p;
 }
 export async function renameCrate(p, name) {
   await api('/playlists/' + p.id, { method: 'PUT', body: { name: CRATE_PREFIX + name } });
-  p.name = CRATE_PREFIX + name; await persist();
+  p.name = CRATE_PREFIX + name; await persist(); liste(p);
 }
 export async function deleteCrate(p) {
   await api('/me/library?uris=' + encodeURIComponent('spotify:playlist:' + p.id), { method: 'DELETE' });
   lib.playlists = lib.playlists.filter(x => x.id !== p.id);
-  delete lib.items[p.id];
+  delete lib.items[p.id]; liste(p, false);
   await db.set('items', lib.items); await persist();
 }
 export async function addToCrate(p, id) {
@@ -449,7 +491,7 @@ async function takeOut(p, id) {
 
 // ---- Favoriten = zwei private Playlists, damit sie auf allen Geräten gleich sind ----
 export const favItems = name => lib.items[favList(name)?.id]?.items || [];
-const overlay = (k, base) => { const w = ops.filter(o => o.k === k); if (!w.length) return base; const m = new Map(base.map(a => [a.id, a])); w.forEach(o => { if (o.v) m.has(o.id) || m.set(o.id, o.a); else m.delete(o.id); }); return [...m.values()]; };
+const overlay = (k, base) => { const w = offen(k); if (!w.length) return base; const m = new Map(base.map(a => [a.id, a])); w.forEach(o => { if (o.v) m.has(o.id) || m.set(o.id, istEigen(o.id) && lib.byId.get(o.id) || o.a); else m.delete(o.id); }); return [...m.values()]; };
 const favArtistBase = () => { const m = new Map(); favItems(FAV_ARTISTS).forEach(t => { if (t.aid) m.set(t.aid, { id: t.aid, name: t.album?.artists.find(a => a.id === t.aid)?.name || t.artists.split(', ')[0], count: 0 }); }); return [...m.values()]; };
 export const favArtistList = () => overlay('favr', favArtistBase());
 export const favArtistIds = () => new Set(favArtistList().flatMap(a => artistIds(a.id)).concat(favArtistList().map(a => a.id)));
@@ -514,7 +556,7 @@ run.favt = o => setRef(FAV_TRACKS, 'Lieblingstitel aus Plattenkiste', o.v, t => 
 
 // ---- Bewertungen: private Playlist, in der ein Titel des Albums so oft steht, wie es Sterne hat ----
 const ratingBase = () => { const m = new Map(); favItems(RATINGS).forEach(t => { if (t.album?.id) m.set(t.album.id, Math.min(5, (m.get(t.album.id) || 0) + 1)); }); return m; };
-export function ratings() { const m = ratingBase(); ops.forEach(o => { if (o.k === 'rate') o.v ? m.set(o.id, o.v) : m.delete(o.id); }); return m; }
+export function ratings() { const m = ratingBase(); offen('rate').forEach(o => { o.v ? m.set(o.id, o.v) : m.delete(o.id); }); return m; }
 export const rate = (id, stars) => want({ k: 'rate', id, v: stars || 0 }, ratingBase().get(id) || 0);
 run.rate = async o => {
   const stars = o.v, id = await realId(o.id), p = favList(RATINGS) || await createList(RATINGS, 'Bewertungen aus Plattenkiste: ein Titel pro Album, so oft wie Sterne');
@@ -538,6 +580,7 @@ export const ownPlaylists = () => plainPlaylists().filter(editable);
 export const albumTracks = async id => { let x = await openAlbum(id); if (x.tracks.some(t => !t.uri) || !x.tracks.length) x = await spAlbum(id).catch(e => { if (soft(e) && x.tracks.some(t => t.uri)) return { ...x, tracks: x.tracks.filter(t => t.uri) }; throw e; }); const { tracks, ...meta } = x; return tracks.map(t => ({ ...t, aid: meta.artists[0]?.id, album: { ...meta, tracks: null } })); };
 /** Hängt fehlende Titel an und gibt deren Anzahl zurück. */
 export const addTracks = (p, tracks) => serial(async () => {
+  if (tracks.some(t => istEigen(t.uri)) && !(tracks = tracks.filter(t => !istEigen(t.uri))).length) throw new Error('Eigene Dateien nimmt Spotify nicht in Playlists. In eine Crate kannst du das Album legen.');
   const items = [...await playlistItems(p)], have = new Set(items.map(t => t.uri)), add = tracks.filter(t => !have.has(t.uri) && have.add(t.uri));
   let raw = lib.items[p.id].raw, snap;
   try {
@@ -565,7 +608,7 @@ export const moveTrack = (p, from, to) => serial(async () => {
 });
 
 /** Eintrag, der durch einen einzelnen Titel vertreten wird (gefolgte Labels). on: gewünschter Stand */
-export const pending = k => ops.filter(o => o.k === k);
+export const pending = k => offen(k);
 export const queueRef = (k, id, on, base, a, c) => want({ k, id, v: on, a, ...(c && { c }) }, base);
 export const onRef = (k, f) => { run[k] = f; };
 export async function setRef(list, desc, on, match, getTrack) {

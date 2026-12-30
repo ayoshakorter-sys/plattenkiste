@@ -1,0 +1,135 @@
+// Eigene Musik: Dateien auf diesem Mac und auf der Synology (Navidrome, Subsonic-Schnittstelle). Beides wird zu ganz normalen Alben,
+// die zwischen denen von Spotify stehen. Die Nummer eines Albums entsteht aus Künstler und Titel, ist also auf jedem Gerät dieselbe.
+import { IS_APP } from './config.js';
+import { who, twin, parts } from './shard.js';
+import { db, norm, sleep } from './util.js';
+
+export const istEigen = x => /^eigen[-:]/.test(x || '');
+const RANG = { flac: 5, alac: 5, wav: 4, aif: 4, aiff: 4, m4a: 3, aac: 2, opus: 2, ogg: 2, mp3: 1 }, NAS = 'pk.nas';
+export const eigen = { alben: [], dateien: [], nas: [], weg: [], bilder: {}, stand: '', at: 0, fehler: '', busy: false };
+let nachUri = new Map(), basis = '', tell = () => {};
+export const onEigen = f => { tell = f; };
+const hash = s => { let a = 0xdeadbeef, b = 0x41c6ce57; for (const c of s) { const k = c.codePointAt(0); a = Math.imul(a ^ k, 2654435761); b = Math.imul(b ^ k, 1597334677); } a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36).padStart(11, '0'); };
+export const kennung = (artist, album) => 'eigen-' + hash(who(artist) + '|' + twin(album));
+
+// ---------- Aus Dateien werden Titel ----------
+const EXT = /\.[a-z0-9]{2,4}$/i, letzter = p => p.split('/').filter(Boolean).at(-1) || '', putz = s => s.replace(/_/g, ' ').replace(/\s*[[{][^\]}]*[\]}]/g, '').replace(/\s*\((flac|mp3|wav|320|v0|web|vinyl|\d+ ?k?bps?)[^)]*\)/gi, '').replace(/\s+/g, ' ').trim();
+/** Fehlen Etiketten, hilft der Dateiname („03 Künstler - Titel.mp3“) und der Ordner („Künstler - Album (1998) [FLAC]“ oder „Künstler/Album“). r: { a, b, al, t, n, d, y, g, ms, p, root } */
+export function deute(r) {
+  r = { ...r, p: (r.p || '').replace(/^\/private\//, '/'), root: (r.root || '').replace(/^\/private\//, '/') }; const o = { ...r, a: (r.a || '').trim(), b: (r.b || '').trim(), al: (r.al || '').trim(), t: (r.t || '').trim() }, wege = (r.p || '').split('/'), name = putz(letzter(r.p || '').replace(EXT, ''));
+  let rest = name, m = /^(?:(?:cd|disc) ?(\d)[ ._-]+)?(\d{1,3}(?=\s*[-._)])|[0-3]\d(?=\s))\s*[-._)]?\s*(?=\S)/i.exec(name) || /^(\d)-(\d{2})\s+/.exec(name); if (m && !/^\d{1,3} ?(-|–)? ?$/.test(name)) { rest = name.slice(m[0].length); o.n ||= +m[2]; if (m[1]) o.d ||= +m[1]; }
+  const st = rest.split(/\s+[-–—]\s+/), frei = !o.t; if (frei) { if (st.length > 1) { o.t = st.at(-1); o.a ||= st[0]; } else o.t = rest || name; }
+  let dir = wege.slice(0, -1); if (/^(cd|disc|disk|side|seite) ?\w{1,2}$/i.test(dir.at(-1) || '')) { o.d ||= +/\d+/.exec(dir.at(-1))?.[0] || 0; dir = dir.slice(0, -1); }
+  const lose = !dir.length || dir.join('/') === (r.root || '').replace(/\/$/, '') || /^(downloads|musik|music|desktop|schreibtisch|lose|singles|unsortiert|neu)$/i.test(dir.at(-1) || '');
+  if (!o.al && !lose) {
+    let f = putz(dir.at(-1)); const y = /\s*[([]?\b((?:19|20)\d\d)\b[)\]]?\s*$/.exec(f) || /^\(?((?:19|20)\d\d)\)?\s*[-–]?\s*/.exec(f); if (y && f.length > y[0].length) { o.y ||= +y[1]; f = f.replace(y[0], ' ').trim(); }
+    const p = f.split(/\s+[-–—]\s+/), oben = putz(dir.at(-2) || ''), ganz = dir.slice(0, -1).join('/') === (r.root || '').replace(/\/$/, '');
+    if (p.length > 1) { o.al = p.slice(1).join(' - '); o.b ||= p[0]; o.a ||= p[0]; } else { o.al = f; if (oben && !ganz) { o.a ||= oben; o.b ||= oben; } }
+  }
+  o.lose = !o.al; o.al ||= o.t; return o;
+}
+/** Zeilen einer Quelle zu Alben bündeln. q: 'f' (Datei) oder 's' (Synology) */
+export function buendel(rows, q) { // der echte Pfad bleibt im Titel stehen, deute() rechnet nur damit
+  const m = new Map(), out = new Map();
+  for (const r0 of rows) { const r = q === 'f' ? { ...deute(r0), p: r0.p } : r0, k = r.aid || (r.b ? norm(r.b) : r.lose ? norm(r.a) : (r.p || '').split('/').slice(0, -1).join('/').replace(/\/(cd|disc|disk) ?\d+$/i, '')) + '|' + norm(r.al); (m.get(k) || m.set(k, []).get(k)).push(r); }
+  for (const l of m.values()) {
+    let artist = l.find(r => r.b)?.b; if (!artist) { const n = new Map(); l.forEach(r => { const x = parts(r.a.replace(/\s*[([]?(feat|ft)\b.*$/i, ''))[0] || r.a; n.set(who(x), [x, (n.get(who(x))?.[1] || 0) + 1]); }); const [x, c] = [...n.values()].sort((a, b) => b[1] - a[1])[0]; artist = c >= l.length * 0.6 ? x : 'Various Artists'; }
+    artist ||= 'Unbekannt'; if (/^(\[?unknown artist\]?|)$/i.test(artist)) artist = 'Unbekannt';
+    const name = l[0].al, id = kennung(artist, name), a = out.get(id) || out.set(id, { id, uri: 'eigen:album:' + id, name, artist, tracks: new Map(), year: 0, g: '', at: '', label: '', bild: null }).get(id);
+    for (const r of l) {
+      const k = `${r.d || 1}|${r.n || 0}|${twin(r.t)}`, alt = a.tracks.get(k), t = { t: r.t, n: r.n || 0, d: r.d || 1, ms: r.ms || 0, a: r.a || artist, ext: r.ext || '', [q]: q === 'f' ? r.p : r.id };
+      if (!alt || (RANG[t.ext] || 0) > (RANG[alt.ext] || 0)) a.tracks.set(k, { ...alt, ...t });
+      a.year ||= r.y || 0; a.g ||= r.g || ''; if (r.at && (!a.at || r.at > a.at)) a.at = r.at; if (r.c && !a.bild) a.bild = { [q]: q === 'f' ? r.p : r.c };
+    }
+  }
+  return [...out.values()];
+}
+/** Beide Quellen zusammenlegen: dasselbe Album auf Mac und Synology steht nur einmal da, jeder Titel kennt alle Orte, an denen er liegt */
+export function mische(f, s) {
+  const m = new Map(); for (const a of [...f, ...s]) {
+    const o = m.get(a.id); if (!o) { m.set(a.id, { ...a, tracks: [...a.tracks.values()], orte: { [f.includes(a) ? 'f' : 's']: 1 } }); continue; }
+    o.orte.s = 1; o.year ||= a.year; o.g ||= a.g; o.bild = { ...a.bild, ...o.bild }; if (a.at && (!o.at || a.at < o.at)) o.at = a.at;
+    for (const t of a.tracks.values()) { const x = o.tracks.find(y => y.d === t.d && y.n === t.n && twin(y.t) === twin(t.t)) || o.tracks.find(y => twin(y.t) === twin(t.t) && !y.s); if (x) Object.assign(x, { s: t.s, ms: x.ms || t.ms }); else o.tracks.push(t); }
+  }
+  return [...m.values()];
+}
+const besteEndung = a => a.tracks.map(t => t.ext).sort((x, y) => (RANG[y] || 0) - (RANG[x] || 0))[0] || '';
+function form(a) {
+  const tr = a.tracks.sort((x, y) => x.d - y.d || (x.n || 999) - (y.n || 999) || x.t.localeCompare(y.t, 'de', { numeric: true })), hat = new Set();
+  const tracks = tr.map((t, i) => { let uri = `eigen:${a.id.slice(6)}:${hash(`${t.d}|${t.n}|${twin(t.t)}`)}`; while (hat.has(uri)) uri += 'x'; hat.add(uri); return { uri, name: t.t, n: t.n || i + 1, d: t.d, ms: t.ms, artists: t.a, wo: { f: t.f, s: t.s }, ext: t.ext }; });
+  const img = bildUrl(a);
+  return { id: a.id, uri: a.uri, name: a.name, artists: [{ id: '', name: a.artist }], img, big: img, date: a.year ? String(a.year) : '', year: a.year, label: '', type: who(a.artist) === 'various artists' ? 'compilation' : tr.length > 2 ? 'album' : 'single', total: tr.length, added: a.at || '', tracks, gs: a.g ? a.g.split(/\s*[;,/]\s*/).filter(Boolean).slice(0, 4) : [], eigen: a.orte, ext: besteEndung(a) };
+}
+/** Alles neu zusammensetzen, danach steht es in eigen.alben */
+let quellen = { f: [], s: [] };
+function bauen(neu) {
+  if (neu) quellen = { f: IS_APP ? buendel(eigen.dateien, 'f') : [], s: buendel(eigen.nas, 's') };
+  const weg = new Set(eigen.weg); eigen.alben = mische(quellen.f, quellen.s).filter(a => !weg.has(a.id)).map(form); nachUri = new Map(eigen.alben.flatMap(a => a.tracks.map(t => [t.uri, [t, a]]))); tell();
+}
+const persist = () => db.set('eigen', { dateien: eigen.dateien, nas: eigen.nas, weg: eigen.weg, bilder: eigen.bilder, stand: eigen.stand, at: eigen.at });
+export const albumVon = id => eigen.alben.find(a => a.id === id);
+/** Titel samt Album, so wie der Player ihn zeigt */
+export const titelVon = uri => { const x = nachUri.get(uri); if (!x) return null; const [t, a] = x; return { uri, name: t.name, ms: t.ms, artists: [{ id: '', name: t.artists }], album: { id: a.id, name: a.name }, img: a.img }; };
+export const titelListe = uri => { const id = /^eigen:album:(.+)$/.exec(uri)?.[1]; return (id ? albumVon(id)?.tracks : null)?.map(t => t.uri) || []; };
+export async function verstecke(id, an = true) { eigen.weg = an ? [...new Set([...eigen.weg, id])] : eigen.weg.filter(x => x !== id); await persist(); bauen(); }
+export async function zeigeAlle() { eigen.weg = []; await persist(); bauen(); }
+
+// ---------- Dateien auf diesem Mac ----------
+const nativ = m => window.webkit.messageHandlers.pk.postMessage(m);
+let kann = null; /** Ältere Mac-Apps können eigene Dateien nur zählen */
+export const kannDateien = () => kann ||= !IS_APP ? Promise.resolve(null) : nativ({ cmd: 'eigen' }).then(r => { if (!r?.basis) return null; basis = r.basis; eigen.ziel = r.ziel; return r; }, () => null);
+export async function setzeDateien(rows) { eigen.dateien = rows; await persist(); bauen(true); }
+/** Vorschaubild für gerade Hereingezogenes */
+export const vorschau = p => lokal('bild', p);
+const lokal = (art, p) => basis && p ? `${basis}${art}?p=${encodeURIComponent(p)}` : '';
+
+// ---------- Synology (Navidrome) ----------
+const zugang = () => JSON.parse(localStorage.getItem(NAS) || 'null');
+export const nasDa = () => !!zugang();
+export const nasName = () => { const z = zugang(); return z ? z.url.replace(/^https?:\/\//, '') : ''; };
+const anhang = (z = zugang()) => new URLSearchParams({ u: z.user, t: z.token, s: z.salt, v: '1.16.1', c: 'Plattenkiste', f: 'json' }).toString();
+export async function ruf(was, werte = {}, ms = 15000) {
+  const z = zugang(); if (!z) throw new Error('Die Synology ist nicht verbunden.'); let r;
+  try { r = await fetch(`${z.url}/rest/${was}.view`, { method: 'POST', body: new URLSearchParams([...new URLSearchParams(anhang(z)), ...Object.entries(werte)]), signal: AbortSignal.timeout(ms) }); }
+  catch { throw Object.assign(new Error('Die Synology ist gerade nicht zu erreichen.'), { offline: true, nas: true }); }
+  const j = (await r.json().catch(() => null))?.['subsonic-response']; if (!j) throw Object.assign(new Error('Die Synology antwortet nicht richtig.'), { offline: true, nas: true });
+  if (j.status !== 'ok') throw Object.assign(new Error(j.error?.code === 40 ? 'Benutzername oder Passwort stimmen nicht mehr. Verbinde die Synology neu.' : `Synology: ${j.error?.message || 'Fehler'}`), { code: j.error?.code }); return j;
+}
+/** „192.168.1.20“ genügt: Protokoll und Anschluss werden ergänzt */
+export const adresse = s => { s = s.trim().replace(/\/+$/, '').replace(/\/app(\/.*)?$/, ''); const https = /^https:/i.test(s), blank = !/^https?:/i.test(s); if (blank) s = (/\.ts\.net/i.test(s) ? 'https://' : 'http://') + s; const u = new URL(s); if (!u.port && !https && u.protocol === 'http:') u.port = '4533'; return u.href.replace(/\/+$/, ''); };
+export async function nasVerbinden(url, user, pass) {
+  let u; try { u = adresse(url); } catch { throw new Error('Die Adresse verstehe ich nicht. Beispiel: 192.168.1.20'); }
+  if (location.protocol === 'https:' && u.startsWith('http:')) throw new Error('Auf dem iPhone geht nur eine Adresse mit https://, zum Beispiel die von Tailscale.');
+  let r; try { r = await fetch(u + '/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: user.trim(), password: pass }), signal: AbortSignal.timeout(12000) }); } catch { throw new Error(`Unter ${u} antwortet nichts. Ist die Synology an und Navidrome gestartet?`); }
+  if (r.status === 401 || r.status === 403) throw new Error('Benutzername oder Passwort stimmen nicht.');
+  const j = await r.json().catch(() => null); if (!r.ok || !j?.subsonicToken) throw new Error('Dort antwortet etwas, aber kein Navidrome. Stimmt die Zahl hinter dem Doppelpunkt (4533)?');
+  localStorage.setItem(NAS, JSON.stringify({ url: u, user: j.username || user.trim(), salt: j.subsonicSalt, token: j.subsonicToken })); eigen.stand = ''; return nasHolen(true); // das Passwort selbst bleibt nirgends liegen
+}
+export async function nasTrennen() { localStorage.removeItem(NAS); Object.assign(eigen, { nas: [], stand: '', at: 0, fehler: '' }); await persist(); bauen(true); }
+let lauf = null;
+/** Liste von der Synology holen, wenn sich dort etwas getan hat. Gibt die Zahl der Titel zurück */
+export const nasHolen = force => lauf ||= (async () => {
+  if (!nasDa() || (!force && Date.now() - eigen.at < 6e5)) return eigen.nas.length; eigen.busy = true;
+  try {
+    const st = (await ruf('getScanStatus')).scanStatus || {}, stand = `${st.lastScan}|${st.count}`; eigen.at = Date.now(); eigen.fehler = '';
+    if (stand === eigen.stand && !force) return eigen.nas.length;
+    const l = []; for (let off = 0; off < 60000; off += 1000) {
+      const s = (await ruf('search3', { query: '', songCount: 1000, songOffset: off, albumCount: 0, artistCount: 0 }, 40000)).searchResult3?.song || [];
+      l.push(...s.map(x => ({ id: x.id, aid: x.albumId, a: x.artist || '', b: x.displayAlbumArtist || x.albumArtists?.map(y => y.name).join(', ') || '', al: !x.album || /^\[unknown album\]$/i.test(x.album) ? x.title : x.album, t: x.title || '', n: x.track || 0, d: x.discNumber || 1, y: x.year || 0, g: (x.genres?.map(y => y.name) || [x.genre]).filter(Boolean).join(';'), ms: (x.duration || 0) * 1000, ext: (x.suffix || '').toLowerCase(), c: x.coverArt || '', at: x.created || '' }))); if (s.length < 1000) break;
+    }
+    l.forEach(x => { if (/^\[?unknown album\]?$/i.test(x.al)) x.aid = ''; }); eigen.nas = l; eigen.stand = stand; await persist(); bauen(true); return l.length;
+  } catch (e) { eigen.fehler = e.message; throw e; } finally { eigen.busy = false; }
+})().finally(() => { lauf = null; });
+/** Neue Dateien auf der Synology sofort einlesen lassen */
+export async function nasSuchen() { await ruf('startScan'); for (let i = 0; i < 40; i++) { await sleep(1500); if (!(await ruf('getScanStatus')).scanStatus?.scanning) break; } return nasHolen(true); }
+const vonNas = (was, id, w = {}) => { const z = zugang(); return z && id ? `${z.url}/rest/${was}.view?${new URLSearchParams({ id, ...w })}&${anhang(z)}` : ''; };
+const bildUrl = a => lokal('bild', a.bild?.f) || vonNas('getCoverArt', a.bild?.s, { size: 600 }) || eigen.bilder[a.id] || '';
+/** Alle Orte, an denen ein Titel liegt, der beste zuerst: erst die Datei hier, dann die Synology */
+export const orte = uri => { const w = nachUri.get(uri)?.[0].wo; return w ? [lokal('ton', w.f), vonNas('stream', w.s, { format: 'raw' })].filter(Boolean) : []; };
+
+/** Cover für Alben ohne eigenes Bild. suche(Künstler, Album) → Adresse oder '' */
+export async function bilderSuchen(suche) {
+  let n = 0; for (const a of eigen.alben.filter(x => !x.img && !(x.id in eigen.bilder)).slice(0, 25)) { try { eigen.bilder[a.id] = await suche(a.artists[0].name, a.name) || ''; if (eigen.bilder[a.id]) n++; } catch { break; } await sleep(3200); }
+  if (n) { await persist(); bauen(); } return n;
+}
+export async function ladeEigen() { const c = await db.get('eigen'); if (c) Object.assign(eigen, c); await kannDateien(); bauen(true); }

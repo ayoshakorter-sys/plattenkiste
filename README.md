@@ -25,6 +25,10 @@ Private Web-App zum Stöbern in der eigenen Spotify-Mediathek. Ohne Abhängigkei
 - `js/queue.js`: eigene, sortierbare Warteschlange (am iPhone direkt die von Spotify). Wer etwas Neues startet, wird gefragt, ob sie geleert oder behalten werden soll
 - `js/labels.js`: Label-Seiten und gefolgte Labels (private Playlist `⭐ Labels`)
 - `js/own.js`: Besitz (Discogs, lokale Dateien, eigene Markierungen). Der Discogs-Schlüssel bleibt lokal
+- `js/eigen.js`: eigene Musik als ganz normale Alben, aus Dateien am Mac und von der Synology (Navidrome, Subsonic-Schnittstelle). Kennungen `eigen-…` entstehen aus Künstler und Titel, sind also auf jedem Gerät gleich. Spotify bekommt davon nie etwas
+- `js/ton.js`: spielt eigene Dateien, verhält sich für `js/player.js` wie ein weiteres Gerät. Gemischte Listen laufen abschnittsweise
+- `js/ablage.js`: Oberfläche dazu: Hereinziehen und Einsortieren, Synology verbinden, Abgleich wählen. Kopieren und Etiketten schreiben macht `Import`/`Label` in `native/main.swift`, Originale bleiben unberührt. Ausgeliefert werden Dateien nur unter `/e/<Schlüssel der Sitzung>/`
+- `js/wolke.js`: Abgleich über den App-Ordner in Dropbox oder private Playlists in Navidrome. Drei Texte (`merkzettel`, `listen`, `verlauf`), je Eintrag gilt die jüngste Änderung. In Dropbox schützt `rev` vor gleichzeitigem Schreiben, bei Navidrome eine eigene Kennung mit Gegenlesen. Der öffentliche App key steht in `js/config.js` (`DROPBOX`), ein Secret gibt es nicht
 - `sw.js`: hält die App auf dem Gerät vor. Bei jeder Veröffentlichung `CACHE` hochzählen, `node tools/check-sw.mjs` prüft die Dateiliste
 - `js/catalog.js`: Alben, Künstler, Titellisten und Suche aus offenen Quellen. Spotify wird beim Stöbern nicht gefragt, nur zum Abspielen und Speichern
 - `js/apple.js`: Suche, Diskografien und Titellisten aus Apples offenem Katalog

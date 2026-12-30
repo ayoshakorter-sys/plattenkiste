@@ -3,6 +3,8 @@ export const OWN = 'pk.client';
 /** Eigene Client-ID aus der Einrichtung (js/einrichten.js), sonst die eingebaute */
 export const clientId = () => localStorage.getItem(OWN) || CLIENT_ID;
 export const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
+/** Öffentlicher App-Key für den Abgleich über Dropbox (js/wolke.js), kein Secret. Leer: jeder trägt seinen eigenen ein */
+export const DROPBOX = '';
 export const CRATE_PREFIX = '📦 ', SMART_PREFIX = '✨ ';
 export const SCOPES = [
   'user-top-read', 'user-library-read', 'user-library-modify', 'user-follow-read', 'user-follow-modify',

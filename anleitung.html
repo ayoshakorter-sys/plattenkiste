@@ -66,6 +66,7 @@
 <li><b>Künstlerseiten</b><span>Oben deine Alben, darunter alles andere, dazu die wichtigsten Platten und Infos zur Person.</span></li>
 <li><b>Echte Platten</b><span>Verbinde Discogs, fotografiere Strichcode oder Katalognummer und sieh, ob du die Platte schon hast. In der Sammlung stöberst du nur durch dein Vinyl, filterst nach Genre und Jahrzehnt oder lässt dir eine Platte ziehen.</span></li>
 <li><b>Wunschliste</b><span>Ein Tipp legt eine Platte auf deine Wunschliste bei Discogs. Dort siehst du, ab welchem Preis es sie gibt, und kommst direkt zur Suche bei HHV.</span></li>
+<li><b>Eigene Dateien</b><span>Zieh MP3, FLAC oder eine ZIP von Bandcamp ins Fenster der Mac-App. Sie sortiert alles nach Künstler und Album und stellt es zwischen deine Spotify-Alben. <a href="#dateien">So geht es</a></span></li>
 <li><b>Zum Auflegen</b><span>Tempo und Tonart der Titel, Playlists lassen sich danach sortieren.</span></li>
 </ul>
 <figure class="breit"><img src="bilder/kuenstler.jpg" width="1600" height="1009" loading="lazy" alt="Künstlerseite auf dem Mac"></figure>
@@ -74,6 +75,7 @@
 <section>
 <h2>Gleich auf allen Geräten</h2>
 <p>Speicherst du in der Plattenkiste ein Album, ist es auch in Spotify gespeichert, und umgekehrt. Playlists, Crates, Lieblinge, Labels, gemerkte Konzerte und dein Verlauf wandern über dein eigenes Spotify-Konto zwischen Mac und iPhone. Dafür legt die App dort ein paar private Playlists an. Lass sie einfach stehen.</p>
+<p>Bremst Spotify, kommen Crates manchmal erst später an. Schneller geht es <a href="#dropbox">über Dropbox</a> oder über deine <a href="#synology">Synology</a>.</p>
 </section>
 
 <section>
@@ -131,6 +133,78 @@
 </ol>
 </section>
 
+<section id="dateien">
+<h2>Eigene Musik hinzufügen</h2>
+<p>Das geht in der Mac-App, mit MP3, M4A, FLAC, WAV, AIFF und ZIP.</p>
+<ol>
+<li>Zieh Dateien oder ganze Ordner aus dem Finder in das Fenster der Plattenkiste. Oder klicke unter <b>Sammlung</b>, <b>Dateien</b> auf <b>Musik hinzufügen</b>.</li>
+<li>Prüfe Album, Künstler und Jahr. Fehlt etwas, rät die App es aus dem Dateinamen und sucht Cover und Jahr bei Apple.</li>
+<li>Klicke auf <b>Hinzufügen</b>. Die App legt eine Kopie im Ordner <b>Musik/Plattenkiste</b> ab. Deine Originale bleiben, wie sie sind.</li>
+</ol>
+<p>Liegt deine Musik schon ordentlich auf einer Festplatte? Dann genügt <b>Ordner einlesen</b>, dabei wird nichts kopiert.</p>
+<p>Eigene Alben findest du über die Suche, unter Alben und beim Künstler. Du kannst sie in Crates legen und mit einem Stern versehen. In Spotify-Playlists passen sie nicht, die nehmen nur Titel von Spotify.</p>
+</section>
+
+<section id="dropbox">
+<h2>Schneller abgleichen über Dropbox</h2>
+<p>Crates, Favoriten, Bewertungen, Labels, Notizen und Verlauf sind dann in weniger als einer Minute auf dem anderen Gerät. Ein kostenloses Dropbox-Konto genügt.</p>
+<ol>
+<li>Öffne die Seite für Entwickler, melde dich an und klicke auf <b>Create app</b>.<br><a class="btn" href="https://www.dropbox.com/developers/apps/create" target="_blank" rel="noopener">Dropbox öffnen</a></li>
+<li>Wähle <b>Scoped access</b> und <b>App folder</b>. So sieht die Plattenkiste nur ihren eigenen Ordner. Gib einen Namen ein, zum Beispiel Plattenkiste und deinen Vornamen.</li>
+<li>Kreuze unter <b>Permissions</b> die Punkte <b>files.content.write</b> und <b>files.content.read</b> an und klicke auf <b>Submit</b>.</li>
+<li>Füge unter <b>Settings</b> bei <b>Redirect URIs</b> beide Adressen hinzu.
+<div class="cp"><span><small>Für die Mac-App</small><code>http://127.0.0.1:5173/</code></span><button>Kopieren</button></div>
+<div class="cp"><span><small>Für das iPhone</small><code>https://ayoshakorter-sys.github.io/plattenkiste/</code></span><button>Kopieren</button></div></li>
+<li>Kopiere dort den <b>App key</b>. Das <b>App secret</b> brauchst du nicht, gib es niemandem.</li>
+<li>Klicke in der Plattenkiste auf das Zahnrad, dann auf <b>Abgleich</b> und <b>Dropbox</b>. Füge den App key ein und stimme im Browser zu.</li>
+<li>Mach den letzten Schritt auch auf dem iPhone.</li>
+</ol>
+</section>
+
+<section id="synology">
+<h2>Synology verbinden</h2>
+<p>Mit einer Synology hörst du deine eigenen Dateien auf allen Geräten, und sie kann auch den Abgleich übernehmen. Dafür läuft auf ihr <a href="https://www.navidrome.org" target="_blank" rel="noopener">Navidrome</a>, ein kostenloser Musikserver.</p>
+<h3>1. Navidrome installieren</h3>
+<p>Schau zuerst im <b>Paket-Zentrum</b> der Synology, ob es dort den <b>Container Manager</b> gibt.</p>
+<details open><summary>Ja, es gibt den Container Manager</summary>
+<ol>
+<li>Installiere ihn. Lege in der <b>File Station</b> im Ordner <b>docker</b> einen Ordner <b>navidrome</b> an und darin einen Ordner <b>data</b>.</li>
+<li>Öffne den Container Manager und klicke auf <b>Projekt</b>, dann auf <b>Erstellen</b>. Name: <b>navidrome</b>, Pfad: der neue Ordner, Quelle: <b>docker-compose.yml erstellen</b>.</li>
+<li>Füge diesen Text ein. Liegt deine Musik nicht im Ordner <b>music</b>, passe die letzte Zeile an.
+<div class="cp"><span><small>docker-compose.yml</small><code style="white-space:pre">services:
+  navidrome:
+    image: navidrome/navidrome:latest
+    user: "1026:100"
+    restart: unless-stopped
+    ports:
+      - "4533:4533"
+    volumes:
+      - /volume1/docker/navidrome/data:/data
+      - /volume1/music:/music:ro</code></span><button>Kopieren</button></div></li>
+<li>Klicke auf <b>Weiter</b> und <b>Fertig</b>. Meldet Navidrome fehlende Rechte, stimmt die Zahl hinter <b>user</b> nicht. 1026 ist meist der erste Benutzer, der auf der Synology angelegt wurde.</li>
+</ol></details>
+<details><summary>Nein, es gibt ihn nicht</summary>
+<ol>
+<li>Öffne im Paket-Zentrum die <b>Einstellungen</b>, dann <b>Paketquellen</b>, und füge SynoCommunity hinzu.
+<div class="cp"><span><small>Adresse der Paketquelle</small><code>https://packages.synocommunity.com/</code></span><button>Kopieren</button></div></li>
+<li>Suche unter <b>Community</b> nach <b>Navidrome</b> und installiere es. Fragt es nach dem Musikordner, wähle den, in dem deine Musik liegt.</li>
+</ol></details>
+<h3>2. Benutzer anlegen</h3>
+<p>Öffne im Browser die Adresse deiner Synology mit <b>:4533</b> dahinter, zum Beispiel <b>http://192.168.178.20:4533</b>. Navidrome fragt nach einem neuen Benutzernamen und Passwort. Danach liest es deine Musik ein.</p>
+<h3>3. In der Plattenkiste verbinden</h3>
+<p>Klicke auf dem Mac auf das Zahnrad und auf <b>Synology verbinden</b>. Gib die Adresse, den Benutzernamen und das Passwort von Navidrome ein.</p>
+<p>Neue Musik soll gleich auf der Synology landen? Verbinde ihren Musikordner im Finder über <b>Gehe zu</b>, <b>Mit Server verbinden</b>. Zieh dann ein Album in die Plattenkiste und wähle bei <b>Kopie nach</b> diesen Ordner aus. Die App merkt ihn sich.</p>
+<h3>4. Auf dem iPhone</h3>
+<p>Dort braucht es eine Adresse mit https. Die bekommst du kostenlos mit <a href="https://tailscale.com" target="_blank" rel="noopener">Tailscale</a>, dann hörst du deine Musik auch unterwegs.</p>
+<ol>
+<li>Installiere Tailscale auf der Synology (<a href="https://tailscale.com/docs/integrations/synology" target="_blank" rel="noopener">Anleitung von Tailscale</a>) und auf dem iPhone, beides mit demselben Konto.</li>
+<li>Schalte auf der Website von Tailscale unter <b>DNS</b> die <b>HTTPS Certificates</b> ein.</li>
+<li>Öffne auf der Synology die <b>Systemsteuerung</b>, dann <b>Aufgabenplaner</b>. Erstelle eine ausgelöste Aufgabe mit benutzerdefiniertem Skript und dem Benutzer <b>root</b>, füge diese Zeile ein und führe die Aufgabe einmal aus.
+<div class="cp"><span><small>Skript</small><code>/var/packages/Tailscale/target/bin/tailscale serve --bg 4533</code></span><button>Kopieren</button></div></li>
+<li>Trage in der Plattenkiste auf dem iPhone die Adresse ein, die Tailscale für die Synology anzeigt, mit https:// davor. Sie endet auf <b>.ts.net</b>.</li>
+</ol>
+</section>
+
 <section>
 <h2 id="spotify">Warum es bei Spotify manchmal hakt</h2>
 <p>Ab und zu steht da <b>„Spotify macht gerade Pause“</b>. Dann ist nichts kaputt. Spotify erlaubt privaten Apps nur eine begrenzte Zahl von Anfragen und macht danach kurz zu.</p>
@@ -168,7 +242,7 @@
 
 <section>
 <h2>Gut zu wissen</h2>
-<p>Deine Anmeldung, Notizen und Einstellungen bleiben auf deinem Gerät. Crates und Lieblinge liegen als private Playlists in deinem eigenen Spotify-Konto, so sind Mac und iPhone gleich. Niemand sonst sieht sie.</p>
+<p>Deine Anmeldung und Einstellungen bleiben auf deinem Gerät. Crates und Lieblinge liegen als private Playlists in deinem eigenen Spotify-Konto, so sind Mac und iPhone gleich. Niemand sonst sieht sie. Gleichst du über Dropbox oder deine Synology ab, liegt eine Kopie auch dort, zusammen mit deinen Notizen.</p>
 </section>
 </main>
 <script>

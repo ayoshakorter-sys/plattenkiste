@@ -3,7 +3,9 @@
 // weil die App dort im Hintergrund schläft.
 import { IS_IOS } from './config.js';
 import { api } from './spotify.js';
-import { player, play, playList, skip, onStart, sync } from './player.js';
+import { player, play, playList, skip, onStart, onEnde, sync, eigenAn, eigenStart, undDann } from './player.js';
+import * as T from './ton.js';
+import { istEigen, titelVon } from './eigen.js';
 import { db, sleep } from './util.js';
 
 export const queue = { list: [], pushed: null, after: [], sent: [], managed: !IS_IOS }; // sent: am iPhone direkt an Spotify gegebene Titel
@@ -15,11 +17,22 @@ const slim = t => ({ uri: t.uri, name: t.name, ms: t.duration_ms ?? t.ms, artist
 const same = (a, b) => a && b && (a.uri === b.uri || (a.name === b.name && a.album?.name === b.album?.name));
 const post = uri => api('/me/player/queue?uri=' + encodeURIComponent(uri) + (player.device?.id ? '&device_id=' + player.device.id : ''), { method: 'POST' });
 
-export async function fetchQueue() { const r = await api('/me/player/queue'); queue.after = (r?.queue || []).filter(t => t?.type === 'track').map(slim); return queue.after; }
+// ---------- Eigene Dateien (js/ton.js) ----------
+/** Was als Nächstes eingereiht ist, wenn gerade eine eigene Datei endet: eigener Titel, oder eine Funktion, die Spotify übernehmen lässt und danach zurückkehrt */
+T.warteschlange(() => {
+  const t = queue.list[0]; if (!t) return null; if (istEigen(t.uri)) { queue.list.shift(); save(); changed(); return t.uri; }
+  return zurueck => { let n = queue.list.findIndex(x => istEigen(x.uri)); if (n < 0) n = queue.list.length; const l = queue.list.splice(0, n); save(); changed(); playList(l.map(x => x.uri), { intern: true }).then(() => { if (zurueck) undDann(zurueck); }).catch(() => changed()); };
+});
+const eigene = () => { let n = queue.list.findIndex(x => !istEigen(x.uri)); if (n < 0) n = queue.list.length; const l = queue.list.splice(0, n).map(x => x.uri); save(); return l; };
+/** Spotifys Liste ist zu Ende, aber es warten noch eigene Titel */
+onEnde(() => { if (queue.managed && istEigen(queue.list[0]?.uri)) { eigenStart(eigene(), {}); changed(); } });
+
+export async function fetchQueue() { if (eigenAn()) return queue.after = T.rest().map(u => { const t = titelVon(u); return t && slim({ ...t, album: { ...t.album, img: t.img } }); }).filter(Boolean); const r = await api('/me/player/queue'); queue.after = (r?.queue || []).filter(t => t?.type === 'track').map(slim); return queue.after; }
 
 /** Bei jeder Player-Änderung: ist der übergebene Titel dran oder weg, den nächsten übergeben. */
 export async function advance() {
   if (!queue.managed && player.track && last !== player.track.uri) { last = player.track.uri; const i = queue.sent.findIndex(t => same(t, player.track)); if (i >= 0) { queue.sent.splice(0, i + 1); save(); } }
+  if (eigenAn()) { last = player.track?.uri; return; }
   if (!queue.managed || busy || !player.track || !player.device || (!queue.list.length && !queue.pushed)) return;
   const moved = last !== player.track.uri;
   if (!moved && (queue.pushed || !queue.list.length)) return;
@@ -27,13 +40,20 @@ export async function advance() {
   try {
     last = player.track.uri;
     if (queue.pushed && (same(queue.pushed, player.track) || !(await fetchQueue()).some(t => same(t, queue.pushed)))) queue.pushed = null;
-    if (!queue.pushed && queue.list.length) { await post(queue.list[0].uri); queue.pushed = queue.list.shift(); }
+    // Eigene Titel kann Spotify nicht einreihen. Ist ein Titel dort zu Ende, spielt die Datei, danach geht es an derselben Stelle weiter
+    if (moved && !queue.pushed && istEigen(queue.list[0]?.uri)) { const c = /:(album|playlist):/.test(player.context || '') ? player.context : null, u = player.track.uri; eigenStart(eigene(), { dann: () => play(c, c ? { uri: u, intern: true } : { uris: [u], intern: true }) }); return; }
+    if (!queue.pushed && queue.list.length && !istEigen(queue.list[0].uri)) { await post(queue.list[0].uri); queue.pushed = queue.list.shift(); }
     await save();
   } catch { last = null; await sleep(3000); } finally { busy = false; changed(); }
 }
 /** Gibt zurück, ob eingereiht (true) oder gleich abgespielt wurde (false). */
 export async function enqueue(tracks, next) {
   if (!tracks.length) return true;
+  if (!queue.managed && (eigenAn() || tracks.some(t => istEigen(t.uri)))) { // am iPhone hat jeder Player seine eigene Schlange
+    if (!player.track) { await playList(tracks.map(t => t.uri), { intern: true }); return false; }
+    if (!eigenAn() || tracks.some(t => !istEigen(t.uri))) throw new Error('Auf dem iPhone lassen sich Spotify und eigene Dateien nicht in einer Warteschlange mischen.');
+    T.einreihen(tracks.map(t => t.uri), next); changed(); return true;
+  }
   if (!player.device || !player.track) { await playList(tracks.map(t => t.uri), { intern: true }); return false; }
   kept = false;
   if (queue.managed) { const s = tracks.map(slim); next ? queue.list.unshift(...s) : queue.list.push(...s); await save(); await advance(); }
@@ -47,7 +67,7 @@ export async function clearQueue() { queue.list = []; await save(); changed(); }
 
 // ---------- Wie bei Spotify ----------
 /** Eigene Titel, die schon bei Spotify liegen. Sie stehen dort immer ganz vorn. */
-async function waiting() {
+async function waiting() { if (eigenAn()) return 0;
   const mine = queue.managed ? (queue.pushed ? [queue.pushed] : []) : queue.sent; if (!mine.length || !player.device) return 0;
   const l = await fetchQueue().catch(() => null); if (!l) return queue.managed ? 1 : 0;
   let n = 0; while (n < l.length && n < 40 && mine.some(t => same(t, l[n]))) n++; return n;
@@ -68,6 +88,7 @@ export function askBefore(fragen) {
 }
 /** Klick auf einen eingereihten Titel: dorthin springen, was davor stand fällt weg, danach geht es normal weiter. i = -1 ist der schon übergebene. */
 export async function jumpTo(i) {
+  if (eigenAn() || istEigen(queue.list[i]?.uri)) { const l = queue.list.splice(0, i + 1), t = l.at(-1); await save(); changed(); if (t) await playList([t.uri], { intern: true }); return; }
   busy = true;
   try {
     let n = await waiting(); const t = queue.list[i];
@@ -78,7 +99,7 @@ export async function jumpTo(i) {
 }
 /** Klick auf einen Titel unter „Danach“: im laufenden Album oder der Playlist dorthin, Eingereihtes bleibt */
 export async function jumpAfter(i) {
-  const l = rest(), t = l[i]; if (!t) return;
+  const l = rest(), t = l[i]; if (!t) return; if (eigenAn()) { T.zuTitel(i); return fetchQueue(); }
   if (!queue.managed) { await skip(queue.after.indexOf(t) + 1); return sync(); }
   const c = /:(album|playlist):/.test(player.context || '') ? player.context : null;
   return c ? play(c, { uri: t.uri, intern: true }) : playList(l.slice(i).map(x => x.uri), { intern: true });

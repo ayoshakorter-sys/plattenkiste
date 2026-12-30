@@ -12,6 +12,7 @@ const marks = p => new Map(((p.desc || '').startsWith(TAG) ? p.desc.slice(TAG.le
 let extra = null; const note = p => (p.desc || '').startsWith(TAG) ? p.desc.slice(TAG.length).split(',').find(x => x.startsWith('n=')) || '' : '';
 /** Vermerk, der im selben Text mitreist. o: { raus() → 'n=…', rein('n=…') } */
 export const beilage = o => { extra = o; };
+export const vermerk = () => extra?.raus() || '', nimmVermerk = n => extra?.rein(n);
 const text = (m, n) => { let d = ''; for (const [k, v] of [...m].reverse()) { const s = k.toString(36) + ':' + v.toString(36); if (TAG.length + n.length + d.length + s.length + 2 > 290) break; d = d ? s + ',' + d : s; } return TAG + [n, d].filter(Boolean).join(','); };
 const slim = t => { const a = t.album?.id ? slimAlbum(t.album) : null; return { ...slimTrack(t), artists: (t.artists || []).map(x => ({ id: x.id, name: x.name })), album: { id: a?.id || '', name: a?.name || '', total: a?.total || 0 }, img: a?.img || '' }; };
 /** Startzeiten eines Schwungs rückwärts aus den Längen: der letzte Titel war beim Eintragen gerade zu Ende */
@@ -46,10 +47,12 @@ async function write(p, late) {
   if (late) shared(l); // was nicht mehr hineinpasst, bleibt auf diesem Gerät
   if (m.size !== before) await updateList(p, NOTES.verlauf, text(m, extra?.raus() || note(p)));
 }
+let anders = () => false; /** Reist der Verlauf über den gemeinsamen Merkzettel (js/wolke.js), bleibt Spotify unbehelligt */
+export const ueberWolke = f => { anders = f; };
 let job = null;
 /** full: nach einem Abgleich, dann ist die Liste der Playlists frisch. Sonst nur gerade Gehörtes losschicken. Gibt true zurück, wenn etwas dazukam */
 export const share = full => job ||= (async () => {
-  if (!lib.me || resting() || hist.denied) return false; const p = box(), got = full && p ? await read(p) : false; if (p && note(p)) extra?.rein(note(p));
+  if (anders() || !lib.me || resting() || hist.denied) return false; const p = box(), got = full && p ? await read(p) : false; if (p && note(p)) extra?.rein(note(p));
   if (full || p) await write(p, full); const n = extra?.raus(); if (full && p && n && n !== note(p)) await updateList(p, NOTES.verlauf, text(marks(p), n)); return got;
 })().finally(() => { job = null; });
 export async function wipe() { const p = box(); if (p?.total) { await api(`/playlists/${p.id}/items`, { method: 'PUT', body: { uris: [] } }); p.total = 0; } hist.box = p ? { id: p.id, seen: 0 } : null; }

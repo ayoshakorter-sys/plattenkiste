@@ -18,3 +18,4 @@ figure{margin:28px 0 0}figure img{display:block;width:100%;height:auto;border-ra
 @media(min-width:1000px){figure.breit{margin-left:-160px;margin-right:-160px}}
 .paar{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:520px}.paar img{border-radius:20px}
 section>p+p{margin-top:12px}ul{margin:18px 0 0;padding:0;list-style:none}ul li{counter-increment:none;padding:0 0 14px}ul li::before{content:none}ul li b{display:block}ul li span{color:var(--sub)}
+h3{font-size:19px;margin:28px 0 6px}details ol{padding-bottom:16px}.cp code[style]{display:block;overflow-x:auto}.cp:has(code[style]){display:block}.cp:has(code[style]) button{margin-top:10px}

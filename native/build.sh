@@ -29,6 +29,7 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSAppleMusicUsageDescription</key><string>Plattenkiste liest deine Alben, um sie auf Spotify zu finden.</string>
+<key>NSLocalNetworkUsageDescription</key><string>Plattenkiste spielt Musik von deiner Synology im Heimnetz.</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 P

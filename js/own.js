@@ -3,6 +3,7 @@ import { IS_APP } from './config.js';
 import { drip, findAll, putAll } from './import.js';
 import { ownedBy } from './library.js';
 import { twin, who } from './shard.js';
+import { eigen, setzeDateien } from './eigen.js';
 import { db, sleep } from './util.js';
 
 export const KINDS = { vinyl: 'Vinyl', cd: 'CD', tape: 'Kassette', file: 'Datei', bandcamp: 'Bandcamp' };
@@ -12,11 +13,13 @@ export const connected = () => !!localStorage.getItem(TOKEN);
 let map = new Map();
 const key = (artist, album) => who(artist) + '|' + twin(album);
 const persist = () => db.set('own', { user: own.user, discogs: own.discogs, wants: own.wants, files: own.files, marks: own.marks, dirs: own.dirs, t: own.t, wt: own.wt });
-function index() {
+/** Eigene Alben aus js/eigen.js; ältere Mac-Apps und Sicherungen kennen nur own.files */
+export const dateien = () => eigen.alben.length ? eigen.alben.map(a => ({ artist: a.artists[0].name, album: a.name, ext: a.ext, n: a.total, year: a.year, id: a.id, at: a.added, path: (a.tracks[0].wo.f || '').split('/').slice(0, -1).join('/') })) : own.files;
+export function index() {
   map = new Map();
   const add = (k, kind, x) => { const o = map.get(k) || {}; o[kind] = x; map.set(k, o); };
   own.discogs.forEach(d => d.kinds.forEach(k => add(key(d.artist, d.title), k, d)));
-  own.files.forEach(f => add(key(f.artist, f.album), 'file', f));
+  dateien().forEach(f => add(key(f.artist, f.album), 'file', f));
 }
 export async function loadOwn() { Object.assign(own, await db.get('own') || {}); index(); }
 export const restoreMarks = async m => { Object.assign(own.marks, m || {}); await persist(); };
@@ -145,9 +148,9 @@ export async function scanFiles(pick, onUpdate) {
   try {
     const r = await window.webkit.messageHandlers.pk.postMessage({ cmd: 'scan', pick });
     if (!r) return false;
-    own.files = r.albums; own.dirs = r.dirs; index(); await persist();
-    return own.files.length;
+    await nimm(r); return dateien().length;
   } finally { own.busy = ''; onUpdate(); }
 }
+export async function nimm(r) { own.dirs = r.dirs; if (r.rows) { own.files = []; await setzeDateien(r.rows); } else own.files = r.albums; index(); await persist(); }
 export const reveal = path => window.webkit.messageHandlers.pk.postMessage({ cmd: 'reveal', path });
-export async function forgetFiles() { own.files = []; own.dirs = []; index(); await persist(); if (IS_APP) await window.webkit.messageHandlers.pk.postMessage({ cmd: 'unscan' }); }
+export async function forgetFiles() { own.files = []; await setzeDateien([]); own.dirs = []; index(); await persist(); if (IS_APP) await window.webkit.messageHandlers.pk.postMessage({ cmd: 'unscan' }); }
